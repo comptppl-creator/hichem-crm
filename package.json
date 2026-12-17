@@ -1,0 +1,17 @@
+{
+  "name": "hichem-crm",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/unit/",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-crm \"node --test tests/rules/\"",
+    "test:e2e": "firebase emulators:exec --only firestore,auth --project demo-crm \"node tests/e2e/run.mjs\"",
+    "test:all": "npm test && npm run test:rules && npm run test:e2e"
+  },
+  "devDependencies": {
+    "firebase-tools": "13",
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.14.1"
+  }
+}
