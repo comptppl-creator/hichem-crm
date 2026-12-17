@@ -27,6 +27,8 @@ service cloud.firestore {
     function actif() { return aProfil() && profil().get('actif', false) == true; }
     function estAdmin() { return actif() && profil().get('role', '') == 'admin'; }
     function estEquipe() { return actif() && profil().get('role', '') in ['admin', 'equipe']; }
+    // Rôle du compte s'il est actif, sinon '' (à passer en paramètre : évalué une seule fois).
+    function roleActif() { return actif() ? profil().get('role', '') : ''; }
     function monMembre() { return profil().get('membre', null); }
 
     // ---------------------------------------------------------------------
@@ -94,10 +96,10 @@ service cloud.firestore {
 
     // jour == jour métier (Alger, UTC+1 fixe) de l'instant msv.
     function jourDe(msv, jour) {
-      return estJour(jour)
-          && msv + 3600000 >= timestamp.date(int(jour[0:4]), int(jour[5:7]), int(jour[8:10])).toMillis()
-          && msv + 3600000 <  timestamp.date(int(jour[0:4]), int(jour[5:7]), int(jour[8:10])).toMillis() + 86400000;
+      return estJour(jour) && msv is int && jourDeDebut(msv + 3600000,
+               timestamp.date(int(jour[0:4]), int(jour[5:7]), int(jour[8:10])).toMillis());
     }
+    function jourDeDebut(local, debut) { return local >= debut && local < debut + 86400000; }
 
     // =====================================================================
     // users/{uid} — profils et rôles
@@ -180,6 +182,9 @@ service cloud.firestore {
     // =====================================================================
     // operations/{id} — opérations de sponsoring (traçabilité)
     // =====================================================================
+    // Les règles d'une requête sont limitées à 1000 expressions évaluées : le rôle, le diff
+    // et les listes sont calculés UNE fois (paramètres / let), et une modification ne
+    // revalide que les champs modifiés (le document stocké est valide par construction).
     function CHAMPS_OPERATION() {
       return ['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'comptePubId',
               'prixDzd', 'budgetUsdCents', 'tauxAchat', 'dureeJours', 'date', 'commandeLe',
@@ -187,27 +192,37 @@ service cloud.firestore {
               'verifiePar', 'verifieParUid', 'verifieLe', 'erreur', 'nbErreurs', 'termineLe',
               'stockUsd', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
     }
-    function operationValide(d) {
-      return d.keys().hasAll(CHAMPS_OPERATION()) && d.keys().hasOnly(CHAMPS_OPERATION().concat(['ancien']))
-          && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
-          && idOuNull(d.offreId) && texteRequis(d.libelle, 80)
-          && d.plateforme in ['meta', 'tiktok', 'autre']
-          && idOuNull(d.comptePubId)
-          && entierPos(d.prixDzd) && entierPos(d.budgetUsdCents)
-          && taux(d.tauxAchat)
-          && d.dureeJours is int && d.dureeJours >= 1 && d.dureeJours <= 365
-          && estJour(d.date)
-          && d.commandeLe is int
-          && d.statut in ['en_attente', 'lance', 'verifie', 'probleme', 'termine']
+    // Champs liés à l'état (statut, exécution, vérification, erreur) : contrôlés ensemble.
+    function CHAMPS_ETAT_OPERATION() {
+      return ['statut', 'executePar', 'dateExecution', 'jourExecution', 'verifiePar',
+              'verifieParUid', 'verifieLe', 'erreur', 'nbErreurs', 'termineLe'];
+    }
+    // Champs descriptifs : chacun validé seulement s'il fait partie de `ch` (clés modifiées).
+    function opChampsValides(ch, d) {
+      return (!ch.hasAny(['clientId']) || texteRequis(d.clientId, 128))
+          && (!ch.hasAny(['clientNom']) || texte(d.clientNom, 80))
+          && (!ch.hasAny(['offreId']) || idOuNull(d.offreId))
+          && (!ch.hasAny(['libelle']) || texteRequis(d.libelle, 80))
+          && (!ch.hasAny(['plateforme']) || d.plateforme in ['meta', 'tiktok', 'autre'])
+          && (!ch.hasAny(['comptePubId']) || idOuNull(d.comptePubId))
+          && (!ch.hasAny(['prixDzd']) || entierPos(d.prixDzd))
+          && (!ch.hasAny(['budgetUsdCents']) || entierPos(d.budgetUsdCents))
+          && (!ch.hasAny(['tauxAchat']) || taux(d.tauxAchat))
+          && (!ch.hasAny(['dureeJours']) || (d.dureeJours is int && d.dureeJours >= 1 && d.dureeJours <= 365))
+          && (!ch.hasAny(['date']) || estJour(d.date))
+          && (!ch.hasAny(['commandeLe']) || d.commandeLe is int)
+          && (!ch.hasAny(['stockUsd']) || d.stockUsd is bool)
+          && (!ch.hasAny(['note']) || texte(d.note, 500))
+          && (!ch.hasAny(['ancien']) || d.ancien is map);
+    }
+    function opEtatValide(d) {
+      return d.statut in ['en_attente', 'lance', 'verifie', 'probleme', 'termine']
           // Exécuté par : OBLIGATOIRE, dans la liste ('inconnu' toléré seulement à l'import)
           && (d.executePar in EXECUTANTS() || (d.source == 'import' && d.executePar == 'inconnu'))
-          && texteRequis(d.enregistrePar, 128)
           // Date d'exécution : obligatoire dès que l'opération est lancée
           && (d.dateExecution == null || d.dateExecution is int)
           && (d.dateExecution == null ? d.jourExecution == null : estJour(d.jourExecution))
           && (d.statut in ['en_attente', 'probleme'] || d.dateExecution != null)
-          // jourExecution = jour (Alger) de dateExecution (l'historique importé est toléré)
-          && (d.dateExecution == null || d.source == 'import' || jourDe(d.dateExecution, d.jourExecution))
           // Vérifié par : jamais l'exécutant
           && (d.verifiePar == null || (d.verifiePar in EXECUTANTS() && d.verifiePar != d.executePar
                                        && d.verifieLe is int && d.verifieParUid is string))
@@ -218,40 +233,67 @@ service cloud.firestore {
           && (d.erreur == null || (d.erreur is map && texteRequis(d.erreur.motif, 200)))
           && (d.statut != 'probleme' || d.erreur != null)
           && d.nbErreurs is int && d.nbErreurs >= 0
-          && (d.statut != 'termine' || d.termineLe is int)
-          && d.stockUsd is bool
-          && texte(d.note, 500)
-          && d.source in ['app', 'import'];
+          && (d.statut != 'termine' || d.termineLe is int);
+    }
+    // jourExecution = jour (Alger) de dateExecution ; l'historique importé est toléré.
+    function opJourCoherent(d) {
+      return d.dateExecution == null || d.source == 'import' || jourDe(d.dateExecution, d.jourExecution);
+    }
+    function operationValide(d) {
+      let champs = CHAMPS_OPERATION();
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien']))
+          && opChampsValides(d.keys(), d)
+          && opEtatValide(d) && opJourCoherent(d)
+          && texteRequis(d.enregistrePar, 128);
+    }
+    function opCreation(role, d) {
+      let admin = role == 'admin';
+      let imp = d.get('source', '') == 'import';
+      return role in ['admin', 'equipe']
+          && d.get('source', '') in ['app', 'import'] && (!imp || admin)
+          && operationValide(d)
+          && (imp ? metaCreationImport() : metaCreation())
+          // Enregistré par = la personne connectée (automatique)
+          && d.enregistrePar == request.auth.uid
+          && (imp || (d.statut in ['en_attente', 'lance']
+                      && d.verifiePar == null && d.erreur == null
+                      && d.nbErreurs == 0 && d.stockUsd == true
+                      && msOuNull(d.dateExecution)
+                      && (d.jourExecution == null || d.jourExecution >= depuis())));
+    }
+    function opMaj(role, d, a) {
+      let admin = role == 'admin';
+      let df = d.diff(a);
+      let ch = df.affectedKeys();
+      return role in ['admin', 'equipe']
+          // Aucun champ retiré ; seul 'ancien' peut apparaître (admin) : le document reste complet
+          && df.removedKeys().size() == 0
+          && df.addedKeys().hasOnly(['ancien'])
+          && !ch.hasAny(['enregistrePar', 'createdBy', 'createdAt', 'source'])
+          && d.updatedBy == request.auth.uid && ms(d.updatedAt)
+          // Équipe : ni montants, ni client, ni exécutant, ni historique importé ; pas après 'termine' ;
+          // nbErreurs ne diminue pas ; dateExecution jamais dans le futur
+          && (admin || (a.statut != 'termine'
+                        && !ch.hasAny(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
+                                       'executePar', 'stockUsd', 'commandeLe', 'ancien'])
+                        && (!ch.hasAny(['nbErreurs']) || d.nbErreurs >= a.nbErreurs)
+                        && (!ch.hasAny(['dateExecution']) || msOuNull(d.dateExecution))))
+          && opChampsValides(ch, d)
+          && (!ch.hasAny(CHAMPS_ETAT_OPERATION()) || opEtatValide(d))
+          && (!ch.hasAny(['dateExecution', 'jourExecution']) || opJourCoherent(d))
+          // Verrou de caisse : le jour d'exécution (sortie USDT) ne passe pas avant `depuis`
+          && (!ch.hasAny(['jourExecution']) || d.jourExecution == null || d.source == 'import'
+              || d.jourExecution >= depuis())
+          // Qui vérifie : tracé automatiquement ; un membre ne vérifie qu'en son nom.
+          // Les 3 champs sont contrôlés ensemble (sinon on pourrait réécrire verifieParUid seul).
+          && (!ch.hasAny(['verifiePar', 'verifieParUid', 'verifieLe']) || d.verifiePar == null
+              || (d.verifieParUid == request.auth.uid && ms(d.verifieLe)
+                  && (monMembre() == null || d.verifiePar == monMembre())));
     }
     match /operations/{id} {
       allow read: if estEquipe();
-      allow create: if estEquipe() && sourceValide() && operationValide(nouv()) && metaCreationSelonSource()
-                    // Enregistré par = la personne connectée (automatique)
-                    && nouv().enregistrePar == request.auth.uid
-                    && (estImport() || (
-                          nouv().statut in ['en_attente', 'lance']
-                          && nouv().verifiePar == null && nouv().erreur == null
-                          && nouv().nbErreurs == 0 && nouv().stockUsd == true
-                          && msOuNull(nouv().dateExecution)
-                          && (nouv().jourExecution == null || dateOuverte(nouv().jourExecution))));
-      allow update: if estEquipe() && operationValide(nouv()) && metaMaj()
-                    && inchanges(['enregistrePar'])
-                    // Montants, client, exécutant, historique importé : admin seulement après création
-                    && (estAdmin() || inchanges(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
-                                                 'executePar', 'stockUsd', 'commandeLe', 'ancien']))
-                    // L'historique des erreurs ne diminue pas (sauf correction admin)
-                    && (estAdmin() || nouv().nbErreurs >= anc().nbErreurs)
-                    // Une opération terminée n'est plus modifiable par l'équipe
-                    && (estAdmin() || anc().statut != 'termine')
-                    // Verrou de caisse : le jour d'exécution (sortie USDT) ne passe pas avant `depuis`
-                    && dateMajOuverte('jourExecution')
-                    // Qui vérifie : tracé automatiquement ; un membre ne vérifie qu'en son nom.
-                    // Les 3 champs sont contrôlés ensemble (sinon on pourrait réécrire verifieParUid seul).
-                    && (!changes().hasAny(['verifiePar', 'verifieParUid', 'verifieLe']) || nouv().verifiePar == null
-                        || (nouv().verifieParUid == request.auth.uid
-                            && ms(nouv().verifieLe)
-                            && (monMembre() == null || nouv().verifiePar == monMembre())))
-                    && (estAdmin() || msOuNull(nouv().dateExecution));
+      allow create: if opCreation(roleActif(), nouv());
+      allow update: if opMaj(roleActif(), nouv(), anc());
       allow delete: if estAdmin();
     }
 
@@ -371,6 +413,8 @@ service cloud.firestore {
                     || (estEquipe() && metaMaj()
                         && changes().hasOnly(['soldeDuUsdCents', 'soldeMisAJourLe', 'updatedAt', 'updatedBy'])
                         && (nouv().soldeDuUsdCents == null || entierPos(nouv().soldeDuUsdCents))
+                        // Le moment de mise à jour est rafraîchi à chaque changement de solde
+                        && changes().hasAll(['soldeMisAJourLe'])
                         && ms(nouv().soldeMisAJourLe));
     }
     match /pubPaiements/{id} {

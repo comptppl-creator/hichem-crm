@@ -7,8 +7,9 @@
 - [ ] Interface (6 entrées)
 - [x] Logique métier de base (fondations, finance) + tests unitaires
 - [ ] Logique opérations/paie/primes : écrite, primes « classique » en cours
-- [ ] Couche Firestore + tests émulateur
-- [ ] Tests des règles de sécurité
+- [x] Couche Firestore + tests émulateur (69 tests)
+- [x] Règles de sécurité + 830 tests de règles (revue adversaire faite, 9 failles corrigées)
+- [x] Import ancien CRM (module + 81 tests unitaires) ; test sur émulateur à faire
 - [ ] Import des anciennes données
 - [ ] Tests navigateur
 - [ ] Revue finale

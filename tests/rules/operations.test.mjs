@@ -216,3 +216,33 @@ test('équipe : dateExecution dans le futur : refusée', async () => {
   await ko(modifier(U.douaa, p, { statut: 'lance', dateExecution: t, jourExecution: jourDe(t), ...maj(U.douaa) }));
 });
 void TODAY;
+
+// ---------------------------------------------------------------- cycle de vie complet par l'équipe
+// (régression : la règle update dépassait la limite de 1000 expressions pour le rôle equipe)
+test('cycle complet par l\'équipe : créer → lancer → vérifier → problème → relancer → vérifier → terminer', async () => {
+  const p = P();
+  await ok(creer(U.douaa, p, operation(U.douaa)));
+  const t = Date.now() - 60_000;
+  await ok(modifier(U.douaa, p, { statut: 'lance', dateExecution: t, jourExecution: jourDe(t), ...maj(U.douaa) }));
+  await ok(modifier(U.ryma, p, verif(U.ryma, 'ryma')));
+  await ok(modifier(U.ryma, p, { statut: 'probleme', nbErreurs: 1, erreur: { motif: 'Ciblage faux', le: Date.now(), parUid: U.ryma },
+    verifiePar: null, verifieParUid: null, verifieLe: null, ...maj(U.ryma) }));
+  await ok(modifier(U.douaa, p, { statut: 'lance', dateExecution: Date.now() - 1000, jourExecution: jourDe(Date.now() - 1000), ...maj(U.douaa) }));
+  await ko(modifier(U.douaa, p, verif(U.douaa, 'douaa')));
+  await ok(modifier(U.partage, p, verif(U.partage, 'wissem')));
+  await ok(modifier(U.ryma, p, { statut: 'termine', termineLe: Date.now(), ...maj(U.ryma) }));
+  await ko(modifier(U.ryma, p, { statut: 'probleme', erreur: { motif: 'x', le: Date.now(), parUid: U.ryma }, nbErreurs: 2, ...maj(U.ryma) }));
+});
+test('équipe : retirer un champ obligatoire (note) par update partiel : refusé', async () => {
+  const p = await seedOp(operation(U.douaa));
+  await ko(modifier(U.douaa, p, { note: deleteField(), ...maj(U.douaa) }));
+});
+test('équipe : ajouter « ancien » : refusé ; admin : autorisé', async () => {
+  const p = await seedOp(operation(U.douaa));
+  await ko(modifier(U.douaa, p, { ancien: { id: 'x' }, ...maj(U.douaa) }));
+  await ok(modifier(U.admin, p, { ancien: { id: 'x' }, ...maj(U.admin) }));
+});
+test('profil désactivé : modifier une opération : refusé', async () => {
+  const p = await seedOp(operation(U.douaa));
+  await ko(modifier(U.inactif, p, { note: 'x', ...maj(U.inactif) }));
+});

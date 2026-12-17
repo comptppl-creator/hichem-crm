@@ -53,9 +53,9 @@ test('sansSensibles retire mots de passe, jetons et images base64 à toute profo
 test('exclusions : supprimé, démo, id dangereux, sans id, suppression en attente, doublon', () => {
   const { base, ignores } = nettoyer({
     clients: [
-      { id: 'c1', name: 'Un', updatedAt: 10 },
-      { id: 'c1', name: 'Un bis', updatedAt: 20 },
-      { id: 'c1', name: 'Un ancien', updatedAt: 5 },
+      { id: 'c1', name: 'Un', updatedAt: 1765000010000 },
+      { id: 'c1', name: 'Un bis', updatedAt: 1765000020000 },
+      { id: 'c1', name: 'Un ancien', updatedAt: 1765000005000 },
       { id: 'demo_client_1', name: 'Démo' },
       { id: 'c2', _deleted: true },
       { id: 'c"3', name: 'Piège' },

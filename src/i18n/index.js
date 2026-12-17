@@ -1,0 +1,95 @@
+// =============================================================================
+// src/i18n/index.js — Traductions (docs/ARCHITECTURE.md §9).
+//
+// API (stable, utilisée par tout src/ui) :
+//   t(cle, vars?)        → string   Texte traduit. Repli : arabe → français → la clé elle-même.
+//                                   Variables : « {nom} » est remplacé par vars.nom (absent → '').
+//   aCle(cle)            → bool     La clé existe-t-elle (dans la langue courante ou en français) ?
+//   langue()             → 'fr'|'ar'
+//   definirLangue(l)     → void     Pose <html lang> et <html dir> ('rtl' pour l'arabe),
+//                                   mémorise le choix (localStorage, facultatif) et prévient
+//                                   les abonnés de surLangue().
+//   langueMemorisee()    → 'fr'|'ar'|null   Choix fait avant la connexion (écran de connexion).
+//   surLangue(cb)        → () => void       Abonnement aux changements de langue.
+//   sens()               → 'ltr'|'rtl'
+//   formatDate(jour)     → 'JJ/MM/AAAA' ('' si la valeur n'est pas un jour 'AAAA-MM-JJ').
+//   formatHeure(ms)      → 'HH:MM' (heure d'Alger, UTC+1 fixe, sans Intl).
+//
+// Règles pour les autres développeurs :
+//   - Aucun texte visible en dur dans src/ui : tout passe par t().
+//   - Ajoutez vos clés dans fr.js (référence, complet) dans UN BLOC préfixé par votre écran
+//     (clients., fiche., sponso., argent., pub., equipe., reglages.…). ar.js peut rester partiel.
+//   - Ce module n'importe rien hors de src/i18n.
+// =============================================================================
+import fr from './fr.js';
+import ar from './ar.js';
+
+const DICOS = { fr, ar };
+const CLE_STOCKAGE = 'hichem.langue';
+let courante = 'fr';
+const abonnes = new Set();
+
+function remplacer(texte, vars) {
+  if (!vars) return texte;
+  return texte.replace(/\{([A-Za-z0-9_]+)\}/g, (_, k) => {
+    const v = vars[k];
+    return v === null || v === undefined ? '' : String(v);
+  });
+}
+
+export function t(cle, vars) {
+  const dico = DICOS[courante] ?? fr;
+  let texte = dico[cle];
+  if (typeof texte !== 'string') texte = fr[cle];
+  if (typeof texte !== 'string') return String(cle);
+  return remplacer(texte, vars);
+}
+
+export function aCle(cle) {
+  return typeof (DICOS[courante] ?? fr)[cle] === 'string' || typeof fr[cle] === 'string';
+}
+
+export function langue() {
+  return courante;
+}
+
+export function sens() {
+  return courante === 'ar' ? 'rtl' : 'ltr';
+}
+
+export function langueMemorisee() {
+  try {
+    const l = globalThis.localStorage?.getItem(CLE_STOCKAGE);
+    return l === 'fr' || l === 'ar' ? l : null;
+  } catch {
+    return null;
+  }
+}
+
+export function definirLangue(l) {
+  const nouvelle = l === 'ar' ? 'ar' : 'fr';
+  const change = nouvelle !== courante;
+  courante = nouvelle;
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = courante;
+    document.documentElement.dir = sens();
+  }
+  try { globalThis.localStorage?.setItem(CLE_STOCKAGE, courante); } catch { /* stockage indisponible */ }
+  if (change) for (const cb of abonnes) { try { cb(courante); } catch { /* abonné fautif ignoré */ } }
+}
+
+export function surLangue(cb) {
+  abonnes.add(cb);
+  return () => abonnes.delete(cb);
+}
+
+export function formatDate(jour) {
+  if (typeof jour !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(jour)) return '';
+  const [a, m, j] = jour.split('-');
+  return `${j}/${m}/${a}`;
+}
+
+export function formatHeure(ms) {
+  if (!Number.isFinite(ms)) return '';
+  return new Date(ms + 3_600_000).toISOString().slice(11, 16);
+}

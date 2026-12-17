@@ -271,7 +271,9 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
       };
     }
 
-    const total = Object.values(collections).reduce((s, l) => s + l.length, 0);
+    // la fiche « Dirigeant » créée d'office ne compte pas comme une donnée lue
+    const auto = (collections.employes ?? []).some((e) => e.id === 'dirigeant' && e.createdAt === CREE_LE_INCONNU && e.nom === 'Dirigeant') ? 1 : 0;
+    const total = Object.values(collections).reduce((s, l) => s + l.length, 0) - auto;
     if (total === 0) {
       throw new ErreurMetier('import_vide', {
         message: rapportPartiel.ignores.length

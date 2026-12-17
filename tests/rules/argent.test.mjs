@@ -168,3 +168,20 @@ test('mouvement : non modifiable même par l\'admin', async () => {
   await ko(modifier(U.admin, p, { montant: 100000, ...maj(U.admin) }));
 });
 void NOW;
+
+test('settings : admin, nouveaux sous-champs de primes (mode, classique, encadrement) autorisés', async () => {
+  await ok(creer(U.admin, 'settings/general', {
+    ...SETTINGS,
+    primes: {
+      ...SETTINGS.primes, mode: 'classique',
+      classique: {
+        tarifTacheDzd: 100, bareme: [{ min: 50, primeDzd: 2000 }, { min: 100, primeDzd: 5000 }],
+        encadrement: { actif: true, tarifTacheDzd: 20, bareme: [], objectifPrimeDzd: 3000 },
+      },
+    },
+  }));
+  await ok(creer(U.admin, 'settings/general', SETTINGS));
+});
+test('settings : l\'équipe ne peut pas modifier les primes', async () => {
+  await ko(modifier(U.douaa, 'settings/general', { 'primes.mode': 'equipe', ...maj(U.douaa) }));
+});

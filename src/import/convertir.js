@@ -203,7 +203,8 @@ export function convertir(base, { now, uid, reglagesAnciens = null } = {}) {
         notes: txt([c.notes, c.debtNote].filter((x) => typeof x === 'string' && x.trim()).join('\n'), 2000),
         studio: !!c.studio, archive: false,
         soldeOuvertureDzd: 0, soldeDzd,
-        detteDepuis: soldeDzd > 0 ? (debut ?? today) : null,
+        // ancienneté comme l'ancien CRM : debtStartDate, sinon jour de updatedAt, sinon jour de l'import
+        detteDepuis: soldeDzd > 0 ? (debut ?? (msValide(c.updatedAt) ? jourDe(msValide(c.updatedAt)) : today)) : null,
         creditMaxDzd: credit > 0 && credit <= MAX_DZD ? credit : null,
         promesse: promiseDate ? { date: promiseDate, montantDzd: borne(arrondi(nombre(cm.promiseAmount)), 0, MAX_DZD) } : null,
         derniereRelance: relance,
