@@ -1,0 +1,65 @@
+// Listes fermées et réglages par défaut (docs/ARCHITECTURE.md §7.1).
+
+export const EXECUTANTS = ['douaa', 'ryma', 'wissem', 'dirigeant'];
+export const LIBELLES_EXECUTANTS = { douaa: 'Douaa', ryma: 'Ryma', wissem: 'Wissem', dirigeant: 'Dirigeant' };
+export const STATUTS = ['en_attente', 'lance', 'verifie', 'probleme', 'termine'];
+export const STATUTS_DETTE = ['en_attente', 'lance', 'verifie', 'termine'];      // comptent dans la dette
+export const STATUTS_REALISES = ['lance', 'verifie', 'termine'];                  // CA, coût, stock USD, tâches
+export const CAISSES = ['liquide', 'baridimob', 'usdt'];
+export const CAISSES_DZD = ['liquide', 'baridimob'];
+export const CATEGORIES = ['loyer', 'internet_telephone', 'transport', 'materiel', 'pub_interne',
+                           'salaire', 'acompte', 'prime', 'avance_salaire', 'autre'];
+export const CATEGORIES_PAIE = ['salaire', 'acompte', 'prime', 'avance_salaire'];
+export const PLATEFORMES = ['meta', 'tiktok', 'autre'];
+export const TYPES_VENTE = ['studio', 'shooting', 'autre'];
+export const ROLES = ['admin', 'equipe'];
+export const LANGUES = ['fr', 'ar'];
+export const MAX_DZD = 1_000_000_000;      // plafond de saisie d'un montant DZD
+export const MAX_USD_CENTS = 100_000_000;  // 1 000 000 $
+export const TAUX_LIMITES = { min: 100, max: 1000 };       // hors limites : impossible
+export const TAUX_PLAUSIBLE = { min: 200, max: 400 };      // hors plage : avertissement
+export const DEFAUTS_REGLAGES = {
+  tauxAchat: 255, tauxUsdt: 250, tauxVente: 357, margeMinDzdParUsd: 40, seuilAlertePub: 0.8,
+  relanceEcartJours: 3, doublonMinutes: 15,
+  primes: { bareme: [ { min: 130, primeDzd: 5000 }, { min: 200, primeDzd: 8000 },
+                      { min: 300, primeDzd: 12000 }, { min: 400, primeDzd: 15000 } ], pctMin: 50, pctMax: 80 },
+  passation: { debut: '16:00', fin: '16:30' },
+  caisses: { depuis: null /* posé à l'installation */, liquideDzd: 0, baridimobDzd: 0, usdtCents: 0 },
+  nomEntreprise: 'Hichem Sponsor',
+};
+
+function estObjetSimple(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function cloner(v) {
+  if (Array.isArray(v)) return v.map(cloner);
+  if (estObjetSimple(v)) {
+    const r = {};
+    for (const k of Object.keys(v)) r[k] = cloner(v[k]);
+    return r;
+  }
+  return v;
+}
+
+function fusion(base, doc) {
+  const r = cloner(base);
+  if (!estObjetSimple(doc)) return r;
+  for (const k of Object.keys(doc)) {
+    if (k === '__proto__') continue;
+    const v = doc[k];
+    if (v === undefined || v === null) continue;            // valeur absente : le défaut reste
+    if (estObjetSimple(v) && estObjetSimple(r[k])) r[k] = fusion(r[k], v);
+    else r[k] = cloner(v);                                  // tableaux : remplacés en entier
+  }
+  return r;
+}
+
+/**
+ * Fusion profonde de DEFAUTS_REGLAGES et du document. Les valeurs du document l'emportent
+ * (sauf `null`/`undefined`, ignorés) ; les tableaux (primes.bareme) sont remplacés en entier.
+ * Ne modifie jamais ses arguments ni les défauts.
+ */
+export function fusionnerReglages(doc) {
+  return fusion(DEFAUTS_REGLAGES, doc);
+}

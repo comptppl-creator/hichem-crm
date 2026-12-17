@@ -1,0 +1,348 @@
+// Validation structurelle des saisies typées (docs/ARCHITECTURE.md §7.6).
+// Forme commune : valider…(saisie, ctx?) → { ok, erreurs: [{champ, code}] }.
+import {
+  EXECUTANTS, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
+  ROLES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES,
+} from './constants.js';
+import { estErreurMetier } from './erreurs.js';
+import { jourDe, estJour, estMois, estHeure } from './dates.js';
+
+// validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
+// reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
+let transitionOperation = null;
+try {
+  ({ transitionOperation } = await import('./operations.js'));
+} catch {
+  transitionOperation = null;
+}
+
+const CINQ_MIN = 5 * 60_000;
+
+// ---------- aides internes ----------
+
+const vide = (v) => v === null || v === undefined || v === '' || (typeof v === 'string' && v.trim() === '');
+const obj = (s) => (s !== null && typeof s === 'object' ? s : {});
+
+function creer() {
+  const erreurs = [];
+  return {
+    erreurs,
+    err(champ, code) { erreurs.push({ champ, code }); },
+    resultat() { return { ok: erreurs.length === 0, erreurs }; },
+  };
+}
+
+/** Texte : requis ou facultatif, longueur maximale. */
+function texte(c, champ, v, { requis = false, max = Infinity } = {}) {
+  if (vide(v)) { if (requis) c.err(champ, 'requis'); return; }
+  if (typeof v !== 'string') return c.err(champ, 'valeur_inconnue');
+  if (v.length > max) c.err(champ, 'trop_long');
+}
+
+/** Entier (montant) borné. min = 0 (≥0) ou 1 (>0) ; signe = true : entier signé non nul. */
+function montant(c, champ, v, { min = 1, max = MAX_DZD, requis = true } = {}) {
+  if (vide(v)) { if (requis) c.err(champ, 'requis'); return; }
+  if (typeof v !== 'number' || !Number.isInteger(v)) return c.err(champ, 'montant_invalide');
+  if (v < min) return c.err(champ, 'positif_attendu');
+  if (v > max) c.err(champ, 'trop_grand');
+}
+
+function enumere(c, champ, v, liste, { requis = true, codeVide = 'requis' } = {}) {
+  if (vide(v)) { if (requis) c.err(champ, codeVide); return false; }
+  if (!liste.includes(v)) { c.err(champ, 'valeur_inconnue'); return false; }
+  return true;
+}
+
+function jour(c, champ, v, depuis = null) {
+  if (vide(v)) return c.err(champ, 'requis');
+  if (!estJour(v)) return c.err(champ, 'date_invalide');
+  if (depuis && v < depuis) c.err(champ, 'date_verrouillee');
+}
+
+function mois(c, champ, v) {
+  if (vide(v)) return c.err(champ, 'requis');
+  if (!estMois(v)) c.err(champ, 'mois_invalide');
+}
+
+function taux(c, champ, v) {
+  if (vide(v)) return c.err(champ, 'requis');
+  const ok = typeof v === 'number' && Number.isFinite(v)
+    && v >= TAUX_LIMITES.min && v <= TAUX_LIMITES.max
+    && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  if (!ok) c.err(champ, 'taux_invalide');
+}
+
+/** caisse + montantUsdCents (obligatoire si et seulement si usdt). */
+function argentCaisse(c, p, s, { champDzd = 'montantDzd' } = {}) {
+  montant(c, p + champDzd, s[champDzd], { min: 1, max: MAX_DZD });
+  const caisseOk = enumere(c, p + 'caisse', s.caisse, CAISSES);
+  if (caisseOk && s.caisse === 'usdt') {
+    montant(c, p + 'montantUsdCents', s.montantUsdCents, { min: 1, max: MAX_USD_CENTS });
+  } else if (caisseOk && !vide(s.montantUsdCents) && s.montantUsdCents !== 0) {
+    c.err(p + 'montantUsdCents', 'montant_invalide');
+  }
+}
+
+function paiement(c, s) {
+  const p = s.paiement;
+  if (p === null || p === undefined) return;
+  if (typeof p !== 'object') return c.err('paiement', 'valeur_inconnue');
+  argentCaisse(c, 'paiement.', p);
+}
+
+// ---------- validations ----------
+
+export function validerClient(s) {
+  s = obj(s);
+  const c = creer();
+  texte(c, 'nom', s.nom, { requis: true, max: 80 });
+  texte(c, 'telephone', s.telephone, { max: 30 });
+  texte(c, 'instagram', s.instagram, { max: 60 });
+  texte(c, 'notes', s.notes, { max: 2000 });
+  if (s.creditMaxDzd !== null && s.creditMaxDzd !== undefined) {
+    montant(c, 'creditMaxDzd', s.creditMaxDzd, { min: 0 });
+  }
+  return c.resultat();
+}
+
+export function validerOperation(s, { today = null, now = null, depuis = null } = {}) {
+  s = obj(s);
+  const c = creer();
+  if (vide(s.clientId)) c.err('clientId', 'requis');
+  texte(c, 'libelle', s.libelle, { requis: true, max: 80 });
+  enumere(c, 'plateforme', s.plateforme, PLATEFORMES);
+  montant(c, 'prixDzd', s.prixDzd, { min: 0 });
+  montant(c, 'budgetUsdCents', s.budgetUsdCents, { min: 0, max: MAX_USD_CENTS });
+  taux(c, 'tauxAchat', s.tauxAchat);
+
+  const d = s.dureeJours;
+  if (vide(d)) c.err('dureeJours', 'requis');
+  else if (typeof d !== 'number' || !Number.isInteger(d)) c.err('dureeJours', 'entier_attendu');
+  else if (d < 1) c.err('dureeJours', 'positif_attendu');
+  else if (d > 365) c.err('dureeJours', 'trop_grand');
+
+  if (vide(s.executePar)) c.err('executePar', 'executant_requis');
+  else if (!EXECUTANTS.includes(s.executePar)) c.err('executePar', 'valeur_inconnue');
+
+  texte(c, 'note', s.note, { max: 500 });
+
+  if (s.lanceMaintenant) {
+    const de = s.dateExecution;
+    if (vide(de)) c.err('dateExecution', 'date_execution_requise');
+    else if (typeof de !== 'number' || !Number.isFinite(de)) c.err('dateExecution', 'date_invalide');
+    else {
+      let valide = true;
+      try { jourDe(de); } catch { valide = false; }
+      if (!valide) c.err('dateExecution', 'date_invalide');
+      else {
+        if (typeof now === 'number' && de > now + CINQ_MIN) c.err('dateExecution', 'date_future');
+        if (depuis && jourDe(de) < depuis) c.err('dateExecution', 'date_verrouillee');
+      }
+    }
+  }
+  paiement(c, s);
+  return c.resultat();
+}
+
+export function validerEncaissement(s, { depuis = null } = {}) {
+  s = obj(s);
+  const c = creer();
+  if (vide(s.clientId)) c.err('clientId', 'requis');
+  jour(c, 'date', s.date, depuis);
+  argentCaisse(c, '', s);
+  texte(c, 'note', s.note, { max: 300 });
+  return c.resultat();
+}
+
+export function validerVente(s, { depuis = null } = {}) {
+  s = obj(s);
+  const c = creer();
+  if (vide(s.clientId)) c.err('clientId', 'requis');
+  jour(c, 'date', s.date, depuis);
+  enumere(c, 'type', s.type, TYPES_VENTE);
+  texte(c, 'libelle', s.libelle, { requis: true, max: 80 });
+  montant(c, 'prixDzd', s.prixDzd, { min: 1 });
+  paiement(c, s);
+  return c.resultat();
+}
+
+export function validerDepense(s, { depuis = null, estAdmin = false } = {}) {
+  s = obj(s);
+  const c = creer();
+  jour(c, 'date', s.date, depuis);
+  const catOk = enumere(c, 'categorie', s.categorie, CATEGORIES);
+  const paie = catOk && CATEGORIES_PAIE.includes(s.categorie);
+  if (paie && !estAdmin) c.err('categorie', 'refuse');
+  texte(c, 'libelle', s.libelle, { max: 80 });
+  argentCaisse(c, '', s);
+  if (paie) {
+    if (vide(s.employeId)) c.err('employeId', 'requis');
+    mois(c, 'periode', s.periode);
+  }
+  texte(c, 'note', s.note, { max: 300 });
+  return c.resultat();
+}
+
+export function validerAchatUsd(s, { depuis = null } = {}) {
+  s = obj(s);
+  const c = creer();
+  jour(c, 'date', s.date, depuis);
+  montant(c, 'usdCents', s.usdCents, { min: 1, max: MAX_USD_CENTS });
+  taux(c, 'taux', s.taux);
+  enumere(c, 'caisseDzd', s.caisseDzd, CAISSES_DZD);
+  texte(c, 'fournisseur', s.fournisseur, { max: 60 });
+  return c.resultat();
+}
+
+export function validerMouvementCaisse(s, { depuis = null } = {}) {
+  s = obj(s);
+  const c = creer();
+  const typeOk = enumere(c, 'type', s.type, ['ajustement', 'transfert']);
+  texte(c, 'motif', s.motif, { requis: true, max: 300 });
+  if (!vide(s.date) || depuis) jour(c, 'date', s.date, depuis);
+  if (!typeOk) return c.resultat();
+
+  if (s.type === 'ajustement') {
+    const caisseOk = enumere(c, 'caisse', s.caisse, CAISSES);
+    const m = s.montant;
+    if (vide(m)) c.err('montant', 'requis');
+    else if (typeof m !== 'number' || !Number.isInteger(m) || m === 0) c.err('montant', 'montant_invalide');
+    else if (Math.abs(m) > (caisseOk && s.caisse === 'usdt' ? MAX_USD_CENTS : MAX_DZD)) c.err('montant', 'trop_grand');
+  } else {
+    const deOk = enumere(c, 'de', s.de, CAISSES_DZD);
+    const versOk = enumere(c, 'vers', s.vers, CAISSES_DZD);
+    if (deOk && versOk && s.de === s.vers) c.err('vers', 'valeur_inconnue');
+    montant(c, 'montant', s.montant, { min: 1 });
+  }
+  return c.resultat();
+}
+
+const CHAMP_TRANSITION = {
+  transition_interdite: 'statut', date_execution_requise: 'dateExecution', date_future: 'dateExecution',
+  verificateur_requis: 'verifiePar', verificateur_identique: 'verifiePar', refuse: 'verifiePar',
+  motif_requis: 'motif',
+};
+
+/** Délègue à operations.transitionOperation et traduit l'ErreurMetier en résultat. */
+export function validerTransition(op, vers, params) {
+  if (typeof transitionOperation !== 'function') {
+    return { ok: false, erreurs: [{ champ: 'statut', code: 'inconnue' }] };
+  }
+  try {
+    transitionOperation(op, vers, params);
+    return { ok: true, erreurs: [] };
+  } catch (e) {
+    if (!estErreurMetier(e)) throw e;
+    return { ok: false, erreurs: [{ champ: CHAMP_TRANSITION[e.code] ?? 'statut', code: e.code }] };
+  }
+}
+
+export function validerService(s) {
+  s = obj(s);
+  const c = creer();
+  enumere(c, 'membre', s.membre, EXECUTANTS);
+  const cc = obj(s.caisseComptee);
+  for (const k of ['liquideDzd', 'baridimobDzd']) {
+    if (cc[k] !== null && cc[k] !== undefined) montant(c, `caisseComptee.${k}`, cc[k], { min: 0 });
+  }
+  texte(c, 'compteRendu', s.compteRendu, { max: 2000 });
+  texte(c, 'problemes', s.problemes, { max: 1000 });
+  return c.resultat();
+}
+
+export function validerReclamation(s) {
+  s = obj(s);
+  const c = creer();
+  if (vide(s.clientId)) c.err('clientId', 'requis');
+  texte(c, 'motif', s.motif, { requis: true, max: 300 });
+  return c.resultat();
+}
+
+function nombreBorne(c, champ, v, { min, max, minExclu = false }) {
+  if (vide(v)) return c.err(champ, 'requis');
+  if (typeof v !== 'number' || !Number.isFinite(v)) return c.err(champ, 'montant_invalide');
+  if (minExclu ? v <= min : v < min) return c.err(champ, 'positif_attendu');
+  if (v > max) c.err(champ, 'trop_grand');
+}
+
+/** Valide les champs présents (un patch partiel est accepté). */
+export function validerReglages(s) {
+  s = obj(s);
+  const c = creer();
+  const present = (k) => s[k] !== undefined;
+
+  for (const k of ['tauxAchat', 'tauxUsdt', 'tauxVente']) if (present(k)) taux(c, k, s[k]);
+  if (present('margeMinDzdParUsd')) montant(c, 'margeMinDzdParUsd', s.margeMinDzdParUsd, { min: 0 });
+  if (present('seuilAlertePub')) nombreBorne(c, 'seuilAlertePub', s.seuilAlertePub, { min: 0, max: 1, minExclu: true });
+  if (present('relanceEcartJours')) montant(c, 'relanceEcartJours', s.relanceEcartJours, { min: 0, max: 365 });
+  if (present('doublonMinutes')) montant(c, 'doublonMinutes', s.doublonMinutes, { min: 0, max: 1440 });
+  if (present('nomEntreprise')) texte(c, 'nomEntreprise', s.nomEntreprise, { requis: true, max: 60 });
+
+  if (present('primes')) {
+    const p = obj(s.primes);
+    if (p.bareme !== undefined) {
+      const b = p.bareme;
+      if (!Array.isArray(b) || b.length === 0) c.err('primes.bareme', 'requis');
+      else {
+        if (b.length > 4) c.err('primes.bareme', 'trop_grand');
+        let prec = 0;
+        b.forEach((pal, i) => {
+          pal = obj(pal);
+          const ch = `primes.bareme[${i}]`;
+          if (vide(pal.min)) c.err(`${ch}.min`, 'requis');
+          else if (typeof pal.min !== 'number' || !Number.isInteger(pal.min)) c.err(`${ch}.min`, 'montant_invalide');
+          else if (pal.min <= 0) c.err(`${ch}.min`, 'positif_attendu');
+          else if (pal.min <= prec) c.err(`${ch}.min`, 'valeur_inconnue');
+          else prec = pal.min;
+          montant(c, `${ch}.primeDzd`, pal.primeDzd, { min: 0 });
+        });
+      }
+    }
+    if (p.pctMin !== undefined || p.pctMax !== undefined) {
+      const n0 = c.erreurs.length;
+      nombreBorne(c, 'primes.pctMin', p.pctMin, { min: 0, max: 100 });
+      nombreBorne(c, 'primes.pctMax', p.pctMax, { min: 0, max: 100 });
+      if (c.erreurs.length === n0 && p.pctMin > p.pctMax) c.err('primes.pctMax', 'valeur_inconnue');
+    }
+  }
+
+  if (present('passation')) {
+    const p = obj(s.passation);
+    let ok = true;
+    for (const k of ['debut', 'fin']) {
+      if (vide(p[k])) { c.err(`passation.${k}`, 'requis'); ok = false; }
+      else if (!estHeure(p[k])) { c.err(`passation.${k}`, 'heure_invalide'); ok = false; }
+    }
+    if (ok && p.debut >= p.fin) c.err('passation.fin', 'heure_invalide');
+  }
+
+  if (present('caisses')) {
+    const k = obj(s.caisses);
+    if (k.depuis !== null && k.depuis !== undefined) jour(c, 'caisses.depuis', k.depuis);
+    for (const [champ, max] of [['liquideDzd', MAX_DZD], ['baridimobDzd', MAX_DZD], ['usdtCents', MAX_USD_CENTS]]) {
+      const v = k[champ];
+      if (v === undefined) continue;
+      if (vide(v)) c.err(`caisses.${champ}`, 'requis');
+      else if (typeof v !== 'number' || !Number.isInteger(v)) c.err(`caisses.${champ}`, 'montant_invalide');
+      else if (Math.abs(v) > max) c.err(`caisses.${champ}`, 'trop_grand');
+    }
+  }
+  return c.resultat();
+}
+
+/** ctx.creation (défaut true) : le mot de passe est alors obligatoire (≥ 8 caractères). */
+export function validerUtilisateur(s, { creation = true } = {}) {
+  s = obj(s);
+  const c = creer();
+  if (vide(s.email)) c.err('email', 'requis');
+  else if (typeof s.email !== 'string' || !/^[^@\s]+@[^@\s]+$/.test(s.email.trim())) c.err('email', 'valeur_inconnue');
+  else if (s.email.length > 120) c.err('email', 'trop_long');
+  texte(c, 'nom', s.nom, { requis: true, max: 60 });
+  enumere(c, 'role', s.role, ROLES);
+  if (s.membre !== null && s.membre !== undefined) enumere(c, 'membre', s.membre, EXECUTANTS);
+  enumere(c, 'langue', s.langue, LANGUES);
+  const mdp = s.motDePasse;
+  if (vide(mdp)) { if (creation) c.err('motDePasse', 'requis'); }
+  else if (typeof mdp !== 'string' || mdp.length < 8) c.err('motDePasse', 'valeur_inconnue');
+  return c.resultat();
+}

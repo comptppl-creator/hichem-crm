@@ -1,0 +1,750 @@
+// =============================================================================
+// Écritures métier transactionnelles (ARCHITECTURE §8.5).
+//
+// Chaque fonction : (1) valide avec core/validation (ErreurMetier sinon),
+// (2) écrit dans UNE transaction (runTransaction) ou un lot, (3) ajoute une ligne
+// `journal` dans la même transaction, (4) renvoie l'id créé ou void.
+// L'uid vient de session, l'heure de Date.now() : lus ICI seulement.
+//
+// Choix de conception :
+//  - Les rôles ne sont PAS dupliqués en JS : c'est firestore.rules qui refuse
+//    (permission-denied → ErreurMetier('refuse')). Exceptions, où les règles seules
+//    laisseraient passer l'équipe : recalculerSoldesClients, modifierOperation.
+//  - Idempotence : tout `enregistrer…`/`creer…` accepte `saisie.id` (id choisi par
+//    l'appelant). Si le document existe déjà, la fonction renvoie l'id SANS rien
+//    réappliquer (pas de double encaissement si on rejoue l'appel, même en parallèle :
+//    la transaction est rejouée par Firestore et voit le document). Sans `id`, un id
+//    aléatoire est tiré une fois AVANT la transaction (stable lors des rejeux internes).
+//  - Cache de solde client : tout changement d'un terme de la formule §6.1 met à jour
+//    clients/{id}.soldeDzd (+ detteDepuis) dans la même transaction, par variation
+//    (delta) sur la valeur relue : les écritures concurrentes sur un client sont
+//    sérialisées par Firestore.
+//  - Verrou de date : `settings.caisses.depuis` est relu DANS la transaction, passé aux
+//    validateurs de core (date_verrouillee) et, en dernier recours, appliqué par les règles.
+//  - journaliser(tx, action, col, refId, details) : `tx` en 1er argument (transaction
+//    ou lot), pour ne rien garder en état global.
+// =============================================================================
+import { db } from './firebase.js';
+import * as S from './sdk.js';
+import { sessionRequise } from './session.js';
+import { repos } from './repo.js';
+import { chargerCaisses } from './chargements.js';
+import { lireReglages } from './reglages.js';
+import { depuisFirestore, traduireErreur, versDoc, versFirestore } from './outils.js';
+import { CATEGORIES_PAIE, fusionnerReglages } from '../core/constants.js';
+import { ErreurMetier } from '../core/erreurs.js';
+import { nouvelId, idSur } from '../core/ids.js';
+import { jourDe, estJour, estMois } from '../core/dates.js';
+import { normaliser, telKey, instagramPropre } from '../core/text.js';
+import {
+  validerClient, validerOperation, validerEncaissement, validerVente, validerDepense, validerAchatUsd,
+  validerMouvementCaisse, validerService, validerReclamation,
+} from '../core/validation.js';
+import { nouveauSolde, soldesClients } from '../core/debts.js';
+import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
+import { totalDzdAchat } from '../core/usd-purchases.js';
+import { depensesChargesFixes } from '../core/expenses.js';
+import { apresPaiement } from '../core/ad-accounts.js';
+import { preparerRapport, idService } from '../core/services.js';
+import { lignesCaisse, ouvertureDepuisReglages, soldes as soldesCaisses } from '../core/ledger.js';
+
+// ---------------------------------------------------------------------------
+// Aides internes
+// ---------------------------------------------------------------------------
+const ref = (col, id) => S.doc(db, col, id);
+
+function contexte() {
+  const s = sessionRequise();
+  const now = Date.now();
+  return { s, uid: s.uid, now, today: jourDe(now) };
+}
+
+function exiger(res) {
+  if (!res.ok) {
+    const e = res.erreurs[0];
+    throw new ErreurMetier(e.code, { champ: e.champ, erreurs: res.erreurs });
+  }
+}
+
+async function transaction(corps) {
+  try {
+    return await S.runTransaction(db, corps, { maxAttempts: 30 });
+  } catch (e) {
+    throw traduireErreur(e);
+  }
+}
+
+function idChoisi(id, prefixe) {
+  if (id === undefined || id === null) return nouvelId(prefixe);
+  if (typeof id !== 'string' || !idSur(id)) throw new ErreurMetier('valeur_inconnue', { champ: 'id' });
+  return id;
+}
+
+function exigerAdmin(s) {
+  if (!s.estAdmin) throw new ErreurMetier('refuse', { raison: 'admin_requis' });
+}
+
+const metaCreation = (uid, now) => ({
+  source: 'app', createdAt: now, createdBy: uid, updatedAt: now, updatedBy: uid,
+});
+const metaMaj = (uid, now) => ({ updatedAt: now, updatedBy: uid });
+
+async function lireDoc(tx, col, id, erreur) {
+  const snap = await tx.get(ref(col, id));
+  if (!snap.exists()) throw erreur ?? new ErreurMetier('inconnue', { col, id });
+  return versDoc(snap);
+}
+const lireClient = (tx, id) => lireDoc(tx, 'clients', id, new ErreurMetier('client_introuvable', { id }));
+const lireOperation = (tx, id) => lireDoc(tx, 'operations', id, new ErreurMetier('operation_introuvable', { id }));
+
+async function lireReglagesTx(tx) {
+  const snap = await tx.get(ref('settings', 'general'));
+  return fusionnerReglages(snap.exists() ? depuisFirestore(snap.data()) : null);
+}
+const depuisDe = (reglages) => reglages?.caisses?.depuis ?? null;
+
+function resume(details) {
+  const sortie = {};
+  for (const [k, v] of Object.entries(details ?? {}).slice(0, 5)) {
+    sortie[k] = (typeof v === 'number' || typeof v === 'boolean' || v === null) ? v : String(v).slice(0, 80);
+  }
+  return sortie;
+}
+
+/** Ajoute la ligne de journal à la transaction (ou au lot) `tx`. */
+export function journaliser(tx, action, col, refId, details = {}) {
+  const s = sessionRequise();
+  tx.set(ref('journal', nouvelId('jrn')), versFirestore({
+    ts: Date.now(), uid: s.uid, action, col, refId, details: resume(details),
+  }));
+}
+
+/** Applique une variation de dette au client (cache de solde, §6.1). */
+function appliquerSolde(tx, client, deltaDzd, { uid, now, today }) {
+  if (!deltaDzd) return;
+  const n = nouveauSolde(client, deltaDzd, today);
+  tx.update(ref('clients', client.id), {
+    soldeDzd: n.soldeDzd, detteDepuis: n.detteDepuis, ...metaMaj(uid, now),
+  });
+}
+
+function documentEncaissement({ client, saisie, date, operationId, note, ctx }) {
+  return {
+    clientId: client.id,
+    clientNom: client.nom,
+    date,
+    caisse: saisie.caisse,
+    montantDzd: saisie.montantDzd,
+    montantUsdCents: saisie.caisse === 'usdt' ? saisie.montantUsdCents : 0,
+    operationId: operationId ?? null,
+    note: note ?? '',
+    ...metaCreation(ctx.uid, ctx.now),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Clients
+// ---------------------------------------------------------------------------
+export async function creerClient(saisie) {
+  const ctx = contexte();
+  const s = saisie ?? {};
+  const champs = {
+    nom: typeof s.nom === 'string' ? s.nom.trim() : s.nom,
+    telephone: s.telephone ?? '',
+    instagram: instagramPropre(s.instagram ?? ''),
+    notes: s.notes ?? '',
+    creditMaxDzd: s.creditMaxDzd ?? null,
+  };
+  exiger(validerClient(champs));
+  const id = idChoisi(s.id, 'cli');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('clients', id))).exists()) return id;
+    tx.set(ref('clients', id), versFirestore({
+      nom: champs.nom,
+      nomRecherche: normaliser(champs.nom),
+      telephone: champs.telephone,
+      telKey: telKey(champs.telephone),
+      instagram: champs.instagram,
+      notes: champs.notes,
+      studio: s.studio === true,
+      archive: false,
+      soldeOuvertureDzd: 0,
+      soldeDzd: 0,
+      detteDepuis: null,
+      creditMaxDzd: champs.creditMaxDzd,
+      promesse: s.promesse ?? null,
+      derniereRelance: null,
+      ...metaCreation(ctx.uid, ctx.now),
+    }));
+    journaliser(tx, 'client.creer', 'clients', id, { nom: champs.nom });
+    return id;
+  });
+}
+
+const CHAMPS_CLIENT = ['nom', 'telephone', 'instagram', 'notes', 'studio', 'archive', 'creditMaxDzd', 'promesse'];
+
+export async function modifierClient(id, patch) {
+  const { uid, now } = contexte();
+  const propre = {};
+  for (const k of CHAMPS_CLIENT) if (patch && k in patch) propre[k] = patch[k];
+  if ('nom' in propre && typeof propre.nom === 'string') propre.nom = propre.nom.trim();
+  if ('instagram' in propre) propre.instagram = instagramPropre(propre.instagram ?? '');
+  return transaction(async (tx) => {
+    const client = await lireClient(tx, id);
+    exiger(validerClient({ ...client, ...propre }));
+    const maj = { ...propre, ...metaMaj(uid, now) };
+    if ('nom' in propre) maj.nomRecherche = normaliser(propre.nom);
+    if ('telephone' in propre) maj.telKey = telKey(propre.telephone ?? '');
+    if ('telephone' in propre && propre.telephone == null) maj.telephone = '';
+    tx.update(ref('clients', id), versFirestore(maj));
+    journaliser(tx, 'client.modifier', 'clients', id, { champs: Object.keys(propre).join(',') });
+  });
+}
+
+export async function noterRelance(clientId, jour) {
+  const { uid, now } = contexte();
+  if (!estJour(jour)) throw new ErreurMetier('date_invalide', { champ: 'jour' });
+  return transaction(async (tx) => {
+    await lireClient(tx, clientId);
+    tx.update(ref('clients', clientId), { derniereRelance: jour, ...metaMaj(uid, now) });
+    journaliser(tx, 'client.relance', 'clients', clientId, { jour });
+  });
+}
+
+/** Admin. Le solde courant est ajusté de la variation du solde d'ouverture (cache exact). */
+export async function corrigerSoldeOuverture(clientId, nouveauDzd) {
+  const ctx = contexte();
+  if (!Number.isSafeInteger(nouveauDzd)) throw new ErreurMetier('montant_invalide', { champ: 'soldeOuvertureDzd' });
+  return transaction(async (tx) => {
+    const client = await lireClient(tx, clientId);
+    const delta = nouveauDzd - (client.soldeOuvertureDzd ?? 0);
+    const n = nouveauSolde(client, delta, ctx.today);
+    tx.update(ref('clients', clientId), {
+      soldeOuvertureDzd: nouveauDzd, soldeDzd: n.soldeDzd, detteDepuis: n.detteDepuis, ...metaMaj(ctx.uid, ctx.now),
+    });
+    journaliser(tx, 'client.ouverture', 'clients', clientId, { ancien: client.soldeOuvertureDzd ?? 0, nouveau: nouveauDzd });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sponsoring
+// ---------------------------------------------------------------------------
+export async function enregistrerOperation(saisie, { paiement = null } = {}) {
+  const ctx = contexte();
+  const id = idChoisi(saisie?.id, 'ope');
+  const idEnc = paiement ? nouvelId('enc') : null;
+  return transaction(async (tx) => {
+    const opRef = ref('operations', id);
+    if ((await tx.get(opRef)).exists()) return id;
+    const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
+    const reglages = await lireReglagesTx(tx);
+    const depuis = depuisDe(reglages);
+
+    const { id: _i, paiement: _p, ...base } = saisie ?? {};
+    const entree = { ...base, clientNom: base.clientNom ?? client.nom, paiement: paiement ?? undefined };
+    exiger(validerOperation(entree, { today: ctx.today, now: ctx.now, depuis }));
+    const op = nouvelleOperation(entree, { uid: ctx.uid, now: ctx.now, today: ctx.today });
+
+    let paye = 0;
+    if (paiement) {
+      const e = { clientId: client.id, date: paiement.date ?? ctx.today, ...paiement };
+      exiger(validerEncaissement(e, { depuis }));
+      paye = paiement.montantDzd;
+      tx.set(ref('encaissements', idEnc), versFirestore(documentEncaissement({
+        client, saisie: paiement, date: e.date, operationId: id, note: paiement.note ?? '', ctx,
+      })));
+    }
+    tx.set(opRef, versFirestore(op));
+    appliquerSolde(tx, client, op.prixDzd - paye, ctx);
+    journaliser(tx, 'operation.creer', 'operations', id, {
+      client: client.id, prix: op.prixDzd, statut: op.statut, paye,
+    });
+    return id;
+  });
+}
+
+export async function changerStatut(opId, vers, params = {}) {
+  const ctx = contexte();
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    const patch = transitionOperation(op, vers, {
+      ...params, uid: ctx.uid, now: ctx.now, membreConnecte: ctx.s.membre ?? null,
+    });
+    if (vers === 'lance') {
+      const depuis = depuisDe(await lireReglagesTx(tx));
+      if (depuis && patch.jourExecution < depuis) {
+        throw new ErreurMetier('date_verrouillee', { champ: 'dateExecution' });
+      }
+    }
+    const delta = effetDette(op, patch);
+    const client = delta ? await lireClient(tx, op.clientId) : null;
+    tx.update(ref('operations', opId), versFirestore(patch));
+    if (client) appliquerSolde(tx, client, delta, ctx);
+    journaliser(tx, `operation.${vers}`, 'operations', opId, { de: op.statut, delta });
+  });
+}
+
+const CHAMPS_OPERATION_ADMIN = ['libelle', 'plateforme', 'comptePubId', 'offreId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
+  'dureeJours', 'statut', 'executePar', 'dateExecution', 'jourExecution', 'verifiePar', 'verifieParUid', 'verifieLe',
+  'erreur', 'nbErreurs', 'termineLe', 'note', 'commandeLe', 'stockUsd', 'clientNom'];
+const dansDette = (op) => (op.statut !== 'probleme' ? op.prixDzd : 0);
+
+export async function modifierOperation(opId, patch) {
+  const ctx = contexte();
+  exigerAdmin(ctx.s);
+  const propre = {};
+  for (const k of CHAMPS_OPERATION_ADMIN) if (patch && k in patch) propre[k] = patch[k];
+  if ('prixDzd' in propre && !Number.isSafeInteger(propre.prixDzd)) throw new ErreurMetier('montant_invalide', { champ: 'prixDzd' });
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    const apres = { ...op, ...propre };
+    const delta = dansDette(apres) - dansDette(op);
+    const client = delta ? await lireClient(tx, op.clientId) : null;
+    tx.update(ref('operations', opId), versFirestore({ ...propre, ...metaMaj(ctx.uid, ctx.now) }));
+    if (client) appliquerSolde(tx, client, delta, ctx);
+    journaliser(tx, 'operation.modifier', 'operations', opId, { champs: Object.keys(propre).join(','), delta });
+  });
+}
+
+export async function supprimerOperation(opId) {
+  const ctx = contexte();
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    const delta = -dansDette(op);
+    const client = delta ? await lireClient(tx, op.clientId) : null;
+    tx.delete(ref('operations', opId));
+    if (client) appliquerSolde(tx, client, delta, ctx);
+    journaliser(tx, 'operation.supprimer', 'operations', opId, { client: op.clientId, delta });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Encaissements et ventes
+// ---------------------------------------------------------------------------
+export async function enregistrerEncaissement(saisie) {
+  const ctx = contexte();
+  const id = idChoisi(saisie?.id, 'enc');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('encaissements', id))).exists()) return id;
+    const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const e = { ...saisie, date: saisie?.date ?? ctx.today };
+    exiger(validerEncaissement(e, { depuis }));
+    tx.set(ref('encaissements', id), versFirestore(documentEncaissement({
+      client, saisie: e, date: e.date, operationId: null, note: e.note ?? '', ctx,
+    })));
+    appliquerSolde(tx, client, -e.montantDzd, ctx);
+    journaliser(tx, 'encaissement.creer', 'encaissements', id, { client: client.id, montant: e.montantDzd, caisse: e.caisse });
+    return id;
+  });
+}
+
+export async function supprimerEncaissement(id) {
+  const ctx = contexte();
+  return transaction(async (tx) => {
+    const enc = await lireDoc(tx, 'encaissements', id);
+    const client = await lireClient(tx, enc.clientId);
+    tx.delete(ref('encaissements', id));
+    appliquerSolde(tx, client, enc.montantDzd, ctx);
+    journaliser(tx, 'encaissement.supprimer', 'encaissements', id, { client: enc.clientId, montant: enc.montantDzd });
+  });
+}
+
+export async function enregistrerVente(saisie, { paiement = null } = {}) {
+  const ctx = contexte();
+  const id = idChoisi(saisie?.id, 'ven');
+  const idEnc = paiement ? nouvelId('enc') : null;
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('ventes', id))).exists()) return id;
+    const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const v = { ...saisie, date: saisie?.date ?? ctx.today };
+    delete v.id;
+    exiger(validerVente({ ...v, paiement: paiement ?? undefined }, { depuis }));
+    let paye = 0;
+    if (paiement) {
+      const e = { clientId: client.id, date: v.date, ...paiement };
+      exiger(validerEncaissement(e, { depuis }));
+      paye = paiement.montantDzd;
+      tx.set(ref('encaissements', idEnc), versFirestore(documentEncaissement({
+        client, saisie: paiement, date: v.date, operationId: null, note: paiement.note ?? `vente ${id}`, ctx,
+      })));
+    }
+    tx.set(ref('ventes', id), versFirestore({
+      clientId: client.id, clientNom: client.nom, date: v.date, type: v.type, libelle: v.libelle,
+      prixDzd: v.prixDzd, note: v.note ?? '', ...metaCreation(ctx.uid, ctx.now),
+    }));
+    appliquerSolde(tx, client, v.prixDzd - paye, ctx);
+    journaliser(tx, 'vente.creer', 'ventes', id, { client: client.id, prix: v.prixDzd, paye });
+    return id;
+  });
+}
+
+export async function supprimerVente(id) {
+  const ctx = contexte();
+  return transaction(async (tx) => {
+    const vente = await lireDoc(tx, 'ventes', id);
+    const client = await lireClient(tx, vente.clientId);
+    tx.delete(ref('ventes', id));
+    appliquerSolde(tx, client, -vente.prixDzd, ctx);
+    journaliser(tx, 'vente.supprimer', 'ventes', id, { client: vente.clientId, prix: vente.prixDzd });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Dépenses, charges fixes, achats USD, mouvements de caisse
+// ---------------------------------------------------------------------------
+function documentDepense(d, ctx) {
+  return {
+    date: d.date,
+    categorie: d.categorie,
+    libelle: d.libelle ?? '',
+    caisse: d.caisse,
+    montantDzd: d.montantDzd,
+    montantUsdCents: d.caisse === 'usdt' ? d.montantUsdCents : 0,
+    employeId: d.employeId ?? null,
+    periode: d.periode ?? null,
+    chargeFixeId: d.chargeFixeId ?? null,
+    avanceId: d.avanceId ?? null,
+    note: d.note ?? '',
+    ...metaCreation(ctx.uid, ctx.now),
+  };
+}
+
+export async function enregistrerDepense(saisie) {
+  const ctx = contexte();
+  const id = idChoisi(saisie?.id, 'dep');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('depenses', id))).exists()) return id;
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const d = { ...saisie, date: saisie?.date ?? ctx.today };
+    exiger(validerDepense(d, { depuis, estAdmin: ctx.s.estAdmin }));
+    tx.set(ref('depenses', id), versFirestore(documentDepense(d, ctx)));
+    journaliser(tx, 'depense.creer', 'depenses', id, { categorie: d.categorie, montant: d.montantDzd, caisse: d.caisse });
+    return id;
+  });
+}
+
+export async function supprimerDepense(id) {
+  contexte();
+  return transaction(async (tx) => {
+    const d = await lireDoc(tx, 'depenses', id);
+    tx.delete(ref('depenses', id));
+    journaliser(tx, 'depense.supprimer', 'depenses', id, { categorie: d.categorie, montant: d.montantDzd });
+  });
+}
+
+/** Admin. Crée les dépenses de charges fixes manquantes du mois (idempotent). Renvoie le nombre créé. */
+export async function genererChargesFixes(mois) {
+  const ctx = contexte();
+  if (!estMois(mois)) throw new ErreurMetier('mois_invalide', { champ: 'mois' });
+  const charges = await repos.chargesFixes.list();
+  return transaction(async (tx) => {
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const existantes = [];
+    for (const c of charges) {
+      const id = `cf_${c.id}_${mois}`;
+      if ((await tx.get(ref('depenses', id))).exists()) existantes.push({ id });
+    }
+    const aCreer = depensesChargesFixes(charges, mois, existantes);
+    for (const d of aCreer) {
+      if (depuis && d.date < depuis) throw new ErreurMetier('date_verrouillee', { champ: 'date', id: d.id });
+      const { id, ...champs } = d;
+      tx.set(ref('depenses', id), versFirestore(documentDepense(champs, ctx)));
+    }
+    if (aCreer.length) journaliser(tx, 'charges.generer', 'depenses', mois, { mois, n: aCreer.length });
+    return aCreer.length;
+  });
+}
+
+export async function enregistrerAchatUsd(saisie) {
+  const ctx = contexte();
+  const id = idChoisi(saisie?.id, 'ach');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('achatsUsd', id))).exists()) return id;
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const a = { ...saisie, date: saisie?.date ?? ctx.today };
+    exiger(validerAchatUsd(a, { depuis }));
+    const totalDzd = totalDzdAchat(a.usdCents, a.taux);
+    tx.set(ref('achatsUsd', id), versFirestore({
+      date: a.date, usdCents: a.usdCents, taux: a.taux, totalDzd, caisseDzd: a.caisseDzd,
+      fournisseur: a.fournisseur ?? '', ...metaCreation(ctx.uid, ctx.now),
+    }));
+    journaliser(tx, 'achat.creer', 'achatsUsd', id, { usdCents: a.usdCents, taux: a.taux, totalDzd });
+    return id;
+  });
+}
+
+export async function supprimerAchatUsd(id) {
+  contexte();
+  return transaction(async (tx) => {
+    const a = await lireDoc(tx, 'achatsUsd', id);
+    tx.delete(ref('achatsUsd', id));
+    journaliser(tx, 'achat.supprimer', 'achatsUsd', id, { usdCents: a.usdCents, totalDzd: a.totalDzd });
+  });
+}
+
+export async function enregistrerMouvementCaisse(saisie) {
+  const ctx = contexte();
+  const id = idChoisi(saisie?.id, 'mvt');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('mouvementsCaisse', id))).exists()) return id;
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const m = { ...saisie, date: saisie?.date ?? ctx.today };
+    exiger(validerMouvementCaisse(m, { depuis }));
+    const doc = m.type === 'ajustement'
+      ? { type: 'ajustement', date: m.date, caisse: m.caisse, montant: m.montant, motif: m.motif }
+      : { type: 'transfert', date: m.date, de: m.de, vers: m.vers, montant: m.montant, motif: m.motif };
+    tx.set(ref('mouvementsCaisse', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
+    journaliser(tx, 'caisse.mouvement', 'mouvementsCaisse', id, { type: m.type, montant: m.montant });
+    return id;
+  });
+}
+
+/** Admin. Recompte les caisses : nouveau solde d'ouverture ET nouveau verrou de date. */
+export async function nouveauDepartCaisses({ depuis, liquideDzd, baridimobDzd, usdtCents }) {
+  const ctx = contexte();
+  if (!estJour(depuis)) throw new ErreurMetier('date_invalide', { champ: 'depuis' });
+  for (const [champ, v] of [['liquideDzd', liquideDzd], ['baridimobDzd', baridimobDzd], ['usdtCents', usdtCents]]) {
+    if (!Number.isSafeInteger(v)) throw new ErreurMetier('montant_invalide', { champ });
+  }
+  return transaction(async (tx) => {
+    const snap = await tx.get(ref('settings', 'general'));
+    const courant = snap.exists() ? depuisFirestore(snap.data()) : null;
+    const complet = fusionnerReglages({ ...(courant ?? {}), caisses: { depuis, liquideDzd, baridimobDzd, usdtCents } });
+    tx.set(ref('settings', 'general'), versFirestore({ ...complet, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'caisse.depart', 'settings', 'general', { depuis, liquideDzd, baridimobDzd, usdtCents });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Paie (admin)
+// ---------------------------------------------------------------------------
+export async function payerSalaire(saisie) {
+  const ctx = contexte();
+  const { employeId, periode, categorie, montantDzd, caisse, montantUsdCents = 0, date, libelle } = saisie ?? {};
+  if (!CATEGORIES_PAIE.includes(categorie)) throw new ErreurMetier('valeur_inconnue', { champ: 'categorie' });
+  const id = idChoisi(saisie?.id, 'dep');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('depenses', id))).exists()) return id;
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const d = {
+      date: date ?? ctx.today, categorie, libelle: libelle ?? `${categorie} ${periode}`, caisse, montantDzd,
+      montantUsdCents, employeId, periode, note: saisie.note ?? '',
+    };
+    exiger(validerDepense(d, { depuis, estAdmin: ctx.s.estAdmin }));
+    tx.set(ref('depenses', id), versFirestore(documentDepense(d, ctx)));
+    journaliser(tx, 'paie.payer', 'depenses', id, { employeId, periode, categorie, montant: montantDzd });
+    return id;
+  });
+}
+
+export async function creerAvance({ employeId, montantDzd, mois, debut, caisse, montantUsdCents = 0, date, id: idSaisi }) {
+  const ctx = contexte();
+  const id = idChoisi(idSaisi, 'av');
+  if (!Number.isSafeInteger(mois) || mois < 1 || mois > 24) throw new ErreurMetier('valeur_inconnue', { champ: 'mois' });
+  if (!estMois(debut)) throw new ErreurMetier('mois_invalide', { champ: 'debut' });
+  const idDep = nouvelId('dep');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('avancesSalaire', id))).exists()) return id;
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const d = {
+      date: date ?? ctx.today, categorie: 'avance_salaire', libelle: 'Avance sur salaire', caisse, montantDzd,
+      montantUsdCents, employeId, periode: debut, avanceId: id, note: '',
+    };
+    exiger(validerDepense(d, { depuis, estAdmin: ctx.s.estAdmin }));
+    tx.set(ref('avancesSalaire', id), versFirestore({
+      employeId, montantDzd, mois, debut, actif: true, ...metaCreation(ctx.uid, ctx.now),
+    }));
+    tx.set(ref('depenses', idDep), versFirestore(documentDepense(d, ctx)));
+    journaliser(tx, 'paie.avance', 'avancesSalaire', id, { employeId, montantDzd, mois, debut });
+    return id;
+  });
+}
+
+export async function figerPaie(mois, fiches) {
+  const ctx = contexte();
+  if (!estMois(mois)) throw new ErreurMetier('mois_invalide', { champ: 'mois' });
+  if (!Array.isArray(fiches) || fiches.some((f) => !f || typeof f.employeId !== 'string' || !f.employeId)) {
+    throw new ErreurMetier('requis', { champ: 'fiches' });
+  }
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('paieMois', mois))).exists()) throw new ErreurMetier('doublon', { champ: 'mois', mois });
+    tx.set(ref('paieMois', mois), versFirestore({
+      figeLe: ctx.now, figePar: ctx.uid,
+      lignes: Object.fromEntries(fiches.map((f) => [f.employeId, f])),
+    }));
+    journaliser(tx, 'paie.figer', 'paieMois', mois, { n: fiches.length });
+  });
+}
+
+export async function rouvrirPaie(mois, motif) {
+  contexte();
+  if (!estMois(mois)) throw new ErreurMetier('mois_invalide', { champ: 'mois' });
+  if (typeof motif !== 'string' || motif.trim() === '') throw new ErreurMetier('motif_requis', { champ: 'motif' });
+  return transaction(async (tx) => {
+    await lireDoc(tx, 'paieMois', mois);
+    tx.delete(ref('paieMois', mois));
+    journaliser(tx, 'paie.rouvrir', 'paieMois', mois, { motif: motif.trim() });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Comptes pub
+// ---------------------------------------------------------------------------
+export async function majSoldePub(compteId, soldeDuUsdCents) {
+  const { uid, now } = contexte();
+  if (soldeDuUsdCents !== null && (!Number.isSafeInteger(soldeDuUsdCents) || soldeDuUsdCents < 0)) {
+    throw new ErreurMetier('montant_invalide', { champ: 'soldeDuUsdCents' });
+  }
+  return transaction(async (tx) => {
+    await lireDoc(tx, 'comptesPub', compteId);
+    tx.update(ref('comptesPub', compteId), { soldeDuUsdCents, soldeMisAJourLe: now, ...metaMaj(uid, now) });
+    journaliser(tx, 'pub.solde', 'comptesPub', compteId, { soldeDuUsdCents });
+  });
+}
+
+export async function payerComptePub(compteId, { date, usdCents, note = '', id: idSaisi } = {}) {
+  const { uid, now, today } = contexte();
+  const jour = date ?? today;
+  if (!estJour(jour)) throw new ErreurMetier('date_invalide', { champ: 'date' });
+  if (!Number.isSafeInteger(usdCents)) throw new ErreurMetier('montant_invalide', { champ: 'usdCents' });
+  if (usdCents <= 0) throw new ErreurMetier('positif_attendu', { champ: 'usdCents' });
+  const id = idChoisi(idSaisi, 'pp');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('pubPaiements', id))).exists()) return id;
+    const compte = await lireDoc(tx, 'comptesPub', compteId);
+    const reste = apresPaiement(compte, usdCents);
+    tx.set(ref('pubPaiements', id), versFirestore({
+      comptePubId: compteId, date: jour, usdCents, note, ...metaCreation(uid, now),
+    }));
+    tx.update(ref('comptesPub', compteId), { soldeDuUsdCents: reste, soldeMisAJourLe: now, ...metaMaj(uid, now) });
+    journaliser(tx, 'pub.payer', 'pubPaiements', id, { compte: compteId, usdCents, reste });
+    return id;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Fin de service et passation
+// ---------------------------------------------------------------------------
+export async function enregistrerRapportService(saisie) {
+  const ctx = contexte();
+  const s = saisie ?? {};
+  exiger(validerService(s));
+  if (!estJour(s.jour)) throw new ErreurMetier('date_invalide', { champ: 'jour' });
+  const id = idService(s.jour, s.membre);
+
+  // Instantané lu avant la transaction (les requêtes ne sont pas possibles dedans).
+  const reglages = (await lireReglages()) ?? fusionnerReglages(null);
+  const [caisses, enAttente] = await Promise.all([
+    chargerCaisses(reglages), repos.operations.list({ where: [['statut', '==', 'en_attente']] }),
+  ]);
+  const lignes = lignesCaisse(caisses, { depuis: depuisDe(reglages) });
+  const soldesTheoriques = soldesCaisses(ouvertureDepuisReglages(reglages.caisses), lignes);
+  const operations = [...new Map([...caisses.operations, ...enAttente].map((o) => [o.id, o])).values()];
+
+  const doc = preparerRapport({
+    jour: s.jour, membre: s.membre, uid: ctx.uid, now: ctx.now, operations, soldesTheoriques,
+    caisseComptee: s.caisseComptee, compteRendu: s.compteRendu, problemes: s.problemes, passation: s.passation,
+    debut: s.debut ?? null, fin: s.fin ?? null,
+  });
+
+  return transaction(async (tx) => {
+    const snap = await tx.get(ref('services', id));
+    if (snap.exists()) {
+      // Mise à jour du rapport par son auteur : on garde la création et l'état « écart traité ».
+      const ancien = depuisFirestore(snap.data());
+      const { createdAt, createdBy, source, ecartTraite, uid, jour, membre, ...modifiable } = doc;
+      const passation = { ...modifiable.passation, confirmeeLe: ancien.passation?.confirmeeLe ?? null,
+        confirmeeParUid: ancien.passation?.confirmeeParUid ?? null };
+      tx.update(ref('services', id), versFirestore({ ...modifiable, passation, ...metaMaj(ctx.uid, ctx.now) }));
+    } else {
+      tx.set(ref('services', id), versFirestore(doc));
+    }
+    journaliser(tx, 'service.rapport', 'services', id, { nbLances: doc.nbLances, enAttente: doc.nbEnAttenteFin });
+    return id;
+  });
+}
+
+export async function confirmerPassation(serviceId) {
+  const { uid, now } = contexte();
+  return transaction(async (tx) => {
+    const service = await lireDoc(tx, 'services', serviceId);
+    const base = service.passation ?? { versMembre: null, faiteLe: null, notes: '' };
+    tx.update(ref('services', serviceId), versFirestore({
+      passation: { ...base, confirmeeLe: now, confirmeeParUid: uid }, ...metaMaj(uid, now),
+    }));
+    journaliser(tx, 'service.passation', 'services', serviceId, { par: uid });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Réclamations
+// ---------------------------------------------------------------------------
+export async function ouvrirReclamation(saisie) {
+  const ctx = contexte();
+  exiger(validerReclamation(saisie));
+  const id = idChoisi(saisie?.id, 'rcl');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('reclamations', id))).exists()) return id;
+    const operationId = saisie.operationId ?? null;
+    const op = operationId ? await lireOperation(tx, operationId) : null;
+    const date = saisie.date ?? ctx.today;
+    if (!estJour(date)) throw new ErreurMetier('date_invalide', { champ: 'date' });
+    tx.set(ref('reclamations', id), versFirestore({
+      clientId: saisie.clientId, date, operationId, executePar: op?.executePar ?? saisie.executePar ?? null,
+      motif: saisie.motif, statut: 'ouverte', resolution: '', resolueLe: null, resolueParUid: null,
+      ...metaCreation(ctx.uid, ctx.now),
+    }));
+    journaliser(tx, 'reclamation.ouvrir', 'reclamations', id, { client: saisie.clientId, operationId });
+    return id;
+  });
+}
+
+export async function resoudreReclamation(id, resolution) {
+  const { uid, now } = contexte();
+  if (typeof resolution !== 'string' || resolution.trim() === '') throw new ErreurMetier('requis', { champ: 'resolution' });
+  if (resolution.length > 500) throw new ErreurMetier('trop_long', { champ: 'resolution' });
+  return transaction(async (tx) => {
+    await lireDoc(tx, 'reclamations', id);
+    tx.update(ref('reclamations', id), {
+      statut: 'resolue', resolution, resolueLe: now, resolueParUid: uid, ...metaMaj(uid, now),
+    });
+    journaliser(tx, 'reclamation.resoudre', 'reclamations', id, {});
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Réparation du cache de solde (admin)
+// ---------------------------------------------------------------------------
+export async function recalculerSoldesClients() {
+  const { s, uid, now, today } = contexte();
+  exigerAdmin(s);
+  try {
+    const [clients, operations, ventes, encaissements] = await Promise.all([
+      repos.clients.list(), repos.operations.list(), repos.ventes.list(), repos.encaissements.list(),
+    ]);
+    const soldes = soldesClients(clients, operations, ventes, encaissements);
+    const corrections = [];
+    for (const c of clients) {
+      const calcule = soldes.get(c.id) ?? 0;
+      const detteDepuis = calcule > 0 ? (c.detteDepuis ?? today) : null;
+      if (calcule !== c.soldeDzd || detteDepuis !== (c.detteDepuis ?? null)) {
+        corrections.push({ id: c.id, soldeDzd: calcule, detteDepuis });
+      }
+    }
+    for (let i = 0; i < corrections.length; i += 400) {
+      const lot = S.writeBatch(db);
+      for (const c of corrections.slice(i, i + 400)) {
+        lot.update(ref('clients', c.id), { soldeDzd: c.soldeDzd, detteDepuis: c.detteDepuis, ...metaMaj(uid, now) });
+      }
+      await lot.commit();
+    }
+    const lotJournal = S.writeBatch(db);
+    journaliser(lotJournal, 'client.recalcul', 'clients', 'tous', { corriges: corrections.length, total: clients.length });
+    await lotJournal.commit();
+    return { corriges: corrections.length };
+  } catch (e) {
+    throw traduireErreur(e);
+  }
+}

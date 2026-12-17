@@ -1,0 +1,258 @@
+// Soldes clients, dettes, relances, historique client (docs/ARCHITECTURE.md §6.1, §7.7).
+// Logique pure : aucune horloge, aucun DOM, aucun Firebase. Les arguments ne sont jamais modifiés.
+
+import { ErreurMetier } from './erreurs.js';
+import { entier, formatDzd } from './money.js';
+import { estJour, joursEntre } from './dates.js';
+import { remplir } from './text.js';
+import { DEFAUTS_REGLAGES } from './constants.js';
+
+const liste = (v) => (Array.isArray(v) ? v : []);
+
+/** Une opération compte dans la dette tant qu'elle n'est pas en `probleme` (§6.1). */
+function compteDansDette(op) {
+  return op.statut !== 'probleme';
+}
+
+function cmpTexte(a, b) {
+  const x = a === null || a === undefined ? '' : String(a);
+  const y = b === null || b === undefined ? '' : String(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/**
+ * solde = soldeOuvertureDzd + Σ prix des opérations (statut ≠ probleme) + Σ prix des ventes
+ *       − Σ montantDzd des encaissements. Filtre lui-même sur `clientId === client.id`.
+ * Un montant qui n'est pas un entier sûr compte pour 0.
+ */
+export function soldeClient(client, operations, ventes, encaissements) {
+  if (!client) return 0;
+  const id = client.id;
+  let s = entier(client.soldeOuvertureDzd);
+  for (const o of liste(operations)) {
+    if (o && o.clientId === id && compteDansDette(o)) s += entier(o.prixDzd);
+  }
+  for (const v of liste(ventes)) {
+    if (v && v.clientId === id) s += entier(v.prixDzd);
+  }
+  for (const e of liste(encaissements)) {
+    if (e && e.clientId === id) s -= entier(e.montantDzd);
+  }
+  return s;
+}
+
+/** Même calcul pour tous les clients, en un seul passage (O(n)). */
+export function soldesClients(clients, operations, ventes, encaissements) {
+  const m = new Map();
+  for (const c of liste(clients)) {
+    if (c && c.id !== undefined && c.id !== null) m.set(c.id, entier(c.soldeOuvertureDzd));
+  }
+  const ajouter = (id, d) => {
+    if (m.has(id)) m.set(id, m.get(id) + d);
+  };
+  for (const o of liste(operations)) {
+    if (o && compteDansDette(o)) ajouter(o.clientId, entier(o.prixDzd));
+  }
+  for (const v of liste(ventes)) {
+    if (v) ajouter(v.clientId, entier(v.prixDzd));
+  }
+  for (const e of liste(encaissements)) {
+    if (e) ajouter(e.clientId, -entier(e.montantDzd));
+  }
+  return m;
+}
+
+/**
+ * Nouveau cache de solde après une variation `deltaDzd` (fonction de construction : lève).
+ * Règle `detteDepuis` (§6.1) : ≤ 0 → > 0 : today ; ≤ 0 après : null ; sinon inchangée
+ * (une dette sans date de début reçoit today, pour ne jamais rester sans ancienneté).
+ */
+export function nouveauSolde(client, deltaDzd, today) {
+  if (!Number.isSafeInteger(deltaDzd)) throw new ErreurMetier('montant_invalide', { champ: 'deltaDzd' });
+  if (!estJour(today)) throw new ErreurMetier('date_invalide', { champ: 'today' });
+  const avant = entier(client?.soldeDzd);
+  const apres = avant + deltaDzd;
+  if (!Number.isSafeInteger(apres)) throw new ErreurMetier('trop_grand', { champ: 'soldeDzd' });
+  let detteDepuis;
+  if (apres <= 0) detteDepuis = null;
+  else if (avant <= 0) detteDepuis = today;
+  else detteDepuis = estJour(client?.detteDepuis) ? client.detteDepuis : today;
+  return { soldeDzd: apres, detteDepuis };
+}
+
+/**
+ * Clients dont le cache stocké diffère du recalcul. `ecart = stocke − recalcule`.
+ * Un cache qui n'est pas un entier sûr est toujours signalé (il vaut 0 dans `stocke`).
+ * Tri par |ecart| décroissant, puis clientId.
+ */
+export function ecartsSoldes(clients, soldes) {
+  const r = [];
+  const m = soldes instanceof Map ? soldes : new Map();
+  for (const c of liste(clients)) {
+    if (!c) continue;
+    const recalcule = m.has(c.id) ? entier(m.get(c.id)) : entier(c.soldeOuvertureDzd);
+    const stocke = entier(c.soldeDzd);
+    if (stocke !== recalcule || !Number.isSafeInteger(c.soldeDzd)) {
+      r.push({ clientId: c.id, stocke, recalcule, ecart: stocke - recalcule });
+    }
+  }
+  r.sort((a, b) => Math.abs(b.ecart) - Math.abs(a.ecart) || cmpTexte(a.clientId, b.clientId));
+  return r;
+}
+
+/** Σ max(0, soldeDzd) des clients non archivés. */
+export function resteAEncaisser(clients) {
+  let s = 0;
+  for (const c of liste(clients)) {
+    if (c && !c.archive) s += Math.max(0, entier(c.soldeDzd));
+  }
+  return s;
+}
+
+/** max(0, joursEntre(detteDepuis, today)) ; null s'il n'y a pas de dette (solde ≤ 0 ou date absente). */
+export function ancienneteJours(client, today) {
+  if (!client || entier(client.soldeDzd) <= 0) return null;
+  if (!estJour(client.detteDepuis) || !estJour(today)) return null;
+  return Math.max(0, joursEntre(client.detteDepuis, today));
+}
+
+/** 0–7 douce, 8–30 ferme, > 30 urgente. */
+export function tranche(jours) {
+  const j = Number.isFinite(jours) ? jours : 0;
+  if (j <= 7) return 'douce';
+  if (j <= 30) return 'ferme';
+  return 'urgente';
+}
+
+function promesseValide(client) {
+  return !!(client && client.promesse && estJour(client.promesse.date));
+}
+
+function ecartValide(ecartJours) {
+  return Number.isFinite(ecartJours) ? ecartJours : DEFAUTS_REGLAGES.relanceEcartJours;
+}
+
+export function estARelancer(client, today, ecartJours) {
+  if (!client || client.archive) return false;
+  if (entier(client.soldeDzd) <= 0) return false;
+  if (!estJour(today)) return false;
+  if (promesseValide(client) && client.promesse.date >= today) return false; // promesse en cours
+  if (estJour(client.derniereRelance)) {
+    if (joursEntre(client.derniereRelance, today) < ecartValide(ecartJours)) return false;
+  }
+  return true;
+}
+
+export function clientsARelancer(clients, today, ecartJours) {
+  const r = [];
+  for (const c of liste(clients)) {
+    if (!estARelancer(c, today, ecartJours)) continue;
+    const soldeDzd = entier(c.soldeDzd);
+    const jours = ancienneteJours(c, today);
+    const plafond = entier(c.creditMaxDzd);
+    r.push({
+      client: c,
+      soldeDzd,
+      jours,
+      tranche: tranche(jours ?? 0),
+      promesseDepassee: promesseValide(c) && c.promesse.date < today,
+      plafondDepasse: plafond > 0 && soldeDzd > plafond,
+    });
+  }
+  r.sort((a, b) => b.soldeDzd - a.soldeDzd
+    || String(a.client.nom ?? '').localeCompare(String(b.client.nom ?? ''), 'fr')
+    || cmpTexte(a.client.id, b.client.id));
+  return r;
+}
+
+/**
+ * Contrôle avant un encaissement (fonction de contrôle d'une saisie : lève sur un montant
+ * non entier ou ≤ 0). `avanceDzd` = part du paiement qui dépasse la dette.
+ */
+export function controleEncaissement(client, montantDzd) {
+  if (!Number.isSafeInteger(montantDzd)) throw new ErreurMetier('montant_invalide', { champ: 'montantDzd' });
+  if (montantDzd <= 0) throw new ErreurMetier('positif_attendu', { champ: 'montantDzd' });
+  const solde = entier(client?.soldeDzd);
+  const confirmations = [];
+  if (solde <= 0) confirmations.push('avance');
+  else if (montantDzd > solde) confirmations.push('depasse_dette');
+  return { confirmations, avanceDzd: Math.max(0, montantDzd - Math.max(0, solde)) };
+}
+
+/**
+ * Relevé du client : ouverture, opérations (débit, 0 si probleme), ventes (débit),
+ * encaissements (crédit). Tri date, ts (createdAt), id ; solde cumulé.
+ */
+export function historiqueClient(client, operations, ventes, encaissements) {
+  if (!client) return [];
+  const id = client.id;
+  const lignes = [];
+  for (const o of liste(operations)) {
+    if (!o || o.clientId !== id) continue;
+    lignes.push({
+      date: typeof o.date === 'string' ? o.date : '',
+      ts: entier(o.createdAt),
+      type: 'operation',
+      ref: { col: 'operations', id: o.id },
+      libelle: o.libelle ?? '',
+      debitDzd: compteDansDette(o) ? entier(o.prixDzd) : 0,
+      creditDzd: 0,
+      statut: o.statut,
+    });
+  }
+  for (const v of liste(ventes)) {
+    if (!v || v.clientId !== id) continue;
+    lignes.push({
+      date: typeof v.date === 'string' ? v.date : '',
+      ts: entier(v.createdAt),
+      type: 'vente',
+      ref: { col: 'ventes', id: v.id },
+      libelle: v.libelle ?? '',
+      debitDzd: entier(v.prixDzd),
+      creditDzd: 0,
+    });
+  }
+  for (const e of liste(encaissements)) {
+    if (!e || e.clientId !== id) continue;
+    lignes.push({
+      date: typeof e.date === 'string' ? e.date : '',
+      ts: entier(e.createdAt),
+      type: 'encaissement',
+      ref: { col: 'encaissements', id: e.id },
+      libelle: e.note ?? '',
+      debitDzd: 0,
+      creditDzd: entier(e.montantDzd),
+    });
+  }
+  lignes.sort((a, b) => cmpTexte(a.date, b.date) || a.ts - b.ts || cmpTexte(a.ref.id, b.ref.id));
+
+  const ouv = entier(client.soldeOuvertureDzd);
+  const r = [];
+  let solde = 0;
+  if (ouv !== 0) {
+    solde = ouv;
+    r.push({
+      date: '', ts: 0, type: 'ouverture', ref: null, libelle: '',
+      debitDzd: ouv > 0 ? ouv : 0, creditDzd: ouv < 0 ? -ouv : 0, soldeDzd: solde,
+    });
+  }
+  for (const l of lignes) {
+    solde += l.debitDzd - l.creditDzd;
+    r.push({ ...l, soldeDzd: solde });
+  }
+  return r;
+}
+
+/** Message de relance : gabarit de la tranche, variables {client} {montant} {jours} {agence}. */
+export function messageRelance(client, { today, nomEntreprise, gabarits } = {}) {
+  const jours = ancienneteJours(client, today) ?? 0;
+  const tr = tranche(jours);
+  const g = gabarits && typeof gabarits === 'object' ? gabarits : {};
+  const gabarit = g[tr] ?? g['relance.' + tr] ?? '';
+  return remplir(gabarit, {
+    client: client?.nom ?? '',
+    montant: formatDzd(Math.max(0, entier(client?.soldeDzd))),
+    jours: String(jours),
+    agence: nomEntreprise ?? '',
+  });
+}

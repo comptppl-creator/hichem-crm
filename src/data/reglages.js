@@ -1,0 +1,53 @@
+// Lecture/écriture de settings/general (§8.7).
+import { db } from './firebase.js';
+import * as S from './sdk.js';
+import { DEFAUTS_REGLAGES, fusionnerReglages } from '../core/constants.js';
+import { ErreurMetier } from '../core/erreurs.js';
+import { validerReglages } from '../core/validation.js';
+import { sessionRequise } from './session.js';
+import { depuisFirestore, fusionProfonde, traduireErreur, versFirestore } from './outils.js';
+
+const ref = () => S.doc(db, 'settings', 'general');
+
+function exiger(res) {
+  if (!res.ok) throw new ErreurMetier(res.erreurs[0].code, { champ: res.erreurs[0].champ, erreurs: res.erreurs });
+}
+
+/** Réglages fusionnés avec les défauts ; `null` si le document n'existe pas. */
+export async function lireReglages() {
+  try {
+    const snap = await S.getDoc(ref());
+    return snap.exists() ? fusionnerReglages(depuisFirestore(snap.data())) : null;
+  } catch (e) { throw traduireErreur(e); }
+}
+
+/** Fusionne `patch` dans les réglages (admin). Valide le résultat. */
+export async function ecrireReglages(patch) {
+  const s = sessionRequise();
+  const now = Date.now();
+  try {
+    await S.runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref());
+      const courant = snap.exists() ? depuisFirestore(snap.data()) : null;
+      const fusion = fusionnerReglages(fusionProfonde(courant ?? {}, patch ?? {}));
+      if (!fusion.caisses?.depuis) throw new ErreurMetier('date_invalide', { champ: 'caisses.depuis' });
+      exiger(validerReglages(fusion));
+      tx.set(ref(), versFirestore({ ...fusion, updatedAt: now, updatedBy: s.uid }));
+    });
+  } catch (e) { throw traduireErreur(e); }
+}
+
+/** Crée settings/general avec les défauts s'il est absent (admin). Renvoie true si créé. */
+export async function initialiserReglages(today) {
+  const s = sessionRequise();
+  const now = Date.now();
+  try {
+    return await S.runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref());
+      if (snap.exists()) return false;
+      const doc = fusionnerReglages({ caisses: { ...DEFAUTS_REGLAGES.caisses, depuis: today } });
+      tx.set(ref(), versFirestore({ ...doc, updatedAt: now, updatedBy: s.uid }));
+      return true;
+    });
+  } catch (e) { throw traduireErreur(e); }
+}

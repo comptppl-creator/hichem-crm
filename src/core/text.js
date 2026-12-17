@@ -1,0 +1,55 @@
+// Normalisation de texte, téléphone, WhatsApp, gabarits (docs/ARCHITECTURE.md §7.4).
+
+export function normaliser(s) {
+  if (s === null || s === undefined) return '';
+  return String(s)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function chiffres(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/[^0-9]/g, '');
+}
+
+/** Clé de rapprochement : les 9 chiffres du numéro algérien national, '' si invalide. */
+export function telKey(tel) {
+  let d = chiffres(tel);
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.length === 12 && d.startsWith('213')) d = d.slice(3);
+  else if (d.length === 10 && d.startsWith('0')) d = d.slice(1);
+  return d.length === 9 ? d : '';
+}
+
+export function numeroWhatsApp(tel) {
+  const k = telKey(tel);
+  return k ? '213' + k : null;
+}
+
+export function lienWhatsApp(tel, message) {
+  const n = numeroWhatsApp(tel);
+  if (!n) return null;
+  return `https://wa.me/${n}?text=${encodeURIComponent(message === null || message === undefined ? '' : String(message))}`;
+}
+
+/** Remplace `{cle}` ; une clé absente (ou null) donne ''. */
+export function remplir(gabarit, vars) {
+  if (typeof gabarit !== 'string') return '';
+  const v = vars !== null && typeof vars === 'object' ? vars : {};
+  return gabarit.replace(/\{([A-Za-z0-9_]+)\}/g, (_, cle) => {
+    if (!Object.prototype.hasOwnProperty.call(v, cle)) return '';
+    const x = v[cle];
+    return x === null || x === undefined ? '' : String(x);
+  });
+}
+
+export function instagramPropre(s) {
+  if (s === null || s === undefined) return '';
+  let r = String(s).replace(/\s+/g, '');
+  r = r.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '');
+  r = r.replace(/[?#].*$/, '').replace(/\/+$/, '');
+  return r.replace(/@/g, '');
+}

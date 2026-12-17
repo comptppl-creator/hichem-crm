@@ -1,0 +1,116 @@
+// Montants : arrondis, conversions DZD <-> USD, saisie et affichage (docs/ARCHITECTURE.md §2.1, §7.2).
+import { ErreurMetier } from './erreurs.js';
+
+const NBSP = '\u00A0';
+
+/** `v` si entier sûr, sinon 0. */
+export function entier(v) {
+  return Number.isSafeInteger(v) ? v : 0;
+}
+
+/** Arrondi au plus proche, demi s'éloignant de zéro. Jamais -0. */
+export function arrondi(x) {
+  return Math.sign(x) * Math.round(Math.abs(x)) + 0;
+}
+
+export function round1(x) {
+  return arrondi(x * 10) / 10;
+}
+
+export function round2(x) {
+  return arrondi(x * 100) / 100;
+}
+
+export function somme(valeurs) {
+  let t = 0;
+  for (const v of valeurs ?? []) t += entier(v);
+  return t;
+}
+
+function verifierTaux(taux) {
+  if (typeof taux !== 'number' || !Number.isFinite(taux) || taux <= 0) {
+    throw new ErreurMetier('taux_invalide', { taux });
+  }
+}
+
+export function usdCentsVersDzd(cents, taux) {
+  verifierTaux(taux);
+  return arrondi(cents * taux / 100);
+}
+
+export function dzdVersUsdCents(dzd, taux) {
+  verifierTaux(taux);
+  return arrondi(dzd * 100 / taux);
+}
+
+function nettoyer(texte) {
+  return texte.replace(/[\s\u00A0\u202F\u2009]+/g, '');
+}
+
+/** Saisie d'un montant en dinars -> entier, ou null si illisible. */
+export function lireDzd(texte, { negatif = false } = {}) {
+  if (typeof texte !== 'string') return null;
+  const t = nettoyer(texte).replace(/DZD|DA|د\.ج/gi, '');
+  if (t === '') return null;
+  let n;
+  if (/^-?\d+([.,]\d{1,2})?$/.test(t)) {
+    n = arrondi(Number(t.replace(',', '.')));
+  } else if (/^-?\d{1,3}([.,]\d{3})+$/.test(t)) {
+    n = Number(t.replace(/[.,]/g, ''));
+  } else {
+    return null;
+  }
+  if (!Number.isSafeInteger(n)) return null;
+  if (n < 0 && !negatif) return null;
+  return n + 0;
+}
+
+/** Saisie en dollars -> centimes exacts (calcul sur la chaîne), ou null. */
+export function lireUsdCents(texte) {
+  if (typeof texte !== 'string') return null;
+  const t = nettoyer(texte).replace(/USDT|USD|\$/gi, '');
+  const m = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(t);
+  if (!m) return null;
+  const n = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || 0);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+export function lireTaux(texte) {
+  if (typeof texte !== 'string') return null;
+  const t = nettoyer(texte);
+  if (!/^\d+([.,]\d{1,2})?$/.test(t)) return null;
+  const n = Number(t.replace(',', '.'));
+  return n > 0 && Number.isFinite(n) ? n : null;
+}
+
+function grouper(entierPositif) {
+  return String(entierPositif).replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
+}
+
+export function formatDzd(dzd) {
+  const n = Number.isFinite(dzd) ? arrondi(dzd) : 0;
+  const signe = n < 0 ? '-' : '';
+  return `${signe}${grouper(Math.abs(n))}${NBSP}DA`;
+}
+
+export function formatUsd(cents) {
+  const n = Number.isFinite(cents) ? arrondi(cents) : 0;
+  const signe = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  const entiers = Math.floor(abs / 100);
+  const reste = String(abs % 100).padStart(2, '0');
+  return `${signe}${grouper(entiers)},${reste}${NBSP}$`;
+}
+
+export function formatTaux(taux) {
+  if (typeof taux !== 'number' || !Number.isFinite(taux)) return '';
+  return String(round2(taux)).replace('.', ',');
+}
+
+/** Marge en DZD par dollar ; null si une donnée est absente ou ≤ 0. */
+export function margeParDollar(prixDzd, budgetUsdCents, tauxAchat) {
+  for (const v of [prixDzd, budgetUsdCents, tauxAchat]) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return null;
+  }
+  return round2(prixDzd * 100 / budgetUsdCents - tauxAchat);
+}

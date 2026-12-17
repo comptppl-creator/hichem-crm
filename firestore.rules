@@ -87,6 +87,17 @@ service cloud.firestore {
         : '0000-00-00';
     }
     function dateOuverte(d) { return estImport() || d >= depuis(); }
+    // Modification : si `champ` (une date) change, la nouvelle valeur doit être ouverte.
+    function dateMajOuverte(champ) {
+      return !changes().hasAny([champ]) || nouv().get(champ, null) == null || dateOuverte(nouv().get(champ, null));
+    }
+
+    // jour == jour métier (Alger, UTC+1 fixe) de l'instant msv.
+    function jourDe(msv, jour) {
+      return estJour(jour)
+          && msv + 3600000 >= timestamp.date(int(jour[0:4]), int(jour[5:7]), int(jour[8:10])).toMillis()
+          && msv + 3600000 <  timestamp.date(int(jour[0:4]), int(jour[5:7]), int(jour[8:10])).toMillis() + 86400000;
+    }
 
     // =====================================================================
     // users/{uid} — profils et rôles
@@ -195,6 +206,8 @@ service cloud.firestore {
           && (d.dateExecution == null || d.dateExecution is int)
           && (d.dateExecution == null ? d.jourExecution == null : estJour(d.jourExecution))
           && (d.statut in ['en_attente', 'probleme'] || d.dateExecution != null)
+          // jourExecution = jour (Alger) de dateExecution (l'historique importé est toléré)
+          && (d.dateExecution == null || d.source == 'import' || jourDe(d.dateExecution, d.jourExecution))
           // Vérifié par : jamais l'exécutant
           && (d.verifiePar == null || (d.verifiePar in EXECUTANTS() && d.verifiePar != d.executePar
                                        && d.verifieLe is int && d.verifieParUid is string))
@@ -223,13 +236,18 @@ service cloud.firestore {
                           && (nouv().jourExecution == null || dateOuverte(nouv().jourExecution))));
       allow update: if estEquipe() && operationValide(nouv()) && metaMaj()
                     && inchanges(['enregistrePar'])
-                    // Montants, client, exécutant : admin seulement après création
+                    // Montants, client, exécutant, historique importé : admin seulement après création
                     && (estAdmin() || inchanges(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
-                                                 'executePar', 'stockUsd', 'commandeLe']))
+                                                 'executePar', 'stockUsd', 'commandeLe', 'ancien']))
+                    // L'historique des erreurs ne diminue pas (sauf correction admin)
+                    && (estAdmin() || nouv().nbErreurs >= anc().nbErreurs)
                     // Une opération terminée n'est plus modifiable par l'équipe
                     && (estAdmin() || anc().statut != 'termine')
-                    // Qui vérifie : tracé automatiquement ; un membre ne vérifie qu'en son nom
-                    && (!changes().hasAny(['verifiePar']) || nouv().verifiePar == null
+                    // Verrou de caisse : le jour d'exécution (sortie USDT) ne passe pas avant `depuis`
+                    && dateMajOuverte('jourExecution')
+                    // Qui vérifie : tracé automatiquement ; un membre ne vérifie qu'en son nom.
+                    // Les 3 champs sont contrôlés ensemble (sinon on pourrait réécrire verifieParUid seul).
+                    && (!changes().hasAny(['verifiePar', 'verifieParUid', 'verifieLe']) || nouv().verifiePar == null
                         || (nouv().verifieParUid == request.auth.uid
                             && ms(nouv().verifieLe)
                             && (monMembre() == null || nouv().verifiePar == monMembre())))
@@ -256,7 +274,7 @@ service cloud.firestore {
       allow read: if estEquipe();
       allow create: if estEquipe() && sourceValide() && encaissementValide(nouv())
                     && metaCreationSelonSource() && dateOuverte(nouv().date);
-      allow update: if estAdmin() && encaissementValide(nouv()) && metaMaj();
+      allow update: if estAdmin() && encaissementValide(nouv()) && metaMaj() && dateMajOuverte('date');
       allow delete: if estAdmin();
     }
 
@@ -294,8 +312,10 @@ service cloud.firestore {
       allow read: if estEquipe();
       allow create: if estEquipe() && sourceValide() && depenseValide(nouv()) && metaCreationSelonSource()
                     && dateOuverte(nouv().date)
-                    && (estAdmin() || !(nouv().categorie in CATEGORIES_PAIE()));
-      allow update: if estAdmin() && depenseValide(nouv()) && metaMaj();
+                    // Équipe : hors paie, et jamais rattachée à une avance ni à une charge fixe (admin)
+                    && (estAdmin() || (!(nouv().categorie in CATEGORIES_PAIE())
+                                       && nouv().avanceId == null && nouv().chargeFixeId == null));
+      allow update: if estAdmin() && depenseValide(nouv()) && metaMaj() && dateMajOuverte('date');
       allow delete: if estAdmin();
     }
 
@@ -311,7 +331,8 @@ service cloud.firestore {
                     && nouv().caisseDzd in ['liquide', 'baridimob']
                     && texte(nouv().fournisseur, 60);
       allow update: if estAdmin() && metaMaj() && entierStrict(nouv().usdCents) && taux(nouv().taux)
-                    && entierStrict(nouv().totalDzd) && nouv().caisseDzd in ['liquide', 'baridimob'];
+                    && entierStrict(nouv().totalDzd) && nouv().caisseDzd in ['liquide', 'baridimob']
+                    && estJour(nouv().date) && dateMajOuverte('date');
       allow delete: if estAdmin();
     }
 
@@ -355,7 +376,8 @@ service cloud.firestore {
     match /pubPaiements/{id} {
       allow read: if estEquipe();
       allow create: if estEquipe() && metaCreation() && texteRequis(nouv().comptePubId, 128)
-                    && estJour(nouv().date) && entierStrict(nouv().usdCents);
+                    && estJour(nouv().date) && entierStrict(nouv().usdCents)
+                    && texte(nouv().get('note', ''), 300) && nouv().keys().size() <= 12;
       allow update: if false;
       allow delete: if estAdmin();
     }
@@ -363,13 +385,24 @@ service cloud.firestore {
       allow read: if estEquipe();
       allow create, update: if estEquipe() && texteRequis(nouv().nom, 80)
                             && nouv().idPixel is string && nouv().idPixel.matches('^[A-Za-z0-9]{8,32}$')
-                            && nouv().plateforme in ['meta', 'tiktok'];
+                            && nouv().plateforme in ['meta', 'tiktok']
+                            && nouv().keys().size() <= 12;
       allow delete: if estAdmin();
     }
 
     // =====================================================================
     // services/{jour_membre} — fin de service et passation 16h-16h30
     // =====================================================================
+    function passationNonConfirmee(d) {
+      return d.get('passation', null) == null
+          || (d.passation is map && d.passation.get('confirmeeLe', null) == null
+              && d.passation.get('confirmeeParUid', null) == null);
+    }
+    function confirmationDe(d) {
+      return d.get('passation', null) == null ? [null, null]
+           : [d.passation.get('confirmeeLe', null), d.passation.get('confirmeeParUid', null)];
+    }
+    function confirmationInchangee() { return confirmationDe(nouv()) == confirmationDe(anc()); }
     match /services/{id} {
       allow read: if estEquipe();
       allow create: if estEquipe() && metaCreation()
@@ -378,18 +411,28 @@ service cloud.firestore {
                     && nouv().uid == request.auth.uid
                     && (monMembre() == null || nouv().membre == monMembre())
                     && texte(nouv().compteRendu, 2000)
-                    && nouv().nbEnAttenteFin is int && nouv().ecartTraite == false;
-      // L'auteur complète son rapport ; un autre membre ne peut que confirmer la passation ;
-      // l'admin peut tout (ex. ecartTraite).
+                    && nouv().nbEnAttenteFin is int && nouv().ecartTraite == false
+                    && nouv().keys().size() <= 25
+                    // Une passation ne naît jamais confirmée
+                    && passationNonConfirmee(nouv());
+      // L'auteur complète son rapport (sans jamais confirmer lui-même sa passation) ;
+      // un AUTRE compte ne peut que confirmer la passation ; l'admin peut tout (ex. ecartTraite).
       allow update: if estEquipe() && metaMaj()
                     && inchanges(['uid', 'jour', 'membre'])
                     && (estAdmin()
-                        || (anc().uid == request.auth.uid && inchanges(['ecartTraite']))
-                        || (changes().hasOnly(['passation', 'updatedAt', 'updatedBy'])
+                        || (anc().uid == request.auth.uid && inchanges(['ecartTraite'])
+                            && texte(nouv().compteRendu, 2000) && nouv().keys().size() <= 25
+                            && confirmationInchangee())
+                        || (anc().uid != request.auth.uid
+                            && changes().hasOnly(['passation', 'updatedAt', 'updatedBy'])
                             && nouv().passation.diff(anc().passation).affectedKeys()
                                  .hasOnly(['confirmeeLe', 'confirmeeParUid'])
+                            && anc().passation.get('confirmeeParUid', null) == null
                             && nouv().passation.confirmeeParUid == request.auth.uid
-                            && ms(nouv().passation.confirmeeLe)));
+                            && ms(nouv().passation.confirmeeLe)
+                            // Un compte rattaché à un membre ne confirme que la passation qui lui est destinée
+                            && (monMembre() == null || anc().passation.get('versMembre', null) == null
+                                || anc().passation.get('versMembre', null) == monMembre())));
       allow delete: if estAdmin();
     }
 
@@ -401,9 +444,19 @@ service cloud.firestore {
       allow create: if estEquipe() && metaCreation() && texteRequis(nouv().clientId, 128)
                     && estJour(nouv().date) && texteRequis(nouv().motif, 300)
                     && nouv().statut == 'ouverte'
-                    && (nouv().executePar == null || nouv().executePar in EXECUTANTS());
+                    && (nouv().executePar == null || nouv().executePar in EXECUTANTS())
+                    && nouv().get('resolueParUid', null) == null
+                    && nouv().keys().size() <= 16;
       allow update: if estEquipe() && metaMaj() && nouv().statut in ['ouverte', 'resolue']
-                    && inchanges(['clientId', 'date']);
+                    && inchanges(['clientId', 'date'])
+                    && (nouv().get('executePar', null) == null || nouv().executePar in EXECUTANTS())
+                    && texteRequis(nouv().motif, 300)
+                    && texte(nouv().get('resolution', ''), 500)
+                    // Qui résout : tracé automatiquement, au nom du compte connecté
+                    && (!changes().hasAny(['resolueParUid', 'resolueLe'])
+                        || nouv().get('resolueParUid', null) == null
+                        || (nouv().resolueParUid == request.auth.uid && ms(nouv().resolueLe)))
+                    && nouv().keys().size() <= 16;
       allow delete: if estAdmin();
     }
 
