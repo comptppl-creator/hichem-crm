@@ -62,6 +62,8 @@ const MONTANTS = {
   openSponsorDays: ['dzd', 'usd', 'rate', 'debtApplied'],
   studioSiteLinks: ['charge', 'total', 'deposit', 'debtApplied'],
 };
+/** Au-delà, un montant est une erreur de saisie (100 milliards) : compté 0, avec avertissement. */
+export const MONTANT_ABSURDE = 1e11;
 const INSTANTS = ['createdAt', 'updatedAt', 'completedAt', 'paidAt', 'time', 'ts'];
 
 // ---------------------------------------------------------------------------
@@ -198,7 +200,13 @@ function normaliserDoc(col, d, avertissements) {
   const sortie = {};
   for (const [k, v] of Object.entries(d)) if (!TECHNIQUES_DOC.has(k)) sortie[k] = v;
   sortie.id = idTexte(d.id);
-  for (const k of MONTANTS[col] ?? []) if (k in sortie) sortie[k] = nombre(sortie[k]);
+  for (const k of MONTANTS[col] ?? []) if (k in sortie) {
+    sortie[k] = nombre(sortie[k]);
+    if (Math.abs(sortie[k]) > MONTANT_ABSURDE) {
+      avertissements.push({ code: 'montant_invalide', collection: col, id: String(sortie.id ?? ''), details: { champ: k } });
+      sortie[k] = 0;
+    }
+  }
   for (const k of INSTANTS) if (k in sortie) {
     const ms = msValide(sortie[k]);
     if (ms === null) delete sortie[k]; else sortie[k] = ms;

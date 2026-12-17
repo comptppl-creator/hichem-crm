@@ -232,7 +232,7 @@ describe('reglages', () => {
     await login('douaa');
     assert.equal((await reglages.lireReglages()).tauxAchat, 260);
     await refusRegles(reglages.ecrireReglages({ tauxAchat: 270 }));
-    await refusRegles(reglages.initialiserReglages(today));
+    assert.equal(await reglages.initialiserReglages(today), false, 'déjà créé : aucune écriture tentée');
   });
   it('nouveauDepartCaisses (admin) change ouverture et verrou ; refusé à l\'équipe', async () => {
     await refusRegles(M.nouveauDepartCaisses({ depuis, liquideDzd: 0, baridimobDzd: 0, usdtCents: 0 }));
@@ -811,7 +811,8 @@ describe('recalculerSoldesClients', () => {
     await login('admin');
     const c = await client('Cache faux');
     await M.enregistrerOperation(saisieOp(c, { prixDzd: 4000 }));
-    await adminSet(`clients/${c}`, { ...(await lire('clients', c)), id: undefined, soldeDzd: 123, detteDepuis: null });
+    const { id: _id, ...champsClient } = await lire('clients', c);
+    await adminSet(`clients/${c}`, { ...champsClient, soldeDzd: 123, detteDepuis: null });
     await login('douaa');
     await rejette(M.recalculerSoldesClients(), 'refuse');
     await login('admin');

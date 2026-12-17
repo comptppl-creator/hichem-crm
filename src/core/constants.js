@@ -14,6 +14,7 @@ export const PLATEFORMES = ['meta', 'tiktok', 'autre'];
 export const TYPES_VENTE = ['studio', 'shooting', 'autre'];
 export const ROLES = ['admin', 'equipe'];
 export const LANGUES = ['fr', 'ar'];
+export const MODES_PRIMES = ['equipe', 'classique'];
 export const MAX_DZD = 1_000_000_000;      // plafond de saisie d'un montant DZD
 export const MAX_USD_CENTS = 100_000_000;  // 1 000 000 $
 export const TAUX_LIMITES = { min: 100, max: 1000 };       // hors limites : impossible
@@ -21,8 +22,18 @@ export const TAUX_PLAUSIBLE = { min: 200, max: 400 };      // hors plage : avert
 export const DEFAUTS_REGLAGES = {
   tauxAchat: 255, tauxUsdt: 250, tauxVente: 357, margeMinDzdParUsd: 40, seuilAlertePub: 0.8,
   relanceEcartJours: 3, doublonMinutes: 15,
-  primes: { bareme: [ { min: 130, primeDzd: 5000 }, { min: 200, primeDzd: 8000 },
-                      { min: 300, primeDzd: 12000 }, { min: 400, primeDzd: 15000 } ], pctMin: 50, pctMax: 80 },
+  primes: {
+    mode: 'equipe',                                   // 'equipe' | 'classique' (MODES_PRIMES)
+    // Mode Équipe : barème en points (tâches de l'équipe), pourcentage des membres
+    bareme: [ { min: 130, primeDzd: 5000 }, { min: 200, primeDzd: 8000 },
+              { min: 300, primeDzd: 12000 }, { min: 400, primeDzd: 15000 } ], pctMin: 50, pctMax: 80,
+    // Mode classique : gain = tâches × tarif, barème en DZD de gain, prime d'encadrement facultative
+    classique: {
+      tarifTacheDzd: 1700,
+      bareme: [ { min: 150000, primeDzd: 5000 }, { min: 250000, primeDzd: 8000 }, { min: 350000, primeDzd: 12000 } ],
+      encadrement: { actif: false, tarifTacheDzd: 0, bareme: [], objectifPrimeDzd: 0 },
+    },
+  },
   passation: { debut: '16:00', fin: '16:30' },
   caisses: { depuis: null /* posé à l'installation */, liquideDzd: 0, baridimobDzd: 0, usdtCents: 0 },
   nomEntreprise: 'Hichem Sponsor',

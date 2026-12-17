@@ -45,7 +45,7 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │   │   ├── operations.js       Sponsoring : création, transitions, campagnes, doublons, indicateurs
 │   │   ├── services.js         Fin de service et passation 16h-16h30
 │   │   ├── payroll.js          Fiche de paie mensuelle, avances, absences
-│   │   ├── bonuses.js          Tâches et primes (mode Équipe)
+│   │   ├── bonuses.js          Tâches et primes (mode Équipe ou classique)
 │   │   └── dashboard.js        Les 5 chiffres de l'accueil, cas à décider, liste « à faire »
 │   ├── data/                   COUCHE FIRESTORE — seule à importer le SDK
 │   │   ├── sdk.js              Ré-export des fonctions du SDK (gstatic 10.14.1)
@@ -177,7 +177,7 @@ Légende des types : `int` entier ; `int≥0` ; `int>0` ; `str(n)` chaîne de n 
 | seuilAlertePub | nombre | 0.8 | Alerte compte pub à 80 % du seuil |
 | relanceEcartJours | int | 3 | Délai minimal entre deux relances d'un même client |
 | doublonMinutes | int | 15 | Fenêtre de détection des doublons |
-| primes | map | voir §7.15 | `{ bareme: [{min:int, primeDzd:int}] (4 au plus, trié), pctMin:int, pctMax:int }` |
+| primes | map | voir §7.15 | `{ mode: 'equipe'\|'classique', bareme: [{min:int, primeDzd:int}] (1 à 4, trié ; points), pctMin:int, pctMax:int, classique: { tarifTacheDzd: int≥0, bareme: [{min:int, primeDzd:int}] (1 à 4, trié ; DZD de gain), encadrement: { actif: bool, tarifTacheDzd: int≥0, bareme: [{min:int, primeDzd:int}] (0 à 4, trié ; tâches), objectifPrimeDzd: int≥0 } } }` |
 | passation | map | `{debut:'16:00', fin:'16:30'}` | Fenêtre de passation |
 | caisses | map | `{depuis: jour d'installation, liquideDzd:0, baridimobDzd:0, usdtCents:0}` | **Solde d'ouverture** des caisses au matin du jour `depuis`, qui sert aussi de verrou (§6.2) |
 | nomEntreprise | str(60) | `'Hichem Sponsor'` | En-tête des messages |
@@ -497,6 +497,7 @@ export const PLATEFORMES = ['meta', 'tiktok', 'autre'];
 export const TYPES_VENTE = ['studio', 'shooting', 'autre'];
 export const ROLES = ['admin', 'equipe'];
 export const LANGUES = ['fr', 'ar'];
+export const MODES_PRIMES = ['equipe', 'classique'];
 export const MAX_DZD = 1_000_000_000;      // plafond de saisie d'un montant DZD
 export const MAX_USD_CENTS = 100_000_000;  // 1 000 000 $
 export const TAUX_LIMITES = { min: 100, max: 1000 };       // hors limites : impossible
@@ -504,14 +505,18 @@ export const TAUX_PLAUSIBLE = { min: 200, max: 400 };      // hors plage : avert
 export const DEFAUTS_REGLAGES = {
   tauxAchat: 255, tauxUsdt: 250, tauxVente: 357, margeMinDzdParUsd: 40, seuilAlertePub: 0.8,
   relanceEcartJours: 3, doublonMinutes: 15,
-  primes: { bareme: [ {min:130, primeDzd:5000}, {min:200, primeDzd:8000},
-                      {min:300, primeDzd:12000}, {min:400, primeDzd:15000} ], pctMin: 50, pctMax: 80 },
+  primes: { mode: 'equipe',
+            bareme: [ {min:130, primeDzd:5000}, {min:200, primeDzd:8000},
+                      {min:300, primeDzd:12000}, {min:400, primeDzd:15000} ], pctMin: 50, pctMax: 80,
+            classique: { tarifTacheDzd: 1700,
+                         bareme: [ {min:150000, primeDzd:5000}, {min:250000, primeDzd:8000}, {min:350000, primeDzd:12000} ],
+                         encadrement: { actif: false, tarifTacheDzd: 0, bareme: [], objectifPrimeDzd: 0 } } },
   passation: { debut: '16:00', fin: '16:30' },
   caisses: { depuis: null /* posé à l'installation */, liquideDzd: 0, baridimobDzd: 0, usdtCents: 0 },
   nomEntreprise: 'Hichem Sponsor',
 };
 ```
-`fusionnerReglages(doc: object|null) → Reglages` : fusion profonde de `DEFAUTS_REGLAGES` et `doc`. Les valeurs du document l'emportent ; le tableau `primes.bareme` est remplacé en entier, sans fusion élément par élément.
+`fusionnerReglages(doc: object|null) → Reglages` : fusion profonde de `DEFAUTS_REGLAGES` et `doc`. Les valeurs du document l'emportent ; les tableaux (`primes.bareme`, `primes.classique.bareme`, `primes.classique.encadrement.bareme`) sont remplacés en entier, sans fusion élément par élément.
 
 ### 7.2 `money.js`
 | Signature | Sémantique | Exemples |
@@ -575,7 +580,7 @@ Forme commune : `valider…(saisie, ctx?) → { ok: bool, erreurs: Array<{champ:
 | `validerTransition(op, vers, params)` | délègue à `operations.transitionOperation` (capture l'erreur) |
 | `validerService(s)` | `membre ∈ EXECUTANTS`, montants comptés `null` ou int ≥ 0, `compteRendu` ≤ 2000 |
 | `validerReclamation(s)` | `clientId`, `motif` requis ≤ 300 |
-| `validerReglages(s)` | taux dans `TAUX_LIMITES` ; `seuilAlertePub` dans ]0, 1] ; barème de 1 à 4 paliers, `min` > 0 strictement croissants, `primeDzd` ≥ 0 ; `0 ≤ pctMin ≤ pctMax ≤ 100` ; heures de passation valides et `debut < fin` |
+| `validerReglages(s)` | taux dans `TAUX_LIMITES` ; `seuilAlertePub` dans ]0, 1] ; `primes.mode ∈ MODES_PRIMES` (`valeur_inconnue`) ; barèmes `primes.bareme` et `primes.classique.bareme` de 1 à 4 paliers (`primes.classique.encadrement.bareme` de 0 à 4), `min` > 0 strictement croissants, `primeDzd` ≥ 0 ; `classique.tarifTacheDzd`, `encadrement.tarifTacheDzd`, `encadrement.objectifPrimeDzd` int ≥ 0 ; `encadrement.actif` booléen ; `0 ≤ pctMin ≤ pctMax ≤ 100` ; heures de passation valides et `debut < fin` |
 | `validerUtilisateur(s)` | `email` contient `@`, `nom`, `role ∈ ROLES`, `membre` null ou ∈ EXECUTANTS, `langue`, `motDePasse` ≥ 8 caractères à la création |
 
 ### 7.7 `debts.js`
@@ -719,21 +724,28 @@ FichePaie = { employeId, mois, baseDzd, primeEquipeDzd, primesManuellesDzd, jour
 |---|---|
 | `joursAbsenceNonJustifies(absences, employeId, mois) → int` | Absences du mois de cet employé avec `!justifiee` (une par jour au plus, par construction de l'id) |
 | `retenueAvance(avance, mois) → int` | 0 si `!actif` ou si `mois` est hors de `[debut, debut + mois − 1]`. Sinon, avec `k` = rang du mois (0-based), `b = floor(montant / n)`, `r = montant − b*n` : `b + (k < r ? 1 : 0)`. La somme des retenues égale exactement le montant. `30000/3` → 10000 ×3 ; `10000/3` → 3334, 3333, 3333 |
-| `fichePaie({employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses, absences, avances}) → FichePaie` | `primesManuelles` = Σ dépenses `prime` (employé, `periode === mois`) ; `paye` = Σ dépenses `salaire` + `acompte` + `prime` (employé, période) ; `retenueAbsence = arrondi(base * jours / 30)` (décision D6) ; `retenueAvances` = Σ `retenueAvance` ; `brut = base + primeEquipe + primesManuelles` ; `net = max(0, brut − retenueAbsence − retenueAvances)` ; `reste = net − paye`. Statut : `net = 0` et `paye = 0` → rien ; `paye = 0` → non_paye ; `reste > 0` → partiel ; `reste < 0` → trop_paye ; sinon solde. Les dépenses `avance_salaire` ne comptent pas dans `paye`. |
+| `fichePaie({employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses, absences, avances}) → FichePaie` | `primesManuelles` = Σ dépenses `prime` (employé, `periode === mois`) ; `paye` = Σ dépenses `salaire` + `acompte` + `prime` (employé, période) ; `retenueAbsence = arrondi(base * jours / 30)` (décision D6) ; `retenueAvances` = Σ `retenueAvance` ; `brut = base + primeEquipe + primesManuelles` (`primeEquipeDzd` = `primeDzd` de `bonuses.calculerPrimes`, dans le mode réglé : Équipe ou classique) ; `net = max(0, brut − retenueAbsence − retenueAvances)` ; `reste = net − paye`. Statut : `net = 0` et `paye = 0` → rien ; `paye = 0` → non_paye ; `reste > 0` → partiel ; `reste < 0` → trop_paye ; sinon solde. Les dépenses `avance_salaire` ne comptent pas dans `paye`. |
 | `ficheFigee(ligne: FichePaie, depenses) → FichePaie` | Garde base, primes et retenues figées ; recalcule `payeDzd`, `resteDzd` et `statut` à partir des dépenses |
 | `avertissementPaiement(fiche, montantDzd, categorie) → 'depassement'\|null` | `categorie ∈ {salaire, acompte}` et `payeDzd + montant > netDzd` |
 
 Exemple : base 40 000 ; 2 absences non justifiées → `arrondi(2666,67) = 2667` ; prime d'équipe 5 000 ; avance 30 000 sur 3 mois en cours → 10 000 ; brut 45 000 ; net 32 333 ; payé 20 000 → partiel, reste 12 333.
 
-### 7.15 `bonuses.js` — tâches et primes (mode Équipe)
+### 7.15 `bonuses.js` — tâches et primes (mode Équipe ou classique)
+Le réglage `primes.mode` choisit le calcul : `'equipe'` (défaut) ou `'classique'` (règles de l'ancien CRM). `calculerPrimes` est le point d'entrée unique ; son `primeDzd` est passé à `payroll.fichePaie` comme `primeEquipeDzd`, quel que soit le mode.
+
 | Signature | Sémantique |
 |---|---|
 | `tachesParEmploye(operations, tachesPerf, du, au) → Map<employeId, int>` | +1 par opération réalisée (`STATUTS_REALISES`) avec `jourExecution ∈ [du, au]`, comptée pour `executePar` (l'id employé est égal au slug) ; + Σ `nombre` des `tachesPerf` de la période. `'inconnu'` est ignoré. |
 | `primePalier(points, bareme) → int` | `primeDzd` du plus haut palier avec `points ≥ min` (barème trié par `min`), sinon 0 |
 | `primesEquipe({employes, taches: Map, bareme, pctMin, pctMax, objectifs?}) → Map<employeId, {own, points, role: 'chef'\|'membre'\|'seul', chefId: string\|null, pct: number\|null, primeDzd}>` | **Chef** = employé actif ayant au moins un subordonné direct actif (`chefId` = lui). `points(chef) = own + own de tous ses descendants actifs` (parcours protégé contre les cycles : un id déjà visité est ignoré). `prime(chef) = primePalier(points)`, 0 si `sansPrime`. **Membre** = a un chef, n'est pas chef : `facteur = objectifMensuel > 0 ? min(1, own/objectif) : 0`, `pct = round1(pctMin + (pctMax − pctMin)*facteur)`, `prime = arrondi(prime(chef direct) * pct / 100)`, 0 si `sansPrime`. **Seul** (ni chef ni membre) → prime 0. Les tâches sans employé connu ne comptent pour personne. |
-| `simulation(pointsEquipe, nbMembres, pctMoyen, bareme) → {primeChef, primeMembre, coutTotal}` | `coutTotal = primeChef + primeMembre × nbMembres` |
+| `simulation(pointsEquipe, nbMembres, pctMoyen, bareme) → {primeChef, primeMembre, coutTotal}` | `coutTotal = primeChef + primeMembre × nbMembres` (mode Équipe) |
+| `primeClassique(taches: int, {tarifTacheDzd, bareme}) → {gainDzd, primeDzd}` | `gainDzd = taches × tarifTacheDzd` (1 700 par défaut) ; `primeDzd = primePalier(gainDzd, bareme)` (barème en DZD de gain, `≥` inclusif) |
+| `primeEncadrement(employeId, {employes, taches: Map, encadrement, objectifs?}) → {tachesEquipe, objectifEquipe, tarifDzd, palierDzd, objectifDzd, totalDzd}` | Tout à 0 si `!encadrement.actif` (défaut) ou si l'employé n'est pas un responsable actif. `tachesEquipe` = Σ tâches de tous ses **descendants** actifs (pas les siennes ; cycles ignorés) ; `tarifDzd = tachesEquipe × encadrement.tarifTacheDzd` ; `palierDzd = primePalier(tachesEquipe, encadrement.bareme)` (barème en tâches) ; `objectifEquipe` = Σ `objectifMensuel` des descendants ; `objectifDzd = encadrement.objectifPrimeDzd` si `objectifEquipe > 0` et `tachesEquipe ≥ objectifEquipe`, sinon 0 ; `totalDzd = arrondi(tarif + palier + objectif)` |
+| `primesClassique({employes, taches: Map, classique, objectifs?}) → Map<employeId, {own, gainDzd, primePerfDzd, encadrementDzd, tachesEquipe, role: 'chef'\|'seul', primeDzd}>` | Pour chaque employé actif : `primePerfDzd = primeClassique(own).primeDzd`, `encadrementDzd = primeEncadrement(id).totalDzd`, `primeDzd = primePerf + encadrement` ; tout à 0 si `sansPrime` |
+| `calculerPrimes({employes, taches: Map, primes: Reglages.primes, objectifs?}) → Map<employeId, {mode, primeDzd, …détail}>` | `primes.mode === 'classique'` → `primesClassique` avec `primes.classique` ; sinon (y compris mode absent ou inconnu) → `primesEquipe` avec `primes.bareme/pctMin/pctMax`. Chaque entrée reçoit `mode` |
 
 Exemple (barème par défaut) : Ryma chef (own 100) avec Douaa (own 80, objectif 100) et Wissem (own 70, objectif 0) → points 250 → Ryma 8 000 ; Douaa : facteur 0,8 → 74 % → 5 920 ; Wissem : 50 % → 4 000.
+Exemple (mode classique, défauts) : 88 tâches × 1 700 = 149 600 → 0 ; 89 → 151 300 → 5 000 ; 148 → 251 600 → 8 000 ; 206 → 350 200 → 12 000. Encadrement (`actif`, tarif 100, barème 50 → 2 000 / 100 → 4 000, objectif 3 000) : descendants 40 + 30 tâches, objectifs 40 + 30 → 7 000 + 2 000 + 3 000 = 12 000.
 
 ### 7.16 `dashboard.js`
 | Signature | Sémantique |
@@ -970,7 +982,7 @@ RapportImport = {
 
 | Niveau | Où | Commande | Contenu minimal |
 |---|---|---|---|
-| Unitaires | `tests/unit/<module>.test.js` | `npm test` | **Chaque exemple chiffré de ce document** (§7 et §10.3) devient un test, plus les cas limites : `arrondi` des valeurs négatives, `lireDzd`/`lireUsdCents` (tableau du §7.2), `joursEntre` sur un changement d'année, février, `telKey`, campagne J−0/J+1, toutes les transitions (autorisées et interdites, avec le code d'erreur exact), `executant_requis` sans valeur par défaut, `verificateur_identique`, `motif_requis`, `retenueAvance` 10000/3, barème aux bornes (129/130), cycles hiérarchiques, `comptesEnAlerte` à 0,79/0,8/1, `lirePixels`, doublons dans et hors de la fenêtre, `historiqueClient` (dernier solde = `soldeClient`), `ledger` avec verrou `depuis` et docs importés exclus. Import : un fichier de chaque format A-F et N (fixtures synthétiques dans `tests/unit/fixtures/`, **aucune donnée réelle**), exclusions, `todo_validee`, alignement des soldes (le solde recalculé égale `unpaid`), `ancien-calcul` (exemple du §10.3), `caisseDepuisMoyen('CCP ')='baridimob'` |
+| Unitaires | `tests/unit/<module>.test.js` | `npm test` | **Chaque exemple chiffré de ce document** (§7 et §10.3) devient un test, plus les cas limites : `arrondi` des valeurs négatives, `lireDzd`/`lireUsdCents` (tableau du §7.2), `joursEntre` sur un changement d'année, février, `telKey`, campagne J−0/J+1, toutes les transitions (autorisées et interdites, avec le code d'erreur exact), `executant_requis` sans valeur par défaut, `verificateur_identique`, `motif_requis`, `retenueAvance` 10000/3, barème aux bornes (129/130 en mode Équipe ; 88/89 tâches en mode classique), choix du mode par `primes.mode`, prime d'encadrement, cycles hiérarchiques, `comptesEnAlerte` à 0,79/0,8/1, `lirePixels`, doublons dans et hors de la fenêtre, `historiqueClient` (dernier solde = `soldeClient`), `ledger` avec verrou `depuis` et docs importés exclus. Import : un fichier de chaque format A-F et N (fixtures synthétiques dans `tests/unit/fixtures/`, **aucune donnée réelle**), exclusions, `todo_validee`, alignement des soldes (le solde recalculé égale `unpaid`), `ancien-calcul` (exemple du §10.3), `caisseDepuisMoyen('CCP ')='baridimob'` |
 | Règles | `tests/rules/*.test.js` | `npm run test:rules` | Pour chaque collection : anonyme refusé ; connecté sans profil refusé ; équipe autorisée et refusée selon la matrice du §4.2 ; opérations : sans `executePar`, `executePar` hors liste, `enregistrePar` ≠ uid, lancement sans date, vérificateur = exécutant, vérification au nom d'un autre membre, problème sans motif, changement de prix par l'équipe, modification après `termine` ; argent : date avant `depuis`, usdt sans centimes, montant flottant, import par l'équipe ; users : auto-promotion, création de son propre profil, admin qui se rétrograde, changement de langue de soi ; services : rapport pour un autre membre, confirmation de passation seule autorisée ; paie illisible par l'équipe |
 | Bout en bout | `tests/e2e/run.mjs` | `npm run test:e2e` | Avec les émulateurs firestore + auth : amorçage de l'admin → réglages → création d'un compte équipe → client → sponsoring avec paiement immédiat (le solde reste 0) → lancement → vérification par un autre membre → problème → relance → encaissement → caisses attendues → rapport de fin de service et passation → indicateurs → import d'un fichier format B synthétique → soldes alignés |
 | Manuel mobile | navigateur 360 px | — | Les 6 écrans en français et en arabe (RTL), boutons ≥ 48 px, aucun défilement horizontal |
@@ -1016,7 +1028,7 @@ On ne modifie que les fichiers de son lot. Un besoin hors de son lot se traite d
 - **D11 — Dette dès la commande, CA au lancement** : une opération `en_attente` compte dans la dette (le client a commandé et le solde ne « saute » pas à la validation), mais n'entre dans le CA et le coût qu'une fois lancée.
 - **D12 — Verrou par date** : le « nouveau départ » et la « clôture » de l'ancien CRM sont remplacés par un seul mécanisme, `settings.caisses.depuis` (solde d'ouverture + verrou de saisie), appliqué aussi par les règles.
 - **D13 — Taux figés par construction** : chaque document en USDT porte à la fois les dinars et les centimes, et chaque sponsoring porte son `tauxAchat`. Un changement de taux ne modifie jamais le passé.
-- **D14 — Primes en mode Équipe seul** : c'est le mode par défaut de l'ancien CRM. Le mode « classique » (1 700 DA par tâche) et la prime d'encadrement disparaissent. Les tâches comptées pour les primes sont les sponsorings **réalisés** par la personne (`executePar`), plus les tâches manuelles.
+- **D14 — Deux modes de primes, Équipe par défaut** : aucune fonction de l'ancien CRM n'est perdue. Le réglage `primes.mode` choisit entre le mode **Équipe** (défaut de l'ancien CRM, barème en points) et le mode **classique** (1 700 DA par tâche, paliers 150 000 / 250 000 / 350 000 DA de gain → 5 000 / 8 000 / 12 000, prime d'encadrement facultative, désactivée par défaut). Les deux modes ne s'additionnent jamais : un seul s'applique au mois calculé. Les tâches comptées pour les primes sont, dans les deux modes, les sponsorings **réalisés** par la personne (`executePar`), plus les tâches manuelles.
 - **D15 — Paie = dépenses** : un versement de salaire est une dépense de catégorie paie, rien d'autre. Les paiements « planifiés non payés » n'existent plus : la fiche de paie affiche le reste à payer.
 - **D16 — Relance** : un client est « à relancer » s'il doit de l'argent, n'a pas de promesse en cours et n'a pas été relancé depuis `relanceEcartJours` (3) jours. Les tranches de ton restent 0-7 / 8-30 / > 30 jours.
 - **D17 — Non repris volontairement** : espace client public, prospects, devis et avoirs, RH détaillée, Meta Live, emails Meta, OCR, assistant IA, sponsors ouverts. Ces fonctions sortent du périmètre « 6 entrées » ; leurs effets sur l'argent sont conservés par l'alignement de l'import.

@@ -141,7 +141,8 @@ export function convertir(base, { now, uid, reglagesAnciens = null } = {}) {
     if (j) return j;
     const ms = msValide(o?.createdAt) ?? msValide(o?.completedAt) ?? msValide(o?.paidAt);
     const corrige = ms !== null ? jourDe(ms) : today;
-    avert('date_invalide_corrigee', col, o?.id, { valeur: o?.date ?? null, retenu: corrige });
+    // date illisible : déjà signalée par nettoyer (valeur remplacée par null) ; date absente : signalée ici
+    if (o?.date !== null) avert('date_invalide_corrigee', col, o?.id, { valeur: o?.date ?? null, retenu: corrige });
     return corrige;
   };
 

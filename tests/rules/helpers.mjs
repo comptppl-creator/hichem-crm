@@ -3,6 +3,7 @@
 // jamais la base ; chaque fichier utilise ses propres identifiants (préfixe) et les
 // documents partagés (profils, settings/general) sont écrits de façon idempotente.
 import { readFileSync } from 'node:fs';
+import { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, getDocs, query, where, deleteField }
@@ -63,6 +64,8 @@ export function env() {
       });
       return e;
     })();
+    // Ferme les connexions à la fin, sinon le processus ne se termine pas.
+    after(async () => { await (await envPromise).cleanup(); });
   }
   return envPromise;
 }

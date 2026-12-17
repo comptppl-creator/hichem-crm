@@ -481,3 +481,37 @@ test('les saisies ne sont pas modifiées', () => {
   validerOperation(o, ctxOp);
   assert.equal(JSON.stringify(o), copie);
 });
+
+test('validerReglages : mode de primes', () => {
+  const m = (mode) => codes(validerReglages({ primes: { mode } }), 'primes.mode');
+  assert.deepEqual(m('equipe'), []);
+  assert.deepEqual(m('classique'), []);
+  assert.deepEqual(m('Classique'), ['valeur_inconnue']);
+  assert.deepEqual(m('autre'), ['valeur_inconnue']);
+  assert.deepEqual(m(''), ['requis']);
+  assert.deepEqual(m(null), ['requis']);
+});
+
+test('validerReglages : mode classique (tarif, barème DZD, encadrement)', () => {
+  const k = (classique) => validerReglages({ primes: { classique } });
+  assert.deepEqual(k(DEFAUTS_REGLAGES.primes.classique), OK);
+  assert.deepEqual(validerReglages({ ...DEFAUTS_REGLAGES, primes: { ...DEFAUTS_REGLAGES.primes, mode: 'classique' } }), OK);
+  assert.deepEqual(k({ tarifTacheDzd: 0 }), OK);
+  assert.deepEqual(codes(k({ tarifTacheDzd: -1 }), 'primes.classique.tarifTacheDzd'), ['positif_attendu']);
+  assert.deepEqual(codes(k({ tarifTacheDzd: 1700.5 }), 'primes.classique.tarifTacheDzd'), ['montant_invalide']);
+  assert.deepEqual(codes(k({ tarifTacheDzd: null }), 'primes.classique.tarifTacheDzd'), ['requis']);
+  assert.deepEqual(codes(k({ bareme: [] }), 'primes.classique.bareme'), ['requis']);
+  assert.deepEqual(codes(k({ bareme: [1, 2, 3, 4, 5].map((n) => ({ min: n * 1000, primeDzd: 0 })) }), 'primes.classique.bareme'), ['trop_grand']);
+  assert.deepEqual(codes(k({ bareme: [{ min: 250000, primeDzd: 8000 }, { min: 150000, primeDzd: 5000 }] }), 'primes.classique.bareme[1].min'), ['valeur_inconnue']);
+  assert.deepEqual(codes(k({ bareme: [{ min: 150000, primeDzd: -5 }] }), 'primes.classique.bareme[0].primeDzd'), ['positif_attendu']);
+  assert.deepEqual(codes(k(null), 'primes.classique'), ['requis']);
+  const e = (encadrement) => validerReglages({ primes: { classique: { encadrement } } });
+  assert.deepEqual(e({ actif: true, tarifTacheDzd: 100, bareme: [], objectifPrimeDzd: 0 }), OK); // barème vide admis
+  assert.deepEqual(e({ actif: true, bareme: [{ min: 50, primeDzd: 2000 }, { min: 100, primeDzd: 4000 }] }), OK);
+  assert.deepEqual(codes(e({ actif: 'oui' }), 'primes.classique.encadrement.actif'), ['valeur_inconnue']);
+  assert.deepEqual(codes(e({ tarifTacheDzd: -3 }), 'primes.classique.encadrement.tarifTacheDzd'), ['positif_attendu']);
+  assert.deepEqual(codes(e({ objectifPrimeDzd: 1.5 }), 'primes.classique.encadrement.objectifPrimeDzd'), ['montant_invalide']);
+  assert.deepEqual(codes(e({ bareme: [{ min: 0, primeDzd: 1 }] }), 'primes.classique.encadrement.bareme[0].min'), ['positif_attendu']);
+  assert.deepEqual(codes(e({ bareme: 'x' }), 'primes.classique.encadrement.bareme'), ['requis']);
+  assert.deepEqual(codes(e(null), 'primes.classique.encadrement'), ['requis']);
+});

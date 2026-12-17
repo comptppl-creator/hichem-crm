@@ -1,5 +1,5 @@
-// Tâches et primes, mode Équipe (docs/ARCHITECTURE.md §7.15, décision D14).
-import { STATUTS_REALISES, DEFAUTS_REGLAGES } from './constants.js';
+// Tâches et primes : mode Équipe (défaut) et mode classique (docs/ARCHITECTURE.md §7.15, décision D14).
+import { STATUTS_REALISES, DEFAUTS_REGLAGES, MODES_PRIMES } from './constants.js';
 import { entier, arrondi, round1 } from './money.js';
 import { dansPeriode } from './dates.js';
 
@@ -108,4 +108,104 @@ export function simulation(pointsEquipe, nbMembres, pctMoyen, bareme) {
   const primeMembre = arrondi(primeChef * pct / 100);
   const n = Math.max(0, entier(nbMembres));
   return { primeChef, primeMembre, coutTotal: primeChef + primeMembre * n };
+}
+
+// ---------- Mode classique (ancien CRM, inv-rules §12.1 et §12.3) ----------
+
+const CLASSIQUE = DEFAUTS_REGLAGES.primes.classique;
+
+/** Prime de performance : gain = tâches × tarif ; prime = palier atteint par le gain (DZD). */
+export function primeClassique(taches, { tarifTacheDzd = CLASSIQUE.tarifTacheDzd, bareme = CLASSIQUE.bareme } = {}) {
+  const n = Math.max(0, entier(taches));
+  const tarif = Math.max(0, entier(tarifTacheDzd));
+  const gainDzd = n * tarif;
+  return { gainDzd, primeDzd: primePalier(gainDzd, bareme) };
+}
+
+function hierarchie(employes) {
+  const actifs = (employes ?? []).filter((e) => e && typeof e.id === 'string' && e.actif !== false);
+  const parId = new Map(actifs.map((e) => [e.id, e]));
+  const enfants = new Map();
+  for (const e of actifs) {
+    const c = e.chefId;
+    if (typeof c !== 'string' || c === e.id || !parId.has(c)) continue;
+    if (!enfants.has(c)) enfants.set(c, []);
+    enfants.get(c).push(e.id);
+  }
+  /** Descendants actifs (sans l'employé lui-même), protégé contre les cycles. */
+  const descendants = (id) => {
+    const vus = new Set([id]);
+    const res = [];
+    const pile = [...(enfants.get(id) ?? [])];
+    while (pile.length) {
+      const x = pile.pop();
+      if (vus.has(x)) continue;
+      vus.add(x);
+      res.push(x);
+      pile.push(...(enfants.get(x) ?? []));
+    }
+    return res;
+  };
+  return { actifs, parId, enfants, descendants };
+}
+
+/**
+ * Prime d'encadrement (désactivée par défaut) d'un responsable :
+ * tt = tâches de tous ses descendants actifs ; tarif = tt × tarifTacheDzd ; palier = primePalier(tt, bareme en tâches) ;
+ * objectif = objectifPrimeDzd si Σ objectifs des descendants > 0 et tt ≥ cette somme ; total = arrondi(somme).
+ */
+export function primeEncadrement(employeId, { employes = [], taches = new Map(), encadrement = CLASSIQUE.encadrement, objectifs } = {}) {
+  const zero = { tachesEquipe: 0, objectifEquipe: 0, tarifDzd: 0, palierDzd: 0, objectifDzd: 0, totalDzd: 0 };
+  const enc = encadrement ?? {};
+  const { parId, enfants, descendants } = hierarchie(employes);
+  if (enc.actif !== true || !parId.has(employeId) || !enfants.has(employeId)) return zero;
+  const desc = descendants(employeId);
+  const tt = desc.reduce((t, id) => t + Math.max(0, entier(lireMap(taches, id))), 0);
+  const objectifEquipe = desc.reduce((t, id) => t + Math.max(0, entier(lireMap(objectifs, id) ?? parId.get(id).objectifMensuel)), 0);
+  const tarifDzd = tt * Math.max(0, entier(enc.tarifTacheDzd));
+  const palierDzd = primePalier(tt, enc.bareme);
+  const objectifDzd = objectifEquipe > 0 && tt >= objectifEquipe ? Math.max(0, entier(enc.objectifPrimeDzd)) : 0;
+  return { tachesEquipe: tt, objectifEquipe, tarifDzd, palierDzd, objectifDzd, totalDzd: arrondi(tarifDzd + palierDzd + objectifDzd) };
+}
+
+/**
+ * Primes du mode classique, pour chaque employé actif : prime de performance sur ses propres tâches
+ * + prime d'encadrement s'il a des subordonnés actifs et que l'encadrement est activé. 0 si `sansPrime`.
+ */
+export function primesClassique({ employes = [], taches = new Map(), classique = CLASSIQUE, objectifs } = {}) {
+  const k = classique ?? CLASSIQUE;
+  const { actifs, enfants } = hierarchie(employes);
+  const res = new Map();
+  for (const e of actifs) {
+    const own = Math.max(0, entier(lireMap(taches, e.id)));
+    const perf = primeClassique(own, { tarifTacheDzd: k.tarifTacheDzd ?? CLASSIQUE.tarifTacheDzd, bareme: k.bareme ?? CLASSIQUE.bareme });
+    const enc = primeEncadrement(e.id, { employes, taches, encadrement: k.encadrement ?? CLASSIQUE.encadrement, objectifs });
+    const sans = e.sansPrime === true;
+    res.set(e.id, {
+      own,
+      gainDzd: perf.gainDzd,
+      primePerfDzd: sans ? 0 : perf.primeDzd,
+      encadrementDzd: sans ? 0 : enc.totalDzd,
+      tachesEquipe: enc.tachesEquipe,
+      role: enfants.has(e.id) ? 'chef' : 'seul',
+      primeDzd: sans ? 0 : perf.primeDzd + enc.totalDzd,
+    });
+  }
+  return res;
+}
+
+/**
+ * Point d'entrée unique : calcule les primes selon `primes.mode` ('equipe' par défaut, valeur inconnue → 'equipe').
+ * Chaque entrée porte `mode` et `primeDzd` (à passer à payroll.fichePaie comme primeEquipeDzd), plus le détail du mode.
+ */
+export function calculerPrimes({ employes = [], taches = new Map(), primes = DEFAUTS_REGLAGES.primes, objectifs } = {}) {
+  const p = primes ?? DEFAUTS_REGLAGES.primes;
+  const mode = MODES_PRIMES.includes(p.mode) ? p.mode : 'equipe';
+  const brut = mode === 'classique'
+    ? primesClassique({ employes, taches, classique: p.classique ?? CLASSIQUE, objectifs })
+    : primesEquipe({ employes, taches, bareme: p.bareme ?? DEFAUTS_REGLAGES.primes.bareme,
+      pctMin: p.pctMin, pctMax: p.pctMax, objectifs });
+  const res = new Map();
+  for (const [id, v] of brut) res.set(id, { mode, ...v });
+  return res;
 }

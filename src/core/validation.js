@@ -2,7 +2,7 @@
 // Forme commune : valider…(saisie, ctx?) → { ok, erreurs: [{champ, code}] }.
 import {
   EXECUTANTS, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
-  ROLES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES,
+  ROLES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES,
 } from './constants.js';
 import { estErreurMetier } from './erreurs.js';
 import { jourDe, estJour, estMois, estHeure } from './dates.js';
@@ -265,6 +265,23 @@ function nombreBorne(c, champ, v, { min, max, minExclu = false }) {
   if (v > max) c.err(champ, 'trop_grand');
 }
 
+/** Barème de primes : 1 à 4 paliers (0 à 4 si videAutorise), `min` > 0 strictement croissants, `primeDzd` ≥ 0. */
+function bareme(c, champ, b, { videAutorise = false } = {}) {
+  if (!Array.isArray(b) || (b.length === 0 && !videAutorise)) return c.err(champ, 'requis');
+  if (b.length > 4) c.err(champ, 'trop_grand');
+  let prec = 0;
+  b.forEach((pal, i) => {
+    pal = obj(pal);
+    const ch = `${champ}[${i}]`;
+    if (vide(pal.min)) c.err(`${ch}.min`, 'requis');
+    else if (typeof pal.min !== 'number' || !Number.isInteger(pal.min)) c.err(`${ch}.min`, 'montant_invalide');
+    else if (pal.min <= 0) c.err(`${ch}.min`, 'positif_attendu');
+    else if (pal.min <= prec) c.err(`${ch}.min`, 'valeur_inconnue');
+    else prec = pal.min;
+    montant(c, `${ch}.primeDzd`, pal.primeDzd, { min: 0 });
+  });
+}
+
 /** Valide les champs présents (un patch partiel est accepté). */
 export function validerReglages(s) {
   s = obj(s);
@@ -280,29 +297,27 @@ export function validerReglages(s) {
 
   if (present('primes')) {
     const p = obj(s.primes);
-    if (p.bareme !== undefined) {
-      const b = p.bareme;
-      if (!Array.isArray(b) || b.length === 0) c.err('primes.bareme', 'requis');
-      else {
-        if (b.length > 4) c.err('primes.bareme', 'trop_grand');
-        let prec = 0;
-        b.forEach((pal, i) => {
-          pal = obj(pal);
-          const ch = `primes.bareme[${i}]`;
-          if (vide(pal.min)) c.err(`${ch}.min`, 'requis');
-          else if (typeof pal.min !== 'number' || !Number.isInteger(pal.min)) c.err(`${ch}.min`, 'montant_invalide');
-          else if (pal.min <= 0) c.err(`${ch}.min`, 'positif_attendu');
-          else if (pal.min <= prec) c.err(`${ch}.min`, 'valeur_inconnue');
-          else prec = pal.min;
-          montant(c, `${ch}.primeDzd`, pal.primeDzd, { min: 0 });
-        });
-      }
-    }
+    if (p.mode !== undefined) enumere(c, 'primes.mode', p.mode, MODES_PRIMES);
+    if (p.bareme !== undefined) bareme(c, 'primes.bareme', p.bareme);
     if (p.pctMin !== undefined || p.pctMax !== undefined) {
       const n0 = c.erreurs.length;
       nombreBorne(c, 'primes.pctMin', p.pctMin, { min: 0, max: 100 });
       nombreBorne(c, 'primes.pctMax', p.pctMax, { min: 0, max: 100 });
       if (c.erreurs.length === n0 && p.pctMin > p.pctMax) c.err('primes.pctMax', 'valeur_inconnue');
+    }
+    if (p.classique !== undefined) {
+      const k = obj(p.classique);
+      if (p.classique === null || typeof p.classique !== 'object') c.err('primes.classique', 'requis');
+      if (k.tarifTacheDzd !== undefined) montant(c, 'primes.classique.tarifTacheDzd', k.tarifTacheDzd, { min: 0 });
+      if (k.bareme !== undefined) bareme(c, 'primes.classique.bareme', k.bareme);
+      if (k.encadrement !== undefined) {
+        const e = obj(k.encadrement);
+        if (k.encadrement === null || typeof k.encadrement !== 'object') c.err('primes.classique.encadrement', 'requis');
+        if (e.actif !== undefined && typeof e.actif !== 'boolean') c.err('primes.classique.encadrement.actif', 'valeur_inconnue');
+        if (e.tarifTacheDzd !== undefined) montant(c, 'primes.classique.encadrement.tarifTacheDzd', e.tarifTacheDzd, { min: 0 });
+        if (e.bareme !== undefined) bareme(c, 'primes.classique.encadrement.bareme', e.bareme, { videAutorise: true });
+        if (e.objectifPrimeDzd !== undefined) montant(c, 'primes.classique.encadrement.objectifPrimeDzd', e.objectifPrimeDzd, { min: 0 });
+      }
     }
   }
 

@@ -395,7 +395,8 @@ export function texteRapport(plan, { maxLignes = 20 } = {}) {
   }
   if (r.nonRepris && Object.keys(r.nonRepris).length) {
     out.push('', 'Non repris (seulement comptés) :');
-    for (const [k, n] of Object.entries(r.nonRepris)) out.push(`  • ${k} : ${nombreFr(n)}`);
+    // Les demandes de sponsoring en ligne (clientRequests) sont abandonnées : comptées, jamais affichées.
+    for (const [k, n] of Object.entries(r.nonRepris)) if (k !== 'clientRequests') out.push(`  • ${k} : ${nombreFr(n)}`);
   }
   return out.join('\n');
 }

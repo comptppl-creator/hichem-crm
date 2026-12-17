@@ -1,7 +1,7 @@
 // Matrice d'accès (ARCHITECTURE.md §4.2) : pour chaque collection du §3 et chaque rôle
 // (anonyme, connecté sans profil, profil désactivé, admin désactivé, équipe, admin),
 // lecture / création / modification / suppression, autorisées ET refusées.
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import {
   env, ROLES, ROLE_UID, U, nid, seed, maj, ok, ko, creer, modifier, lire, supprimer, profil,
   db, getDocs, collection, query, where,
@@ -145,5 +145,4 @@ for (const path of ['inconnue/x', 'users/u_admin/prive/x', 'clients/c1/notes/n1'
   });
 }
 
-after(async () => { /* l'émulateur est arrêté par emulators:exec */ });
 void profil;

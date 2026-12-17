@@ -1,6 +1,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { tachesParEmploye, primePalier, primesEquipe, simulation } from '../../src/core/bonuses.js';
+import {
+  tachesParEmploye, primePalier, primesEquipe, simulation, primeClassique, primeEncadrement, primesClassique, calculerPrimes,
+} from '../../src/core/bonuses.js';
 import { DEFAUTS_REGLAGES } from '../../src/core/constants.js';
 
 const BAREME = DEFAUTS_REGLAGES.primes.bareme;
@@ -183,5 +185,116 @@ describe('simulation', () => {
   });
   test('valeurs invalides', () => {
     assert.deepEqual(simulation(300, -2, NaN, BAREME), { primeChef: 12000, primeMembre: 0, coutTotal: 12000 });
+  });
+});
+
+// ---------- Mode classique ----------
+const CLASSIQUE = DEFAUTS_REGLAGES.primes.classique;
+const ENC = { actif: true, tarifTacheDzd: 100, bareme: [{ min: 50, primeDzd: 2000 }, { min: 100, primeDzd: 4000 }], objectifPrimeDzd: 3000 };
+
+describe('primeClassique (1 700 DA/tâche, paliers 150k/250k/350k)', () => {
+  const cas = [[0, 0, 0], [88, 149600, 0], [89, 151300, 5000], [147, 249900, 5000], [148, 251600, 8000],
+    [205, 348500, 8000], [206, 350200, 12000], [1000, 1700000, 12000]];
+  for (const [n, gain, prime] of cas) {
+    test(`${n} tâches → gain ${gain}, prime ${prime}`, () => assert.deepEqual(primeClassique(n, CLASSIQUE), { gainDzd: gain, primeDzd: prime }));
+  }
+  test('défauts des réglages', () => assert.deepEqual(primeClassique(89), { gainDzd: 151300, primeDzd: 5000 }));
+  test('bornes exactes du barème en DZD', () => {
+    assert.equal(primeClassique(150, { tarifTacheDzd: 1000, bareme: CLASSIQUE.bareme }).primeDzd, 5000); // 150 000 pile
+    assert.equal(primeClassique(149, { tarifTacheDzd: 1000, bareme: CLASSIQUE.bareme }).primeDzd, 0);
+  });
+  test('tâches ou tarif invalides / négatifs → 0', () => {
+    assert.deepEqual(primeClassique(-5, CLASSIQUE), { gainDzd: 0, primeDzd: 0 });
+    assert.deepEqual(primeClassique(1.5, CLASSIQUE), { gainDzd: 0, primeDzd: 0 });
+    assert.deepEqual(primeClassique(200, { tarifTacheDzd: -1700, bareme: CLASSIQUE.bareme }), { gainDzd: 0, primeDzd: 0 });
+    assert.deepEqual(primeClassique(200, { tarifTacheDzd: 1700, bareme: [] }), { gainDzd: 340000, primeDzd: 0 });
+  });
+});
+
+describe('primeEncadrement', () => {
+  const employes = [emp('ryma'), emp('douaa', { chefId: 'ryma', objectifMensuel: 40 }), emp('wissem', { chefId: 'douaa', objectifMensuel: 30 })];
+  const taches = new Map([['ryma', 500], ['douaa', 40], ['wissem', 30]]);
+  test('désactivée par défaut → 0', () => {
+    assert.equal(primeEncadrement('ryma', { employes, taches }).totalDzd, 0);
+    assert.equal(CLASSIQUE.encadrement.actif, false);
+  });
+  test('tarif + palier + objectif sur les tâches des descendants (pas les siennes)', () => {
+    assert.deepEqual(primeEncadrement('ryma', { employes, taches, encadrement: ENC }),
+      { tachesEquipe: 70, objectifEquipe: 70, tarifDzd: 7000, palierDzd: 2000, objectifDzd: 3000, totalDzd: 12000 });
+  });
+  test('objectif non atteint (69 < 70) : pas de prime d\'objectif', () => {
+    const r = primeEncadrement('ryma', { employes, taches: new Map([['douaa', 40], ['wissem', 29]]), encadrement: ENC });
+    assert.equal(r.objectifDzd, 0);
+    assert.equal(r.palierDzd, 2000);
+    assert.equal(r.totalDzd, 6900 + 2000);
+  });
+  test('sans objectifs (Σ = 0) : pas de prime d\'objectif', () => {
+    const e2 = [emp('ryma'), emp('douaa', { chefId: 'ryma' })];
+    assert.equal(primeEncadrement('ryma', { employes: e2, taches: new Map([['douaa', 500]]), encadrement: ENC }).objectifDzd, 0);
+  });
+  test('non responsable, inconnu ou inactif → 0', () => {
+    assert.equal(primeEncadrement('wissem', { employes, taches, encadrement: ENC }).totalDzd, 0);
+    assert.equal(primeEncadrement('fantome', { employes, taches, encadrement: ENC }).totalDzd, 0);
+    assert.equal(primeEncadrement('ryma', { employes: [emp('ryma', { actif: false }), emp('douaa', { chefId: 'ryma' })], taches, encadrement: ENC }).totalDzd, 0);
+  });
+  test('cycle : chaque descendant compté une fois', () => {
+    const e2 = [emp('a', { chefId: 'b' }), emp('b', { chefId: 'a' })];
+    assert.equal(primeEncadrement('a', { employes: e2, taches: new Map([['a', 10], ['b', 60]]), encadrement: ENC }).tachesEquipe, 60);
+  });
+});
+
+describe('primesClassique', () => {
+  const employes = [emp('dirigeant', { sansPrime: true }), emp('ryma'), emp('douaa', { chefId: 'ryma', objectifMensuel: 40 }),
+    emp('wissem', { chefId: 'ryma', objectifMensuel: 30 }), emp('ancien', { actif: false })];
+  const taches = new Map([['dirigeant', 300], ['ryma', 148], ['douaa', 89], ['wissem', 88], ['ancien', 400]]);
+  test('sans encadrement : prime de performance individuelle', () => {
+    const r = primesClassique({ employes, taches, classique: CLASSIQUE });
+    assert.deepEqual(r.get('ryma'), { own: 148, gainDzd: 251600, primePerfDzd: 8000, encadrementDzd: 0, tachesEquipe: 0, role: 'chef', primeDzd: 8000 });
+    assert.equal(r.get('douaa').primeDzd, 5000);
+    assert.equal(r.get('wissem').primeDzd, 0);
+    assert.equal(r.get('dirigeant').primeDzd, 0); // sansPrime
+    assert.equal(r.get('dirigeant').gainDzd, 510000);
+    assert.equal(r.has('ancien'), false);
+  });
+  test('avec encadrement : ajouté au responsable', () => {
+    const r = primesClassique({ employes, taches, classique: { ...CLASSIQUE, encadrement: ENC } });
+    // tt = 89 + 88 = 177 → tarif 17 700, palier 4 000, objectif (177 ≥ 70) 3 000
+    assert.equal(r.get('ryma').encadrementDzd, 24700);
+    assert.equal(r.get('ryma').primeDzd, 32700);
+    assert.equal(r.get('douaa').encadrementDzd, 0);
+  });
+  test('défauts et aucun employé', () => {
+    assert.equal(primesClassique({ employes: [emp('x')], taches: new Map([['x', 206]]) }).get('x').primeDzd, 12000);
+    assert.equal(primesClassique({}).size, 0);
+  });
+});
+
+describe('calculerPrimes (choix du mode)', () => {
+  const employes = [emp('ryma'), emp('douaa', { chefId: 'ryma', objectifMensuel: 100 }), emp('wissem', { chefId: 'ryma' })];
+  const taches = new Map([['ryma', 100], ['douaa', 80], ['wissem', 70]]);
+  test('mode Équipe par défaut', () => {
+    assert.equal(DEFAUTS_REGLAGES.primes.mode, 'equipe');
+    const r = calculerPrimes({ employes, taches });
+    assert.deepEqual(r.get('ryma'), { mode: 'equipe', own: 100, points: 250, role: 'chef', chefId: null, pct: null, primeDzd: 8000 });
+    assert.equal(r.get('douaa').primeDzd, 5920);
+  });
+  test('mode classique', () => {
+    const r = calculerPrimes({ employes, taches, primes: { ...DEFAUTS_REGLAGES.primes, mode: 'classique' } });
+    assert.equal(r.get('ryma').mode, 'classique');
+    assert.equal(r.get('ryma').primeDzd, 5000);  // 100 × 1 700 = 170 000 ≥ 150 000
+    assert.equal(r.get('wissem').primeDzd, 0);   // 70 × 1 700 = 119 000
+  });
+  test('mode classique : valeurs du barème', () => {
+    const r = calculerPrimes({ employes: [emp('a'), emp('b')], taches: new Map([['a', 89], ['b', 206]]), primes: { ...DEFAUTS_REGLAGES.primes, mode: 'classique' } });
+    assert.equal(r.get('a').primeDzd, 5000);
+    assert.equal(r.get('b').primeDzd, 12000);
+  });
+  test('mode inconnu ou réglages absents → Équipe', () => {
+    assert.equal(calculerPrimes({ employes, taches, primes: { ...DEFAUTS_REGLAGES.primes, mode: 'autre' } }).get('ryma').mode, 'equipe');
+    assert.equal(calculerPrimes({ employes, taches, primes: null }).get('ryma').primeDzd, 8000);
+  });
+  test('classique sans sous-objet classique : défauts', () => {
+    const r = calculerPrimes({ employes: [emp('a')], taches: new Map([['a', 148]]), primes: { mode: 'classique' } });
+    assert.equal(r.get('a').primeDzd, 8000);
   });
 });

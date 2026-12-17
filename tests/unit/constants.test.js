@@ -103,3 +103,24 @@ test('fusionnerReglages : __proto__ ne pollue pas', () => {
   C.fusionnerReglages(doc);
   assert.equal({}.pollue, undefined);
 });
+
+test('primes : mode Équipe par défaut, mode classique pré-réglé', () => {
+  assert.deepEqual(C.MODES_PRIMES, ['equipe', 'classique']);
+  const p = C.DEFAUTS_REGLAGES.primes;
+  assert.equal(p.mode, 'equipe');
+  assert.deepEqual(p.classique, {
+    tarifTacheDzd: 1700,
+    bareme: [{ min: 150000, primeDzd: 5000 }, { min: 250000, primeDzd: 8000 }, { min: 350000, primeDzd: 12000 }],
+    encadrement: { actif: false, tarifTacheDzd: 0, bareme: [], objectifPrimeDzd: 0 },
+  });
+});
+
+test('fusionnerReglages : mode et sous-objet classique fusionnés, barèmes remplacés en entier', () => {
+  const r = C.fusionnerReglages({ primes: { mode: 'classique', classique: { bareme: [{ min: 100000, primeDzd: 3000 }], encadrement: { actif: true } } } });
+  assert.equal(r.primes.mode, 'classique');
+  assert.deepEqual(r.primes.bareme, C.DEFAUTS_REGLAGES.primes.bareme);
+  assert.equal(r.primes.classique.tarifTacheDzd, 1700);
+  assert.deepEqual(r.primes.classique.bareme, [{ min: 100000, primeDzd: 3000 }]);
+  assert.deepEqual(r.primes.classique.encadrement, { actif: true, tarifTacheDzd: 0, bareme: [], objectifPrimeDzd: 0 });
+  assert.equal(C.fusionnerReglages({}).primes.mode, 'equipe');
+});
