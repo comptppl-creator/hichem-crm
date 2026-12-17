@@ -1,0 +1,461 @@
+rules_version = '2';
+
+// =============================================================================
+// Règles Firestore — CRM Hichem Sponsor (projet new-crm-2027)
+// Contrat complet : docs/ARCHITECTURE.md §3 (schéma) et §4 (sécurité).
+//
+// Principes :
+//  - Rien sans connexion ET sans profil users/{uid} actif.
+//  - Deux rôles : 'admin' (tout) et 'equipe' (travail quotidien).
+//  - L'équipe ne touche ni aux réglages, ni à la paie, ni aux rôles.
+//  - Personne ne peut se donner un rôle ; le premier admin est créé depuis la
+//    console Firebase (voir ARCHITECTURE.md §4.3 « Amorçage »).
+//  - Instants = entiers en millisecondes (UTC) ; dates métier = 'AAAA-MM-JJ'.
+//  - Montants : entiers (DZD en dinars, USD en centimes).
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------------
+    // Identité et rôles
+    // ---------------------------------------------------------------------
+    function connecte() { return request.auth != null; }
+    function cheminUser(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function aProfil() { return connecte() && exists(cheminUser(request.auth.uid)); }
+    function profil() { return get(cheminUser(request.auth.uid)).data; }
+    function actif() { return aProfil() && profil().get('actif', false) == true; }
+    function estAdmin() { return actif() && profil().get('role', '') == 'admin'; }
+    function estEquipe() { return actif() && profil().get('role', '') in ['admin', 'equipe']; }
+    function monMembre() { return profil().get('membre', null); }
+
+    // ---------------------------------------------------------------------
+    // Raccourcis
+    // ---------------------------------------------------------------------
+    function nouv() { return request.resource.data; }
+    function anc() { return resource.data; }
+    function changes() { return nouv().diff(anc()).affectedKeys(); }
+    function inchanges(champs) { return !changes().hasAny(champs); }
+
+    function EXECUTANTS() { return ['douaa', 'ryma', 'wissem', 'dirigeant']; }
+    function CAISSES() { return ['liquide', 'baridimob', 'usdt']; }
+    function CATEGORIES_PAIE() { return ['salaire', 'acompte', 'prime', 'avance_salaire']; }
+    function CATEGORIES() {
+      return ['loyer', 'internet_telephone', 'transport', 'materiel', 'pub_interne',
+              'salaire', 'acompte', 'prime', 'avance_salaire', 'autre'];
+    }
+
+    function estJour(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function estMois(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}$'); }
+    function estHeure(v) { return v is string && v.matches('^[0-2][0-9]:[0-5][0-9]$'); }
+    function entierPos(v) { return v is int && v >= 0 && v <= 1000000000; }
+    function entierStrict(v) { return v is int && v > 0 && v <= 1000000000; }
+    function texte(v, max) { return v is string && v.size() <= max; }
+    function texteRequis(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function idOuNull(v) { return v == null || (v is string && v.size() > 0 && v.size() <= 128); }
+    // Instant plausible : après 2017 et pas plus de 5 min dans le futur.
+    function ms(v) { return v is int && v > 1500000000000 && v <= request.time.toMillis() + 300000; }
+    function msOuNull(v) { return v == null || ms(v); }
+    function taux(v) { return v is number && v > 0 && v <= 1000; }
+
+    // Import (src/import) : réservé à l'admin, source == 'import'.
+    function estImport() { return nouv().get('source', 'app') == 'import'; }
+    function sourceValide() { return nouv().get('source', '') in ['app', 'import'] && (!estImport() || estAdmin()); }
+
+    // Métadonnées obligatoires
+    function metaCreation() {
+      return nouv().createdBy == request.auth.uid && ms(nouv().createdAt)
+          && nouv().updatedBy == request.auth.uid && ms(nouv().updatedAt);
+    }
+    // À l'import, createdAt peut être ancien (date d'origine) : seul le format est vérifié.
+    function metaCreationImport() {
+      return nouv().createdBy == request.auth.uid && nouv().createdAt is int
+          && nouv().updatedBy == request.auth.uid && ms(nouv().updatedAt);
+    }
+    function metaCreationSelonSource() { return estImport() ? metaCreationImport() : metaCreation(); }
+    function metaMaj() {
+      return inchanges(['createdBy', 'createdAt', 'source'])
+          && nouv().updatedBy == request.auth.uid && ms(nouv().updatedAt);
+    }
+
+    // Verrou de caisse : aucune écriture d'argent datée avant settings/general.caisses.depuis
+    // (sauf import admin).
+    function cheminSettings() { return /databases/$(database)/documents/settings/general; }
+    function depuis() {
+      return exists(cheminSettings())
+        ? get(cheminSettings()).data.get('caisses', {}).get('depuis', '0000-00-00')
+        : '0000-00-00';
+    }
+    function dateOuverte(d) { return estImport() || d >= depuis(); }
+
+    // =====================================================================
+    // users/{uid} — profils et rôles
+    // =====================================================================
+    function userValide(d) {
+      return d.keys().hasAll(['nom', 'email', 'role', 'membre', 'actif', 'langue'])
+          && d.keys().hasOnly(['nom', 'email', 'role', 'membre', 'actif', 'langue',
+                               'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+          && texteRequis(d.nom, 60)
+          && texte(d.email, 120)
+          && d.role in ['admin', 'equipe']
+          && (d.membre == null || d.membre in EXECUTANTS())
+          && d.actif is bool
+          && d.langue in ['fr', 'ar'];
+    }
+    match /users/{uid} {
+      allow read: if estEquipe() || (connecte() && request.auth.uid == uid);
+      // Seul un admin crée un profil, jamais le sien (anti auto-promotion).
+      allow create: if estAdmin() && uid != request.auth.uid && userValide(nouv())
+                    && nouv().createdBy == request.auth.uid;
+      // Admin : modifie les autres ; sur son propre profil il ne peut changer ni rôle ni actif
+      // (évite qu'il se verrouille dehors). Tout utilisateur actif peut changer SA langue.
+      allow update: if (estAdmin() && userValide(nouv())
+                        && (uid != request.auth.uid || inchanges(['role', 'actif', 'email'])))
+                    || (actif() && uid == request.auth.uid
+                        && changes().hasOnly(['langue', 'updatedAt', 'updatedBy'])
+                        && nouv().langue in ['fr', 'ar']
+                        && nouv().get('updatedBy', '') == request.auth.uid);
+      allow delete: if estAdmin() && uid != request.auth.uid;
+    }
+
+    // =====================================================================
+    // settings/{doc} — réglages (doc unique 'general')
+    // =====================================================================
+    match /settings/{docId} {
+      allow read: if estEquipe();
+      allow write: if estAdmin() && docId == 'general'
+                   && taux(nouv().tauxAchat) && taux(nouv().tauxUsdt) && taux(nouv().tauxVente)
+                   && nouv().caisses is map && estJour(nouv().caisses.depuis)
+                   && nouv().caisses.liquideDzd is int && nouv().caisses.baridimobDzd is int
+                   && nouv().caisses.usdtCents is int;
+    }
+
+    // =====================================================================
+    // clients/{id}
+    // =====================================================================
+    function clientValide(d) {
+      return texteRequis(d.nom, 80) && texte(d.nomRecherche, 80)
+          && texte(d.telephone, 30) && texte(d.telKey, 9) && texte(d.instagram, 60)
+          && texte(d.notes, 2000) && d.studio is bool && d.archive is bool
+          && d.soldeOuvertureDzd is int && d.soldeDzd is int
+          && (d.detteDepuis == null || estJour(d.detteDepuis))
+          && (d.creditMaxDzd == null || entierPos(d.creditMaxDzd))
+          && (d.derniereRelance == null || estJour(d.derniereRelance))
+          && (d.promesse == null || (d.promesse is map && estJour(d.promesse.date) && entierPos(d.promesse.montantDzd)))
+          && d.keys().size() <= 30;
+    }
+    match /clients/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && sourceValide() && clientValide(nouv()) && metaCreationSelonSource()
+                    && (estAdmin() || (nouv().soldeOuvertureDzd == 0 && nouv().soldeDzd == 0));
+      // Le solde (cache) est mis à jour par les transactions métier ; le solde d'ouverture est admin.
+      allow update: if estEquipe() && clientValide(nouv()) && metaMaj()
+                    && (estAdmin() || inchanges(['soldeOuvertureDzd']));
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // offres/{id}
+    // =====================================================================
+    match /offres/{id} {
+      allow read: if estEquipe();
+      allow create, update: if estAdmin() && texteRequis(nouv().nom, 80) && entierPos(nouv().prixDzd)
+                            && entierPos(nouv().budgetUsdCents)
+                            && nouv().dureeJours is int && nouv().dureeJours >= 1 && nouv().dureeJours <= 365
+                            && nouv().actif is bool;
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // operations/{id} — opérations de sponsoring (traçabilité)
+    // =====================================================================
+    function CHAMPS_OPERATION() {
+      return ['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'comptePubId',
+              'prixDzd', 'budgetUsdCents', 'tauxAchat', 'dureeJours', 'date', 'commandeLe',
+              'statut', 'executePar', 'enregistrePar', 'dateExecution', 'jourExecution',
+              'verifiePar', 'verifieParUid', 'verifieLe', 'erreur', 'nbErreurs', 'termineLe',
+              'stockUsd', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+    }
+    function operationValide(d) {
+      return d.keys().hasAll(CHAMPS_OPERATION()) && d.keys().hasOnly(CHAMPS_OPERATION().concat(['ancien']))
+          && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
+          && idOuNull(d.offreId) && texteRequis(d.libelle, 80)
+          && d.plateforme in ['meta', 'tiktok', 'autre']
+          && idOuNull(d.comptePubId)
+          && entierPos(d.prixDzd) && entierPos(d.budgetUsdCents)
+          && taux(d.tauxAchat)
+          && d.dureeJours is int && d.dureeJours >= 1 && d.dureeJours <= 365
+          && estJour(d.date)
+          && d.commandeLe is int
+          && d.statut in ['en_attente', 'lance', 'verifie', 'probleme', 'termine']
+          // Exécuté par : OBLIGATOIRE, dans la liste ('inconnu' toléré seulement à l'import)
+          && (d.executePar in EXECUTANTS() || (d.source == 'import' && d.executePar == 'inconnu'))
+          && texteRequis(d.enregistrePar, 128)
+          // Date d'exécution : obligatoire dès que l'opération est lancée
+          && (d.dateExecution == null || d.dateExecution is int)
+          && (d.dateExecution == null ? d.jourExecution == null : estJour(d.jourExecution))
+          && (d.statut in ['en_attente', 'probleme'] || d.dateExecution != null)
+          // Vérifié par : jamais l'exécutant
+          && (d.verifiePar == null || (d.verifiePar in EXECUTANTS() && d.verifiePar != d.executePar
+                                       && d.verifieLe is int && d.verifieParUid is string))
+          && (d.verifiePar != null || (d.verifieLe == null && d.verifieParUid == null))
+          // Vérifié / terminé exigent une vérification (sauf historique importé)
+          && (!(d.statut in ['verifie', 'termine']) || d.verifiePar != null || d.source == 'import')
+          // Problème : motif d'erreur obligatoire
+          && (d.erreur == null || (d.erreur is map && texteRequis(d.erreur.motif, 200)))
+          && (d.statut != 'probleme' || d.erreur != null)
+          && d.nbErreurs is int && d.nbErreurs >= 0
+          && (d.statut != 'termine' || d.termineLe is int)
+          && d.stockUsd is bool
+          && texte(d.note, 500)
+          && d.source in ['app', 'import'];
+    }
+    match /operations/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && sourceValide() && operationValide(nouv()) && metaCreationSelonSource()
+                    // Enregistré par = la personne connectée (automatique)
+                    && nouv().enregistrePar == request.auth.uid
+                    && (estImport() || (
+                          nouv().statut in ['en_attente', 'lance']
+                          && nouv().verifiePar == null && nouv().erreur == null
+                          && nouv().nbErreurs == 0 && nouv().stockUsd == true
+                          && msOuNull(nouv().dateExecution)
+                          && (nouv().jourExecution == null || dateOuverte(nouv().jourExecution))));
+      allow update: if estEquipe() && operationValide(nouv()) && metaMaj()
+                    && inchanges(['enregistrePar'])
+                    // Montants, client, exécutant : admin seulement après création
+                    && (estAdmin() || inchanges(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
+                                                 'executePar', 'stockUsd', 'commandeLe']))
+                    // Une opération terminée n'est plus modifiable par l'équipe
+                    && (estAdmin() || anc().statut != 'termine')
+                    // Qui vérifie : tracé automatiquement ; un membre ne vérifie qu'en son nom
+                    && (!changes().hasAny(['verifiePar']) || nouv().verifiePar == null
+                        || (nouv().verifieParUid == request.auth.uid
+                            && ms(nouv().verifieLe)
+                            && (monMembre() == null || nouv().verifiePar == monMembre())))
+                    && (estAdmin() || msOuNull(nouv().dateExecution));
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // encaissements/{id} — argent reçu d'un client
+    // =====================================================================
+    function CHAMPS_ENCAISSEMENT() {
+      return ['clientId', 'clientNom', 'date', 'caisse', 'montantDzd', 'montantUsdCents',
+              'operationId', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+    }
+    function encaissementValide(d) {
+      return d.keys().hasAll(CHAMPS_ENCAISSEMENT()) && d.keys().hasOnly(CHAMPS_ENCAISSEMENT().concat(['ancien']))
+          && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
+          && estJour(d.date) && d.caisse in CAISSES()
+          && entierStrict(d.montantDzd)
+          && (d.caisse == 'usdt' ? entierStrict(d.montantUsdCents) : d.montantUsdCents == 0)
+          && idOuNull(d.operationId) && texte(d.note, 300);
+    }
+    match /encaissements/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && sourceValide() && encaissementValide(nouv())
+                    && metaCreationSelonSource() && dateOuverte(nouv().date);
+      allow update: if estAdmin() && encaissementValide(nouv()) && metaMaj();
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // ventes/{id} — ventes hors sponsoring (studio, shooting, autre)
+    // =====================================================================
+    match /ventes/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && sourceValide() && metaCreationSelonSource()
+                    && texteRequis(nouv().clientId, 128) && estJour(nouv().date)
+                    && nouv().type in ['studio', 'shooting', 'autre']
+                    && texteRequis(nouv().libelle, 80) && entierStrict(nouv().prixDzd)
+                    && nouv().keys().size() <= 15;
+      allow update: if estAdmin() && metaMaj() && entierStrict(nouv().prixDzd) && estJour(nouv().date);
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // depenses/{id} — frais, salaires, dépenses en USDT
+    // =====================================================================
+    function depenseValide(d) {
+      return d.keys().hasAll(['date', 'categorie', 'libelle', 'caisse', 'montantDzd', 'montantUsdCents',
+                              'employeId', 'periode', 'chargeFixeId', 'avanceId', 'note', 'source'])
+          && d.keys().size() <= 20
+          && estJour(d.date) && d.categorie in CATEGORIES()
+          && texte(d.libelle, 80) && d.caisse in CAISSES()
+          && entierStrict(d.montantDzd)
+          && (d.caisse == 'usdt' ? entierStrict(d.montantUsdCents) : d.montantUsdCents == 0)
+          && idOuNull(d.employeId) && (d.periode == null || estMois(d.periode))
+          && idOuNull(d.chargeFixeId) && idOuNull(d.avanceId) && texte(d.note, 300)
+          // Une dépense de paie désigne toujours un employé et un mois
+          && (!(d.categorie in CATEGORIES_PAIE()) || (d.employeId != null && d.periode != null));
+    }
+    match /depenses/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && sourceValide() && depenseValide(nouv()) && metaCreationSelonSource()
+                    && dateOuverte(nouv().date)
+                    && (estAdmin() || !(nouv().categorie in CATEGORIES_PAIE()));
+      allow update: if estAdmin() && depenseValide(nouv()) && metaMaj();
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // achatsUsd/{id} — achats de dollars / USDT (admin)
+    // =====================================================================
+    match /achatsUsd/{id} {
+      allow read: if estEquipe();
+      allow create: if estAdmin() && sourceValide() && metaCreationSelonSource()
+                    && estJour(nouv().date) && dateOuverte(nouv().date)
+                    && entierStrict(nouv().usdCents) && taux(nouv().taux)
+                    && entierStrict(nouv().totalDzd)
+                    && nouv().caisseDzd in ['liquide', 'baridimob']
+                    && texte(nouv().fournisseur, 60);
+      allow update: if estAdmin() && metaMaj() && entierStrict(nouv().usdCents) && taux(nouv().taux)
+                    && entierStrict(nouv().totalDzd) && nouv().caisseDzd in ['liquide', 'baridimob'];
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // mouvementsCaisse/{id} — ajustements et transferts (admin)
+    // =====================================================================
+    match /mouvementsCaisse/{id} {
+      allow read: if estEquipe();
+      allow create: if estAdmin() && sourceValide() && metaCreationSelonSource()
+                    && estJour(nouv().date) && dateOuverte(nouv().date)
+                    && texteRequis(nouv().motif, 200)
+                    && ((nouv().type == 'ajustement' && nouv().caisse in CAISSES()
+                         && nouv().montant is int && nouv().montant != 0)
+                     || (nouv().type == 'transfert' && nouv().de in ['liquide', 'baridimob']
+                         && nouv().vers in ['liquide', 'baridimob'] && nouv().de != nouv().vers
+                         && entierStrict(nouv().montant)));
+      allow update: if false;
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // chargesFixes/{id} (admin)
+    // =====================================================================
+    match /chargesFixes/{id} {
+      allow read: if estAdmin();
+      allow write: if estAdmin();
+    }
+
+    // =====================================================================
+    // comptesPub/{id}, pubPaiements/{id}, pixels/{id}
+    // =====================================================================
+    match /comptesPub/{id} {
+      allow read: if estEquipe();
+      allow create, delete: if estAdmin();
+      allow update: if estAdmin()
+                    || (estEquipe() && metaMaj()
+                        && changes().hasOnly(['soldeDuUsdCents', 'soldeMisAJourLe', 'updatedAt', 'updatedBy'])
+                        && (nouv().soldeDuUsdCents == null || entierPos(nouv().soldeDuUsdCents))
+                        && ms(nouv().soldeMisAJourLe));
+    }
+    match /pubPaiements/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && metaCreation() && texteRequis(nouv().comptePubId, 128)
+                    && estJour(nouv().date) && entierStrict(nouv().usdCents);
+      allow update: if false;
+      allow delete: if estAdmin();
+    }
+    match /pixels/{id} {
+      allow read: if estEquipe();
+      allow create, update: if estEquipe() && texteRequis(nouv().nom, 80)
+                            && nouv().idPixel is string && nouv().idPixel.matches('^[A-Za-z0-9]{8,32}$')
+                            && nouv().plateforme in ['meta', 'tiktok'];
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // services/{jour_membre} — fin de service et passation 16h-16h30
+    // =====================================================================
+    match /services/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && metaCreation()
+                    && estJour(nouv().jour) && nouv().membre in EXECUTANTS()
+                    && id == nouv().jour + '_' + nouv().membre
+                    && nouv().uid == request.auth.uid
+                    && (monMembre() == null || nouv().membre == monMembre())
+                    && texte(nouv().compteRendu, 2000)
+                    && nouv().nbEnAttenteFin is int && nouv().ecartTraite == false;
+      // L'auteur complète son rapport ; un autre membre ne peut que confirmer la passation ;
+      // l'admin peut tout (ex. ecartTraite).
+      allow update: if estEquipe() && metaMaj()
+                    && inchanges(['uid', 'jour', 'membre'])
+                    && (estAdmin()
+                        || (anc().uid == request.auth.uid && inchanges(['ecartTraite']))
+                        || (changes().hasOnly(['passation', 'updatedAt', 'updatedBy'])
+                            && nouv().passation.diff(anc().passation).affectedKeys()
+                                 .hasOnly(['confirmeeLe', 'confirmeeParUid'])
+                            && nouv().passation.confirmeeParUid == request.auth.uid
+                            && ms(nouv().passation.confirmeeLe)));
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // reclamations/{id}
+    // =====================================================================
+    match /reclamations/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && metaCreation() && texteRequis(nouv().clientId, 128)
+                    && estJour(nouv().date) && texteRequis(nouv().motif, 300)
+                    && nouv().statut == 'ouverte'
+                    && (nouv().executePar == null || nouv().executePar in EXECUTANTS());
+      allow update: if estEquipe() && metaMaj() && nouv().statut in ['ouverte', 'resolue']
+                    && inchanges(['clientId', 'date']);
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // Équipe : fiches, tâches, absences (lecture équipe, écriture admin)
+    // =====================================================================
+    match /employes/{id} {
+      allow read: if estEquipe();
+      allow write: if estAdmin();
+    }
+    match /tachesPerf/{id} {
+      allow read: if estEquipe();
+      allow write: if estAdmin();
+    }
+    match /absences/{id} {
+      allow read: if estEquipe();
+      allow write: if estAdmin();
+    }
+
+    // =====================================================================
+    // Paie : strictement admin (lecture comprise)
+    // =====================================================================
+    match /contratsPaie/{id} {
+      allow read, write: if estAdmin();
+    }
+    match /avancesSalaire/{id} {
+      allow read, write: if estAdmin();
+    }
+    match /paieMois/{mois} {
+      allow read, write: if estAdmin();
+    }
+
+    // =====================================================================
+    // journal/{id} — traces (ajout seul)
+    // =====================================================================
+    match /journal/{id} {
+      allow read: if estAdmin();
+      allow create: if estEquipe() && nouv().uid == request.auth.uid && ms(nouv().ts)
+                    && texteRequis(nouv().action, 60) && nouv().keys().size() <= 8;
+      allow update, delete: if false;
+    }
+
+    // =====================================================================
+    // imports/{id} — rapports d'import de l'ancien CRM (admin)
+    // =====================================================================
+    match /imports/{id} {
+      allow read, write: if estAdmin();
+    }
+
+    // Tout le reste est interdit.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

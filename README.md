@@ -3,7 +3,7 @@
 ## État du projet
 - [x] Dépôt, configuration Firebase, outils de test (firebase-tools 13, émulateur)
 - [ ] Inventaire de l'ancien CRM
-- [ ] Architecture + règles Firestore
+- [x] Architecture + règles Firestore
 - [ ] Interface (6 entrées)
 - [ ] Logique métier + tests
 - [ ] Import des anciennes données

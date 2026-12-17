@@ -1,0 +1,1023 @@
+# Architecture du CRM Hichem Sponsor
+
+Ce document est le **contrat** commun à tous les développeurs. Il fixe l'arborescence, le schéma Firestore, la sécurité, les règles de calcul et la signature exacte de chaque fonction partagée. Le code doit le respecter à la lettre. Toute divergence se corrige ici d'abord : on modifie ce document, puis le code.
+
+Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `config/firebase-config.js`.
+
+---
+
+## 0. Principes
+
+1. **Six entrées de menu**, pas une de plus : Aujourd'hui, Clients, Argent, Pub, Équipe, Réglages.
+2. **Lisible par tous** : gros boutons (48 px de haut minimum), une action principale par écran, textes courts, aucun jargon (« Reçu » et non « Encaissement créditeur »), d'abord pensé pour mobile (largeur 360 px), en français, avec l'arabe en option via `src/i18n`.
+3. **Pas d'étape de build** : modules ES natifs servis tels quels par GitHub Pages. Le SDK Firebase v10.14.1 est importé depuis `https://www.gstatic.com/firebasejs/10.14.1/…`, et **uniquement** dans `src/data/sdk.js`.
+4. **Logique pure séparée** : `src/core` ne touche ni au DOM, ni à Firebase, ni à l'horloge (`Date.now()` interdit : l'heure est passée en paramètre). On le teste sous Node avec `node --test`.
+5. **Une seule source de vérité par chiffre** : chaque chiffre affiché sort d'une fonction de `src/core`. Le seul chiffre stocké en cache est `clients.soldeDzd` (§6.1), et il est vérifiable.
+6. **Montants entiers** partout (§2.1).
+
+---
+
+## 1. Arborescence
+
+```
+/
+├── index.html                  Page unique (coquille + <script type="module" src="src/ui/app.js">)
+├── assets/
+│   ├── app.css                 Styles (variables CSS, gros boutons, RTL)
+│   └── icones/                 Icônes SVG du menu (6)
+├── config/
+│   └── firebase-config.js      Config web Firebase (existe déjà, ne pas modifier)
+├── src/
+│   ├── core/                   LOGIQUE PURE — aucun import hors de src/core
+│   │   ├── constants.js        Listes fermées (exécutants, statuts, caisses, catégories) + réglages par défaut
+│   │   ├── erreurs.js          Classe ErreurMetier + liste des codes
+│   │   ├── money.js            Arrondis, conversions DZD ↔ USD, saisie et affichage des montants
+│   │   ├── dates.js            Jours/mois/heures à Alger (UTC+1 fixe)
+│   │   ├── text.js             Normalisation, clé téléphone, WhatsApp, gabarits
+│   │   ├── ids.js              Génération d'identifiants
+│   │   ├── validation.js       Validation structurelle des saisies
+│   │   ├── debts.js            Soldes clients, dettes, relances, historique client
+│   │   ├── ledger.js           Caisses : mouvements, soldes, livre, comptage
+│   │   ├── expenses.js         Dépenses, catégories, charges fixes
+│   │   ├── resultat.js         Chiffre d'affaires, coût, résultat d'une période
+│   │   ├── usd-purchases.js    Achats USD, taux actuel, taux moyen, contrôle de taux
+│   │   ├── ad-accounts.js      Comptes pub : seuil, alerte 80 %, pixels
+│   │   ├── operations.js       Sponsoring : création, transitions, campagnes, doublons, indicateurs
+│   │   ├── services.js         Fin de service et passation 16h-16h30
+│   │   ├── payroll.js          Fiche de paie mensuelle, avances, absences
+│   │   ├── bonuses.js          Tâches et primes (mode Équipe)
+│   │   └── dashboard.js        Les 5 chiffres de l'accueil, cas à décider, liste « à faire »
+│   ├── data/                   COUCHE FIRESTORE — seule à importer le SDK
+│   │   ├── sdk.js              Ré-export des fonctions du SDK (gstatic 10.14.1)
+│   │   ├── firebase.js         Initialisation app/auth/db, émulateurs
+│   │   ├── session.js          Connexion, profil, rôle
+│   │   ├── repo.js             Dépôt générique par collection
+│   │   ├── reglages.js         Lecture/écriture de settings/general
+│   │   ├── metier.js           Écritures métier transactionnelles (+ journal)
+│   │   ├── chargements.js      Requêtes de lecture prêtes à l'emploi pour chaque écran
+│   │   ├── utilisateurs.js     Création de comptes, rôles
+│   │   └── sauvegarde.js       Export JSON complet
+│   ├── import/                 IMPORT DE L'ANCIEN CRM (pur sauf ecrire.js)
+│   │   ├── detecter.js         Détection des formats A-F (et N = notre sauvegarde)
+│   │   ├── nettoyer.js         Exclusions, dédoublonnage, normalisation des champs
+│   │   ├── ancien-calcul.js    Recalcul des caisses selon les règles de l'ancien CRM
+│   │   ├── convertir.js        Ancien schéma → nouveau schéma + rapport
+│   │   ├── index.js            preparerImport() : enchaîne les 4 étapes ci-dessus
+│   │   └── ecrire.js           Écriture par lots dans Firestore (utilise src/data)
+│   ├── i18n/
+│   │   ├── index.js            t(), langue courante, sens d'écriture
+│   │   ├── fr.js               Dictionnaire français (complet, référence)
+│   │   └── ar.js               Dictionnaire arabe (partiel, repli sur fr)
+│   └── ui/
+│       ├── app.js              Démarrage, session, routeur (#/…), menu des 6 entrées
+│       ├── composants.js       Briques d'affichage (bouton, carte, chiffre, liste, formulaire, toast, modale)
+│       ├── connexion.js        Écran de connexion
+│       ├── aujourdhui.js       1 Aujourd'hui
+│       ├── clients.js          2 Clients (liste + filtres)
+│       ├── client-fiche.js     2 Fiche client
+│       ├── operation-form.js   Formulaire « Nouveau sponsoring » (ouvert depuis Aujourd'hui et la fiche client)
+│       ├── argent.js           3 Argent
+│       ├── pub.js              4 Pub
+│       ├── equipe.js           5 Équipe
+│       └── reglages.js         6 Réglages (dont import)
+├── tests/
+│   ├── unit/                   node --test : un fichier *.test.js par module de src/core et src/import
+│   ├── rules/                  node --test sur l'émulateur Firestore (@firebase/rules-unit-testing)
+│   └── e2e/run.mjs             Scénarios de bout en bout (émulateurs firestore + auth)
+├── firestore.rules
+├── firestore.indexes.json
+├── firebase.json
+└── docs/ARCHITECTURE.md
+```
+
+**Sens des dépendances** (interdit dans l'autre sens) :
+`ui → data → core`, `ui → core`, `ui → i18n`, `import → core`, `import/ecrire.js → data`.
+`core` n'importe que `core`. `i18n` n'importe rien.
+
+Chaque fichier JS est un module ES (`export function …`). On n'utilise jamais d'`export default`, sauf pour les dictionnaires i18n.
+
+---
+
+## 2. Conventions
+
+### 2.1 Montants : entiers, toujours
+
+| Grandeur | Unité stockée | Type | Pourquoi |
+|---|---|---|---|
+| Dinars | **dinar entier** (`…Dzd`) | entier JS (`Number.isSafeInteger`) | Le centime de dinar n'existe pas en pratique (pièces de 5 et 10 DA) et l'ancien CRM saisissait déjà des dinars entiers. Les entiers suppriment les erreurs d'arrondi des flottants (0,1 + 0,2), et Firestore les stocke en `integerValue`, ce que les règles vérifient avec `is int`. |
+| Dollars / USDT | **centime de dollar** (`…UsdCents`, `usdCents`) | entier | Les montants en dollars ont des centimes (reçu Meta 10,06 $). Deux décimales suffisent pour l'USDT tel qu'il est utilisé ici. |
+| Taux | **DZD pour 1 USD** (`taux`, `tauxAchat`, `tauxUsdt`) | nombre > 0, **2 décimales au plus** | Un taux n'est pas un montant. On ne l'arrondit pas en entier (252,5 existe). Il ne sert que dans une multiplication suivie d'un arrondi unique. |
+| Ratios | nombre (0,85) | nombre | Seuil pub, pourcentages. |
+
+Règles d'arrondi (module `money.js`) :
+- `arrondi(x)` = arrondi **au plus proche, demi s'éloignant de zéro** : `Math.sign(x) * Math.round(Math.abs(x))`. On n'utilise jamais `Math.round` seul sur une valeur négative.
+- Conversion : `usdCentsVersDzd(cents, taux) = arrondi(cents * taux / 100)` et `dzdVersUsdCents(dzd, taux) = arrondi(dzd * 100 / taux)`.
+- Un calcul n'arrondit **qu'une fois, à la fin**. On n'additionne jamais des valeurs déjà arrondies si l'on peut faire autrement. Exception documentée : les lignes de caisse sont arrondies une à une (chaque ligne est un mouvement réel).
+
+### 2.2 Dates et heures
+
+- **Jour métier** : chaîne `'AAAA-MM-JJ'` à l'heure d'Alger. **Mois** : `'AAAA-MM'`. On peut comparer ces chaînes par ordre lexicographique.
+- **Instant** : entier, millisecondes depuis l'époque Unix (UTC). On n'utilise **pas** de `Timestamp` Firestore : les noms en `…At`, `…Le`, `dateExecution`, `commandeLe` et `ts` désignent tous des millisecondes. Ce choix garde `core` sans dépendance et les règles le vérifient (`ms()` : après 2017, au plus 5 min dans le futur).
+- Fuseau : **Africa/Algiers = UTC+1 fixe** (pas d'heure d'été). `core/dates.js` calcule sans `Intl` : `jour = new Date(ms + 3_600_000).toISOString().slice(0, 10)`.
+- La semaine va du dimanche au samedi. Un mois va du 1er au dernier jour réel.
+
+### 2.3 Identifiants
+
+- Nouveaux documents : `nouvelId(prefixe)` renvoie `` `${prefixe}_${16 caractères hexadécimaux}` `` (voir `core/ids.js`). Préfixes : `cli` clients, `off` offres, `ope` opérations, `enc` encaissements, `ven` ventes, `dep` dépenses, `ach` achats USD, `mvt` mouvements de caisse, `cf` charges fixes, `pub` comptes pub, `pp` paiements pub, `pix` pixels, `rcl` réclamations, `av` avances, `tp` tâches de performance, `jrn` journal, `imp` imports.
+- Identifiants **déterministes** (l'opération doit être idempotente) :
+  - `services/{jour}_{membre}` ;
+  - `absences/{employeId}_{jour}` ;
+  - dépense générée par une charge fixe : `cf_{chargeFixeId}_{AAAA-MM}` ;
+  - `paieMois/{AAAA-MM}` ;
+  - `employes/{id}` : `douaa`, `ryma`, `wissem`, `dirigeant` pour les quatre exécutants. Les autres salariés prennent `nouvelId('emp')` ou leur ancien id ;
+  - `settings/general` (document unique).
+- Import : on **garde l'ancien id** quand il est sûr (`/^[A-Za-z0-9_-]{1,120}$/`). Les documents dérivés reçoivent un id déterministe (§10.4).
+
+### 2.4 Exécutants (liste fermée)
+
+`EXECUTANTS = ['douaa', 'ryma', 'wissem', 'dirigeant']`, libellés `Douaa`, `Ryma`, `Wissem`, `Dirigeant`.
+Cette liste apparaît à **deux** endroits, à garder identiques : `src/core/constants.js` et la fonction `EXECUTANTS()` de `firestore.rules`. Pour ajouter un exécutant, on modifie les deux, on déploie les règles et on crée `employes/{slug}`.
+
+### 2.5 Erreurs
+
+- `core/erreurs.js` : `class ErreurMetier extends Error { constructor(code: string, details?: object) }`. Elle expose `.code` et `.details`, et `message === code`.
+- Un code correspond à une clé i18n `erreur.<code>`. Liste fermée : `requis`, `montant_invalide`, `entier_attendu`, `positif_attendu`, `trop_grand`, `trop_long`, `date_invalide`, `heure_invalide`, `mois_invalide`, `valeur_inconnue`, `executant_requis`, `verificateur_identique`, `verificateur_requis`, `motif_requis`, `transition_interdite`, `date_execution_requise`, `date_future`, `date_verrouillee`, `taux_invalide`, `client_introuvable`, `operation_introuvable`, `doublon`, `refuse`, `hors_ligne`, `profil_absent`, `compte_inactif`, `connexion_refusee`, `import_format_inconnu`, `import_vide`, `inconnue`.
+- Les fonctions de **calcul** de `core` ne lèvent jamais d'erreur sur une donnée imparfaite. Un champ montant qui n'est pas un entier sûr compte pour 0 (helper `entier(v)`). Les fonctions de **construction ou de transition** (`nouvelleOperation`, `transitionOperation`, conversions avec taux) lèvent `ErreurMetier`.
+
+### 2.6 Documents en mémoire
+
+Un document lu est un objet simple `{ id, ...champs }`. Tous les champs du schéma sont **présents**, et une valeur vide vaut `null` (jamais `undefined`). Les règles l'exigent pour `operations` et `encaissements`, et la couche data complète les autres collections à l'écriture.
+
+Champs de métadonnées communs, posés par `src/data` (jamais par l'UI) : `createdAt` (ms), `createdBy` (uid), `updatedAt` (ms), `updatedBy` (uid), `source` (`'app'` | `'import'`).
+
+---
+
+## 3. Schéma Firestore
+
+Légende des types : `int` entier ; `int≥0` ; `int>0` ; `str(n)` chaîne de n caractères au plus ; `jour` `'AAAA-MM-JJ'` ; `mois` `'AAAA-MM'` ; `ms` instant ; `?` nullable (présent, valeur `null` autorisée) ; `slug` élément de `EXECUTANTS`.
+
+### 3.1 `users/{uid}` — profils (uid = uid Firebase Auth)
+| Champ | Type | Sens |
+|---|---|---|
+| nom | str(60) | Nom affiché |
+| email | str(120) | Copie de l'e-mail de connexion |
+| role | `'admin'` \| `'equipe'` | Droits |
+| membre | slug? | Exécutant que ce compte représente (`null` pour un compte partagé) |
+| actif | bool | `false` : plus aucun accès |
+| langue | `'fr'` \| `'ar'` | Langue de l'interface |
+| createdAt, createdBy, updatedAt, updatedBy | ms/uid | |
+
+### 3.2 `settings/general` — réglages (document unique)
+| Champ | Type | Défaut | Sens |
+|---|---|---|---|
+| tauxAchat | taux | 255 | DZD payés pour 1 $ (coût du sponsoring, valeur du stock). Proposé à la saisie ; le **dernier achat USD** a priorité (§7.10) |
+| tauxUsdt | taux | 250 | DZD comptés pour 1 USDT reçu d'un client (pré-remplissage seulement) |
+| tauxVente | taux | 357 | Taux de vente indicatif |
+| margeMinDzdParUsd | int | 40 | Marge minimale par dollar |
+| seuilAlertePub | nombre | 0.8 | Alerte compte pub à 80 % du seuil |
+| relanceEcartJours | int | 3 | Délai minimal entre deux relances d'un même client |
+| doublonMinutes | int | 15 | Fenêtre de détection des doublons |
+| primes | map | voir §7.15 | `{ bareme: [{min:int, primeDzd:int}] (4 au plus, trié), pctMin:int, pctMax:int }` |
+| passation | map | `{debut:'16:00', fin:'16:30'}` | Fenêtre de passation |
+| caisses | map | `{depuis: jour d'installation, liquideDzd:0, baridimobDzd:0, usdtCents:0}` | **Solde d'ouverture** des caisses au matin du jour `depuis`, qui sert aussi de verrou (§6.2) |
+| nomEntreprise | str(60) | `'Hichem Sponsor'` | En-tête des messages |
+| updatedAt, updatedBy | | | |
+
+### 3.3 `clients/{id}`
+| Champ | Type | Sens |
+|---|---|---|
+| nom | str(80) | requis |
+| nomRecherche | str(80) | `normaliser(nom)`, posé par la couche data |
+| telephone | str(30) | brut, `''` si absent |
+| telKey | str(9) | `telKey(telephone)` (9 derniers chiffres, `''` si invalide) |
+| instagram | str(60) | identifiant sans `@` |
+| notes | str(2000) | |
+| studio | bool | Client venu du studio (filtre « Studio ») |
+| archive | bool | Masqué des listes |
+| soldeOuvertureDzd | int | Solde repris (import ou correction admin). > 0 : il doit ; < 0 : avance |
+| **soldeDzd** | int | **Cache** du solde courant (§6.1). > 0 : dette ; < 0 : avance. Mis à jour dans chaque transaction métier |
+| detteDepuis | jour? | Début de la dette en cours (§6.1) |
+| creditMaxDzd | int≥0? | Plafond de dette (`null` = aucun) |
+| promesse | map? | `{date: jour, montantDzd: int≥0}`, promesse de paiement |
+| derniereRelance | jour? | Dernière relance envoyée |
+| source, createdAt, createdBy, updatedAt, updatedBy | | |
+
+### 3.4 `offres/{id}`
+`nom` str(80), `prixDzd` int≥0, `budgetUsdCents` int≥0 (budget pub inclus), `dureeJours` int 1–365, `actif` bool, métadonnées.
+
+### 3.5 `operations/{id}` — opérations de sponsoring
+Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasAll` + `hasOnly` dans les règles).
+
+| Champ | Type | Sens |
+|---|---|---|
+| clientId | str | Client facturé |
+| clientNom | str(80) | Nom dénormalisé, figé à la saisie |
+| offreId | str? | `null` = offre personnalisée |
+| libelle | str(80) | Nom de l'offre ou libellé personnalisé |
+| plateforme | `'meta'`\|`'tiktok'`\|`'autre'` | |
+| comptePubId | str? | `null` = organique / inconnu |
+| prixDzd | int≥0 | Prix de vente |
+| budgetUsdCents | int≥0 | Budget pub (dollars consommés au lancement) |
+| tauxAchat | taux | Taux d'achat **figé à la création** |
+| dureeJours | int 1–365 | Durée de diffusion |
+| date | jour | Jour d'enregistrement (commande) |
+| commandeLe | ms | Moment de la commande (par défaut = `createdAt`) ; point de départ du délai de lancement |
+| statut | `'en_attente'`\|`'lance'`\|`'verifie'`\|`'probleme'`\|`'termine'` | §7.12 |
+| **executePar** | slug | **Obligatoire, aucune valeur par défaut** (`'inconnu'` admis seulement si `source='import'`) |
+| **enregistrePar** | uid | **Automatique** : uid connecté à la création, immuable |
+| dateExecution | ms? | Date et heure réelles du lancement, obligatoires dès que `statut ∉ {en_attente, probleme}` |
+| jourExecution | jour? | `jourDe(dateExecution)` (requêtes, CA, stock) |
+| **verifiePar** | slug? | Qui a vérifié, toujours **différent de `executePar`** |
+| verifieParUid | uid? | Compte connecté lors de la vérification (automatique) |
+| verifieLe | ms? | Moment de la vérification (automatique) |
+| erreur | map? | `{motif: str(200), le: ms, parUid: uid}`, la **dernière** erreur, conservée après la relance |
+| nbErreurs | int≥0 | Nombre de passages en `probleme` (historique) |
+| termineLe | ms? | Moment du passage en `termine` |
+| stockUsd | bool | `true` : le budget sort de la caisse USDT au lancement (`false` seulement pour l'ancien statut `completed` importé) |
+| note | str(500) | |
+| ancien | map | **Import seulement, facultatif** : `{id, statut, …}` d'origine |
+| source, createdAt, createdBy, updatedAt, updatedBy | | `createdBy == enregistrePar` |
+
+### 3.6 `encaissements/{id}` — argent reçu d'un client (diminue toujours sa dette)
+| Champ | Type | Sens |
+|---|---|---|
+| clientId, clientNom | str | requis |
+| date | jour | |
+| caisse | `'liquide'`\|`'baridimob'`\|`'usdt'` | Où l'argent est entré (CCP et virement vont dans `baridimob`) |
+| montantDzd | int>0 | Valeur en dinars, **retirée de la dette du client** |
+| montantUsdCents | int | `> 0` si `caisse='usdt'` (USDT réellement reçus), sinon `0` |
+| operationId | str? | Paiement versé lors de la création d'un sponsoring |
+| note | str(300) | |
+| ancien | map | import seulement |
+| source + métadonnées | | |
+
+### 3.7 `ventes/{id}` — ventes hors sponsoring (studio, shooting, autre)
+`clientId`, `clientNom`, `date` jour, `type` (`'studio'`\|`'shooting'`\|`'autre'`), `libelle` str(80), `prixDzd` int>0, `note`, source + métadonnées. Une vente augmente la dette du client et le chiffre d'affaires. Si le client paie tout de suite, on crée aussi un encaissement (`metier.enregistrerVente` le fait dans la même transaction).
+
+### 3.8 `depenses/{id}`
+| Champ | Type | Sens |
+|---|---|---|
+| date | jour | |
+| categorie | `CATEGORIES` | `loyer`, `internet_telephone`, `transport`, `materiel`, `pub_interne`, `salaire`, `acompte`, `prime`, `avance_salaire`, `autre` |
+| libelle | str(80) | |
+| caisse | caisse | |
+| montantDzd | int>0 | Valeur en DZD (pour l'USDT : `usdCentsVersDzd(cents, tauxAchat du jour)`) |
+| montantUsdCents | int | `> 0` si `caisse='usdt'`, sinon `0` |
+| employeId | str? | Obligatoire pour les catégories de paie |
+| periode | mois? | Mois de paie concerné, obligatoire pour les catégories de paie |
+| chargeFixeId | str? | Dépense générée par une charge fixe |
+| avanceId | str? | Versement d'une avance sur salaire |
+| note | str(300) | |
+| source + métadonnées | | |
+
+`CATEGORIES_PAIE = ['salaire', 'acompte', 'prime', 'avance_salaire']` : réservées à l'admin. **Un salaire payé est UNE dépense, et rien d'autre** : il n'existe pas de « paiement de paie » séparé, donc pas de double comptage possible.
+
+### 3.9 `achatsUsd/{id}` (admin)
+`date` jour, `usdCents` int>0, `taux` taux, `totalDzd` int>0 (= `totalDzdAchat(usdCents, taux)`), `caisseDzd` (`'liquide'`\|`'baridimob'`), `fournisseur` str(60), source + métadonnées.
+
+### 3.10 `mouvementsCaisse/{id}` (admin)
+- Ajustement : `{type:'ajustement', date, caisse, montant: int ≠ 0 (signé, dans l'unité de la caisse : DZD ou centimes), motif}`.
+- Transfert : `{type:'transfert', date, de: 'liquide'|'baridimob', vers: autre caisse DZD, montant: int>0 DZD, motif}`.
+- Pour passer des DZD en USDT, on enregistre un **achat USD**, jamais un transfert.
+
+### 3.11 `chargesFixes/{id}` (admin)
+`libelle` str(80), `categorie` (catégorie hors paie), `caisse` (`'liquide'`\|`'baridimob'`), `montantDzd` int>0, `jour` int 1–28 (jour du mois où la dépense est datée), `actif` bool, métadonnées.
+
+### 3.12 `comptesPub/{id}`
+`nom` str(80), `plateforme` (`'meta'`\|`'tiktok'`), `idExterne` str(40) (ex. `act_…`), `seuilUsdCents` int≥0? (seuil de facturation), `soldeDuUsdCents` int≥0? (montant dû actuel, saisi ou lu sur Meta), `soldeMisAJourLe` ms?, `actif` bool, métadonnées. L'équipe ne peut modifier que `soldeDuUsdCents` et `soldeMisAJourLe`.
+
+### 3.13 `pubPaiements/{id}` — trace d'un paiement de facture pub
+`comptePubId`, `date`, `usdCents` int>0, `note`, métadonnées. Il n'a **aucun effet sur les caisses** : les dollars ont déjà été comptés au lancement de chaque sponsoring (§13, décision D10). `metier.payerComptePub` remet `soldeDuUsdCents` à `max(0, dû − payé)`.
+
+### 3.14 `pixels/{id}`
+`nom` str(80), `idPixel` (`/^[A-Za-z0-9]{8,32}$/`), `plateforme` (`'meta'`\|`'tiktok'`). L'id déterministe recommandé est `pix_{plateforme}_{idPixel}`.
+
+### 3.15 `services/{jour}_{membre}` — fin de service et passation
+| Champ | Type | Sens |
+|---|---|---|
+| jour | jour | |
+| membre | slug | Membre qui termine son service |
+| uid | uid | Auteur (= compte connecté) |
+| debut, fin | `'HH:MM'`? | Heures du service |
+| compteRendu | str(2000) | Ce qui a été fait, en texte libre |
+| nbLances | int | Sponsorings lancés par ce membre ce jour (calculé à l'envoi) |
+| enAttenteFin | str[] | Ids des opérations `en_attente` au moment de l'envoi (instantané) |
+| nbEnAttenteFin | int | `enAttenteFin.length` |
+| problemes | str(1000) | |
+| caisseComptee | map | `{liquideDzd: int?, baridimobDzd: int?}` (montants comptés) |
+| caisseTheorique | map | `{liquideDzd: int, baridimobDzd: int}` (calculés à l'envoi) |
+| ecart | map | `{liquideDzd: int?, baridimobDzd: int?}` = compté − théorique |
+| ecartTraite | bool | L'admin passe ce champ à `true` une fois l'écart traité |
+| passation | map | `{versMembre: slug?, faiteLe: ms?, notes: str(1000), confirmeeLe: ms?, confirmeeParUid: uid?}` |
+| createdAt… | | |
+
+### 3.16 `reclamations/{id}`
+`clientId`, `date`, `operationId` str?, `executePar` slug? (copié depuis l'opération), `motif` str(300), `statut` (`'ouverte'`\|`'resolue'`), `resolution` str(500), `resolueLe` ms?, `resolueParUid` uid?, métadonnées.
+
+### 3.17 Équipe et paie
+- `employes/{id}` (lecture : équipe ; écriture : admin) : `nom`, `actif` bool, `chefId` str? (responsable direct), `objectifMensuel` int≥0 (tâches), `sansPrime` bool (`true` pour `dirigeant`), métadonnées.
+- `contratsPaie/{employeId}` (**admin seulement**, y compris en lecture) : `salaireBaseDzd` int≥0, métadonnées.
+- `avancesSalaire/{id}` (admin) : `employeId`, `montantDzd` int>0, `mois` int 1–24 (nombre de retenues), `debut` mois (première retenue), `actif` bool (`false` arrête les retenues futures), métadonnées. Le versement de l'avance est une dépense `avance_salaire` (`avanceId`).
+- `absences/{employeId}_{jour}` (admin) : `employeId`, `date`, `justifiee` bool, `motif` str(200).
+- `tachesPerf/{id}` (admin) : `employeId`, `date`, `nombre` int>0, `note`. Ce sont les tâches manuelles qui comptent pour les primes, en plus des sponsorings.
+- `paieMois/{AAAA-MM}` (admin) : `{figeLe: ms, figePar: uid, lignes: { [employeId]: FichePaie } }` (paie figée, §7.14).
+
+### 3.18 `journal/{id}` (ajout seul, lecture admin)
+`ts` ms, `uid`, `action` str(60) (ex. `operation.creer`), `col` str, `refId` str, `details` map (5 clés au plus, valeurs courtes). Aucune donnée sensible.
+
+### 3.19 `imports/{id}` (admin)
+`ts`, `uid`, `fichier` str, `format` (`'A'`…`'F'`,`'N'`), `partiel` bool, `rapport` map (résumé §10.6 ; listes tronquées à 200 éléments), `etat` (`'apercu'`\|`'termine'`\|`'erreur'`).
+
+---
+
+## 4. Sécurité
+
+### 4.1 Rôles
+
+| Rôle | Qui | Peut |
+|---|---|---|
+| `admin` | Dirigeant | Tout : réglages, utilisateurs et rôles, paie, achats USD, ajustements de caisse, suppressions, corrections de montants, import |
+| `equipe` | Douaa, Ryma, Wissem… | Clients (créer, modifier, sans toucher au solde d'ouverture), sponsoring (créer, faire avancer le statut, vérifier), encaissements, ventes, dépenses **hors paie**, réclamations, comptes rendus et passation, mise à jour des soldes pub, pixels |
+| connecté sans profil `users` | Toute autre personne | **Rien**, pas même la lecture |
+
+### 4.2 Matrice (résumé de `firestore.rules`)
+
+| Collection | Lire | Créer | Modifier | Supprimer |
+|---|---|---|---|---|
+| users | équipe ; soi-même | admin (jamais soi) | admin (sur soi : ni `role`, ni `actif`, ni `email`) ; soi : `langue` seulement | admin (jamais soi) |
+| settings | équipe | admin | admin | — |
+| clients | équipe | équipe (soldes à 0) ; admin | équipe (sauf `soldeOuvertureDzd`) | admin |
+| offres | équipe | admin | admin | admin |
+| operations | équipe | équipe (statut `en_attente`/`lance`) | équipe (sans montants, client ni exécutant ; pas une fois `termine`) ; admin | admin |
+| encaissements | équipe | équipe | admin | admin |
+| ventes | équipe | équipe | admin | admin |
+| depenses | équipe | équipe hors paie ; admin | admin | admin |
+| achatsUsd, mouvementsCaisse | équipe | admin | admin / — | admin |
+| chargesFixes | admin | admin | admin | admin |
+| comptesPub | équipe | admin | équipe (solde dû) ; admin | admin |
+| pubPaiements | équipe | équipe | — | admin |
+| pixels | équipe | équipe | équipe | admin |
+| services | équipe | équipe (pour son propre membre) | auteur ; autre membre : confirmation de passation ; admin | admin |
+| reclamations | équipe | équipe | équipe | admin |
+| employes, tachesPerf, absences | équipe | admin | admin | admin |
+| contratsPaie, avancesSalaire, paieMois | **admin** | admin | admin | admin |
+| journal | admin | équipe (uid = soi) | — | — |
+| imports | admin | admin | admin | admin |
+
+Validations critiques dans les règles :
+- `operations` : `executePar` obligatoire et pris dans la liste ; `enregistrePar == request.auth.uid` à la création, puis immuable ; `verifiePar ≠ executePar`. À chaque changement de vérificateur, `verifieParUid == request.auth.uid`, et un compte rattaché à un membre ne vérifie qu'en son propre nom. `dateExecution` est obligatoire dès le lancement, `erreur.motif` dès le statut `probleme`, et un statut `verifie`/`termine` exige un vérificateur (sauf pour l'historique importé).
+- Argent : montants entiers > 0. La caisse est prise dans la liste. Les centimes USD sont obligatoires si et seulement si la caisse est `usdt`. Aucune date antérieure à `settings.caisses.depuis` (verrou), sauf pour un import admin.
+- Métadonnées : `createdBy == updatedBy == request.auth.uid` ; `createdAt` et `updatedAt` plausibles.
+- Rien d'autre n'est accessible (règle finale `match /{document=**}` qui refuse tout).
+
+### 4.3 Amorçage du premier admin (procédure sûre)
+
+Aucune règle ne permet de créer un admin sans être déjà admin : l'auto-promotion est impossible, même pour le premier compte. Le premier admin se crée **depuis la console Firebase**, qui contourne les règles et n'est accessible qu'aux propriétaires du projet :
+1. Console → Authentication → *Ajouter un utilisateur* (e-mail + mot de passe). Copier l'**UID**.
+2. Console → Firestore → collection `users` → document d'id = cet UID : `{nom, email, role:'admin', membre:'dirigeant', actif:true, langue:'fr'}`. Les nombres doivent être des entiers.
+3. Se connecter à l'application. Au premier passage, `reglages.lireReglages()` ne trouve pas `settings/general` : l'écran Réglages propose alors « Créer les réglages » (écriture admin avec `DEFAUTS_REGLAGES`, `caisses.depuis = aujourd'hui`).
+4. Les comptes suivants se créent depuis Réglages → Utilisateurs (`utilisateurs.creerUtilisateur`, §8.6).
+
+Recommandé ensuite : dans la console Authentication, limiter l'inscription libre si l'option est disponible. Même sans cette limite, un compte créé par un inconnu reste sans profil et n'a donc accès à rien.
+Émulateurs et tests : utiliser `testEnv.withSecurityRulesDisabled()` pour créer le premier profil.
+
+---
+
+## 5. Index (`firestore.indexes.json`)
+
+Firestore indexe automatiquement chaque champ seul, ce qui suffit aux requêtes sur un seul champ (égalité ou plage, ex. `date >= x`). Les index composés déclarés correspondent exactement aux requêtes de `src/data/chargements.js` :
+
+| Collection | Champs | Requête |
+|---|---|---|
+| operations | statut ↑, createdAt ↑ | file « à lancer » (`statut == 'en_attente'`, triée par ancienneté) |
+| operations | statut ↑, jourExecution ↑ | campagnes `lance`/`verifie` par date |
+| operations | clientId ↑, date ↓ | historique d'une fiche client |
+| operations | executePar ↑, jourExecution ↑ | indicateurs par membre et par période |
+| encaissements | clientId ↑, date ↓ | fiche client |
+| ventes | clientId ↑, date ↓ | fiche client |
+| depenses | employeId ↑, periode ↑ | paie d'un salarié pour un mois |
+| depenses | categorie ↑, date ↑ | dépenses par catégorie et période |
+| clients | studio ↑, nomRecherche ↑ | filtre Studio |
+| reclamations | statut ↑, createdAt ↓ | réclamations ouvertes |
+| reclamations | clientId ↑, date ↓ | fiche client |
+| services | membre ↑, jour ↓ | derniers rapports d'un membre |
+| pubPaiements | comptePubId ↑, date ↓ | historique d'un compte pub |
+| absences | employeId ↑, date ↑ | paie |
+| tachesPerf | employeId ↑, date ↑ | primes |
+
+Toute **nouvelle requête composée** exige d'ajouter son index ici, dans le même commit.
+
+---
+
+## 6. Modèle financier
+
+### 6.1 Dette client (un seul solde par client)
+
+Il n'y a **pas** de case « payé » sur une vente. L'argent reçu est toujours un **encaissement**, rattaché au client, et la dette est un solde :
+
+```
+solde(client) = client.soldeOuvertureDzd
+              + Σ prixDzd des operations du client dont statut ≠ 'probleme'
+              + Σ prixDzd des ventes du client
+              − Σ montantDzd des encaissements du client
+```
+- `solde > 0` : il nous doit (dette). `solde < 0` : il a payé d'avance (avance).
+- « Payé tout de suite » : à la création d'un sponsoring, la case « Le client a payé » crée un encaissement dans la **même transaction** (`operationId` renseigné).
+- « Payé avec son avance » : on n'enregistre rien. Son solde négatif absorbe le prix.
+- Opération en `probleme` : retirée de la dette. Si le client l'avait déjà payée, son solde devient une avance et le cas apparaît dans « À décider » (rembourser ou relancer).
+- `clients.soldeDzd` est un **cache** de cette formule, recalculé dans chaque transaction de `src/data/metier.js` qui touche l'un des termes. `debts.ecartsSoldes()` le contrôle et `metier.recalculerSoldesClients()` (admin) le répare.
+- **Début de dette** (`detteDepuis`) : quand le solde passe de `≤ 0` à `> 0`, on pose `aujourd'hui`. Quand il redevient `≤ 0`, on pose `null`. Sinon, la date ne change pas.
+
+### 6.2 Caisses
+
+Trois caisses : `liquide` (DZD), `baridimob` (DZD, qui regroupe BaridiMob, CCP et virement) et `usdt` (centimes de dollar).
+
+```
+solde(caisse) = ouverture[caisse] (settings.caisses)
+              + Σ entrées − Σ sorties des lignes dont date ≥ settings.caisses.depuis
+                et dont le document source a source ≠ 'import'
+```
+
+| Source | Condition | Caisse | Entrée | Sortie | Type |
+|---|---|---|---|---|---|
+| encaissement | — | `caisse` | `montantDzd`, ou `montantUsdCents` si usdt | | ENC |
+| dépense | — | `caisse` | | `montantDzd`, ou `montantUsdCents` si usdt | DEP |
+| achat USD | — | `caisseDzd` | | `totalDzd` | ACH |
+| achat USD | — | `usdt` | `usdCents` | | ACH |
+| opération | `stockUsd` et statut ∈ {lance, verifie, termine} et `budgetUsdCents > 0`, datée par `jourExecution` | `usdt` | | `budgetUsdCents` | OPE |
+| ajustement | — | `caisse` | `montant` si > 0 | `−montant` si < 0 | AJU |
+| transfert | — | `de` / `vers` | `montant` (vers) | `montant` (de) | TRF |
+
+- **Verrou** : `settings.caisses.depuis` est à la fois la date du solde d'ouverture et la limite au-delà de laquelle on ne saisit plus d'argent (les règles refusent une date antérieure). Un « nouveau départ » (§8.5, `metier.nouveauDepartCaisses`) recompte les caisses et avance cette date.
+- Les documents importés (`source='import'`) n'entrent **jamais** dans les caisses : leur effet est déjà compris dans l'ouverture calculée par l'import (§10.5).
+- Une caisse négative déclenche une alerte (« une entrée oubliée ou une sortie en trop »).
+
+### 6.3 Chiffre d'affaires et résultat (période `du`–`au`, bornes incluses)
+
+```
+CA       = Σ prixDzd des opérations statut ∈ {lance, verifie, termine} avec jourExecution dans la période
+         + Σ prixDzd des ventes datées dans la période
+coût     = Σ usdCentsVersDzd(budgetUsdCents, tauxAchat) des mêmes opérations
+dépenses = Σ montantDzd des dépenses datées dans la période (toutes catégories, paie comprise)
+marge brute = CA − coût ; résultat = marge brute − dépenses
+```
+Une opération `en_attente` compte dans la dette (le client a commandé) mais pas dans le CA (le service n'est pas rendu). Une opération `probleme` ne compte nulle part.
+
+### 6.4 Les 5 chiffres de l'accueil (dérivation)
+
+| # | Chiffre | Formule (`core/dashboard.js`) |
+|---|---|---|
+| 1 | Encaissé aujourd'hui / ce mois | Σ `montantDzd` des encaissements datés aujourd'hui / dans le mois en cours |
+| 2 | Reste à encaisser + nb de clients à relancer | Σ `max(0, soldeDzd)` des clients non archivés ; nombre de `debts.clientsARelancer()` |
+| 3 | Sponsoring lancés aujourd'hui / en attente | Opérations dont `jourExecution == aujourd'hui` et statut ≠ `en_attente` ; nombre d'opérations au statut `en_attente` |
+| 4 | Comptes pub à 80 % ou plus | Nombre de `adAccounts.comptesEnAlerte()` |
+| 5 | Cas à décider par le dirigeant | Nombre d'éléments de `dashboard.casADecider()` |
+
+La liste « à faire » vient de `dashboard.aFaire()` (§7.16).
+
+---
+
+## 7. Contrats de `src/core`
+
+Notation : `fn(a: Type, b?: Type = défaut) → Retour`. Les types `Operation`, `Client`… désignent les documents du §3 (avec `id`). `Jour` = `'AAAA-MM-JJ'`, `Mois` = `'AAAA-MM'`, `Ms` = entier. Toutes les fonctions sont **pures** et ne modifient jamais leurs arguments (elles renvoient de nouveaux objets).
+
+### 7.1 `constants.js`
+```js
+export const EXECUTANTS = ['douaa', 'ryma', 'wissem', 'dirigeant'];
+export const LIBELLES_EXECUTANTS = { douaa: 'Douaa', ryma: 'Ryma', wissem: 'Wissem', dirigeant: 'Dirigeant' };
+export const STATUTS = ['en_attente', 'lance', 'verifie', 'probleme', 'termine'];
+export const STATUTS_DETTE = ['en_attente', 'lance', 'verifie', 'termine'];      // comptent dans la dette
+export const STATUTS_REALISES = ['lance', 'verifie', 'termine'];                  // CA, coût, stock USD, tâches
+export const CAISSES = ['liquide', 'baridimob', 'usdt'];
+export const CAISSES_DZD = ['liquide', 'baridimob'];
+export const CATEGORIES = ['loyer', 'internet_telephone', 'transport', 'materiel', 'pub_interne',
+                           'salaire', 'acompte', 'prime', 'avance_salaire', 'autre'];
+export const CATEGORIES_PAIE = ['salaire', 'acompte', 'prime', 'avance_salaire'];
+export const PLATEFORMES = ['meta', 'tiktok', 'autre'];
+export const TYPES_VENTE = ['studio', 'shooting', 'autre'];
+export const ROLES = ['admin', 'equipe'];
+export const LANGUES = ['fr', 'ar'];
+export const MAX_DZD = 1_000_000_000;      // plafond de saisie d'un montant DZD
+export const MAX_USD_CENTS = 100_000_000;  // 1 000 000 $
+export const TAUX_LIMITES = { min: 100, max: 1000 };       // hors limites : impossible
+export const TAUX_PLAUSIBLE = { min: 200, max: 400 };      // hors plage : avertissement
+export const DEFAUTS_REGLAGES = {
+  tauxAchat: 255, tauxUsdt: 250, tauxVente: 357, margeMinDzdParUsd: 40, seuilAlertePub: 0.8,
+  relanceEcartJours: 3, doublonMinutes: 15,
+  primes: { bareme: [ {min:130, primeDzd:5000}, {min:200, primeDzd:8000},
+                      {min:300, primeDzd:12000}, {min:400, primeDzd:15000} ], pctMin: 50, pctMax: 80 },
+  passation: { debut: '16:00', fin: '16:30' },
+  caisses: { depuis: null /* posé à l'installation */, liquideDzd: 0, baridimobDzd: 0, usdtCents: 0 },
+  nomEntreprise: 'Hichem Sponsor',
+};
+```
+`fusionnerReglages(doc: object|null) → Reglages` : fusion profonde de `DEFAUTS_REGLAGES` et `doc`. Les valeurs du document l'emportent ; le tableau `primes.bareme` est remplacé en entier, sans fusion élément par élément.
+
+### 7.2 `money.js`
+| Signature | Sémantique | Exemples |
+|---|---|---|
+| `entier(v) → int` | `v` si `Number.isSafeInteger(v)`, sinon `0` | `entier(12.5)=0`, `entier('3')=0` |
+| `arrondi(x: number) → int` | Demi s'éloignant de zéro | `arrondi(2.5)=3`, `arrondi(-2.5)=-3`, `arrondi(2666.67)=2667` |
+| `somme(valeurs: number[]) → int` | Σ `entier(v)` | |
+| `usdCentsVersDzd(cents: int, taux: number) → int` | `arrondi(cents*taux/100)`. Lève `ErreurMetier('taux_invalide')` si le taux n'est pas fini ou ≤ 0 | `(10000, 250)=25000`, `(1006, 255)=2565` |
+| `dzdVersUsdCents(dzd: int, taux: number) → int` | `arrondi(dzd*100/taux)`, même erreur | `(25000, 250)=10000`, `(25000, 260)=9615` |
+| `lireDzd(texte: string, {negatif=false}={}) → int\|null` | Retire espaces, espaces insécables, `DA`, `DZD`, `د.ج` (insensible à la casse). Puis : `^-?\d+([.,]\d{1,2})?$` → `arrondi(nombre)` ; sinon `^-?\d{1,3}([.,]\d{3})+$` → séparateurs de milliers retirés. Sinon `null`. Un nombre négatif sans `negatif:true` → `null`. `''` → `null` | `'12 000'→12000`, `'12.000'→12000`, `'12,5'→13`, `'1.5'→2`, `'12 000 DA'→12000`, `'abc'→null`, `'-500'→null`, `('-500',{negatif:true})→-500` |
+| `lireUsdCents(texte: string) → int\|null` | Retire espaces et `$`/`USD`/`USDT`. Puis `^\d+([.,]\d{1,2})?$` → centimes exacts (calcul sur la chaîne, pas en flottant). Sinon `null` | `'10.06'→1006`, `'10,5'→1050`, `'1 000'→100000`, `'1,000.50'→null`, `'0'→0` |
+| `lireTaux(texte: string) → number\|null` | `^\d+([.,]\d{1,2})?$` → nombre (2 décimales au plus), `null` si ≤ 0 | `'252,5'→252.5` |
+| `formatDzd(dzd: int) → string` | Séparateur de milliers U+00A0, signe `-` (U+002D) devant, suffixe `'\u00A0DA'`. Pas d'`Intl` | `12000→'12\u00A0000\u00A0DA'`, `-5000→'-5\u00A0000\u00A0DA'`, `0→'0\u00A0DA'` |
+| `formatUsd(cents: int) → string` | Partie entière groupée par U+00A0, virgule, 2 décimales, suffixe `'\u00A0$'` | `1006→'10,06\u00A0$'`, `100050→'1\u00A0000,50\u00A0$'`, `-150→'-1,50\u00A0$'` |
+| `formatTaux(taux) → string` | Virgule décimale, sans zéros inutiles | `252.5→'252,5'`, `255→'255'` |
+| `margeParDollar(prixDzd: int, budgetUsdCents: int, tauxAchat: number) → number\|null` | `round2(prixDzd*100/budgetUsdCents − tauxAchat)` ; `null` si l'un des trois est ≤ 0. `round2(x)=arrondi(x*100)/100` | `(30000, 10000, 260)=40`, `(29000, 10000, 260)=30` |
+
+### 7.3 `dates.js` (Alger = UTC+1 fixe)
+| Signature | Sémantique / exemple |
+|---|---|
+| `jourDe(ms: Ms) → Jour` | `new Date(ms+3_600_000).toISOString().slice(0,10)`. `jourDe(Date.UTC(2026,11,16,23,30))='2026-12-17'` |
+| `heureDe(ms) → 'HH:MM'` | heure d'Alger. `heureDe(Date.UTC(2026,11,17,15,5))='16:05'` |
+| `msDe(jour: Jour, heure: 'HH:MM' = '00:00') → Ms` | `Date.UTC(a, m−1, j, h, mi) − 3_600_000` ; lève `ErreurMetier('date_invalide')` / `('heure_invalide')` |
+| `estJour(s) → bool`, `estMois(s) → bool`, `estHeure(s) → bool` | Format **et** date réelle : `'2026-02-30'` → false |
+| `ajouterJours(jour, n: int) → Jour` | gère les fins de mois et d'année. `('2026-12-30', 3)='2027-01-02'` |
+| `joursEntre(a: Jour, b: Jour) → int` | `(UTC(b) − UTC(a)) / 86_400_000`, négatif si b < a. `('2026-12-10','2026-12-17')=7` |
+| `moisDe(jour) → Mois` | `jour.slice(0,7)` |
+| `bornesMois(mois) → {du: Jour, au: Jour}` | `'2027-02'` → `{du:'2027-02-01', au:'2027-02-28'}` |
+| `decalerMois(mois, n) → Mois` | `('2026-12', 1)='2027-01'` |
+| `joursDansMois(mois) → int` | |
+| `bornesSemaine(jour) → {du, au}` | dimanche → samedi |
+| `dansPeriode(jour, du, au) → bool` | `du ≤ jour ≤ au` (bornes incluses ; `null` sur une borne = non bornée) |
+| `minutesEntre(ms1, ms2) → int` | `arrondi((ms2 − ms1) / 60000)` |
+
+### 7.4 `text.js`
+| Signature | Sémantique / exemple |
+|---|---|
+| `normaliser(s) → string` | minuscules, accents retirés (NFD + suppression des diacritiques), espaces réduits, `trim`. `' Élodie  BEN '→'elodie ben'` |
+| `chiffres(s) → string` | ne garde que `0-9` |
+| `telKey(tel) → string` | chiffres ; retire `00` en tête ; si 12 chiffres commençant par `213` → retire `213` ; si 10 chiffres commençant par `0` → retire le `0` ; résultat si exactement 9 chiffres, sinon `''`. `'+213 555 12 34 56'→'555123456'`, `'0555123456'→'555123456'`, `'12345'→''` |
+| `numeroWhatsApp(tel) → string\|null` | `telKey` non vide → `'213'+telKey`, sinon `null` |
+| `lienWhatsApp(tel, message) → string\|null` | `https://wa.me/<numero>?text=<encodeURIComponent(message)>` |
+| `remplir(gabarit, vars) → string` | remplace `{cle}` ; une clé absente donne `''` |
+| `instagramPropre(s) → string` | retire `@`, l'URL `instagram.com/` et les espaces |
+
+### 7.5 `ids.js`
+`nouvelId(prefixe: string) → string` : `` `${prefixe}_${hex16}` `` via `globalThis.crypto.getRandomValues(new Uint8Array(8))`. `idSur(id) → bool` : `/^[A-Za-z0-9_-]{1,120}$/`.
+
+### 7.6 `validation.js`
+Forme commune : `valider…(saisie, ctx?) → { ok: bool, erreurs: Array<{champ: string, code: string}> }`. Les erreurs sont **bloquantes** ; les avertissements viennent des modules métier. La `saisie` est **typée** : l'UI a déjà converti les montants avec `money.lire…`, et un texte illisible y vaut `NaN`. Règles communes : `null`/`undefined`/`''` → `requis` ; `NaN` ou non entier → `montant_invalide` ; ≤ 0 là où `>0` est attendu → `positif_attendu` ; dépassement de `MAX_*` → `trop_grand` ; texte trop long → `trop_long`.
+
+| Fonction | Champs vérifiés (codes spécifiques) |
+|---|---|
+| `validerClient(s)` | `nom` requis ≤ 80 ; `telephone` ≤ 30 ; `instagram` ≤ 60 ; `creditMaxDzd` null ou int ≥ 0 |
+| `validerOperation(s, {today: Jour, now: Ms, depuis: Jour})` | `clientId` ; `libelle` ; `plateforme ∈ PLATEFORMES` ; `prixDzd` int ≥ 0 ; `budgetUsdCents` int ≥ 0 ; `tauxAchat` dans `TAUX_LIMITES` (`taux_invalide`) ; `dureeJours` int 1–365 ; **`executePar` absent → `executant_requis`, hors liste → `valeur_inconnue`** ; si `lanceMaintenant` : `dateExecution` requise (`date_execution_requise`), pas plus de 5 min dans le futur (`date_future`), `jourDe(dateExecution) ≥ depuis` (`date_verrouillee`) ; `paiement` facultatif : `{caisse, montantDzd, montantUsdCents}` validé comme un encaissement |
+| `validerEncaissement(s, {depuis})` | `clientId` ; `date` (`date_invalide`, `< depuis` → `date_verrouillee`) ; `caisse ∈ CAISSES` ; `montantDzd` int > 0 ; si usdt : `montantUsdCents` int > 0 |
+| `validerVente(s, {depuis})` | `clientId`, `date`, `type ∈ TYPES_VENTE`, `libelle`, `prixDzd` > 0, paiement facultatif comme ci-dessus |
+| `validerDepense(s, {depuis, estAdmin})` | `date`, `categorie ∈ CATEGORIES` (paie sans `estAdmin` → `refuse`), `caisse`, `montantDzd` > 0, usdt → `montantUsdCents` > 0, paie → `employeId` et `periode` (mois) requis |
+| `validerAchatUsd(s, {depuis})` | `date`, `usdCents` > 0, `taux` (`taux_invalide` hors `TAUX_LIMITES`), `caisseDzd ∈ CAISSES_DZD` |
+| `validerMouvementCaisse(s, {depuis})` | `type`, `motif` requis ; ajustement : `montant` int ≠ 0 ; transfert : `de ≠ vers`, `montant` > 0 |
+| `validerTransition(op, vers, params)` | délègue à `operations.transitionOperation` (capture l'erreur) |
+| `validerService(s)` | `membre ∈ EXECUTANTS`, montants comptés `null` ou int ≥ 0, `compteRendu` ≤ 2000 |
+| `validerReclamation(s)` | `clientId`, `motif` requis ≤ 300 |
+| `validerReglages(s)` | taux dans `TAUX_LIMITES` ; `seuilAlertePub` dans ]0, 1] ; barème de 1 à 4 paliers, `min` > 0 strictement croissants, `primeDzd` ≥ 0 ; `0 ≤ pctMin ≤ pctMax ≤ 100` ; heures de passation valides et `debut < fin` |
+| `validerUtilisateur(s)` | `email` contient `@`, `nom`, `role ∈ ROLES`, `membre` null ou ∈ EXECUTANTS, `langue`, `motDePasse` ≥ 8 caractères à la création |
+
+### 7.7 `debts.js`
+| Signature | Sémantique |
+|---|---|
+| `soldeClient(client, operations, ventes, encaissements) → int` | Formule du §6.1. Filtre lui-même sur `clientId === client.id`. |
+| `soldesClients(clients, operations, ventes, encaissements) → Map<clientId, int>` | Même calcul pour tous, en un seul passage (complexité O(n)). |
+| `nouveauSolde(client, deltaDzd: int, today: Jour) → {soldeDzd: int, detteDepuis: Jour\|null}` | `soldeDzd = client.soldeDzd + delta`. Règle `detteDepuis` du §6.1. |
+| `ecartsSoldes(clients, soldes: Map) → Array<{clientId, stocke: int, recalcule: int, ecart: int}>` | Clients avec `stocke ≠ recalcule`, triés par `|ecart|` décroissant. |
+| `resteAEncaisser(clients) → int` | Σ `max(0, soldeDzd)`, clients non archivés. |
+| `ancienneteJours(client, today) → int\|null` | `max(0, joursEntre(detteDepuis, today))`, `null` si pas de dette. |
+| `tranche(jours: int) → 'douce'\|'ferme'\|'urgente'` | 0–7 douce, 8–30 ferme, > 30 urgente. |
+| `estARelancer(client, today, ecartJours) → bool` | `soldeDzd > 0` et `!archive`, et pas de promesse en cours (`promesse` null, ou `promesse.date < today`), et (`derniereRelance` null ou `joursEntre(derniereRelance, today) ≥ ecartJours`). |
+| `clientsARelancer(clients, today, ecartJours) → Array<{client, soldeDzd, jours: int\|null, tranche, promesseDepassee: bool, plafondDepasse: bool}>` | Clients `estARelancer`, triés par `soldeDzd` décroissant puis `nom`. `promesseDepassee = promesse && promesse.date < today`. `plafondDepasse = creditMaxDzd > 0 && soldeDzd > creditMaxDzd`. |
+| `controleEncaissement(client, montantDzd) → {confirmations: string[], avanceDzd: int}` | `client.soldeDzd ≤ 0` → `['avance']` ; `montantDzd > soldeDzd > 0` → `['depasse_dette']`. `avanceDzd = max(0, montantDzd − max(0, soldeDzd))`. |
+| `historiqueClient(client, operations, ventes, encaissements) → Array<Ligne>` | `Ligne = {date, ts, type: 'ouverture'\|'operation'\|'vente'\|'encaissement', ref: {col, id}\|null, libelle, debitDzd: int, creditDzd: int, soldeDzd: int, statut?: string}`. Ligne d'ouverture si `soldeOuvertureDzd ≠ 0` (date `''`, débit si > 0, crédit si < 0). Les opérations en `probleme` apparaissent avec débit 0. Tri : `date`, puis `ts` (`createdAt`), puis `id`. Le solde se cumule ; le dernier solde vaut `soldeClient`. |
+| `messageRelance(client, {today, nomEntreprise, gabarits}) → string` | Gabarit `gabarits[tranche]` (clés i18n `relance.douce/ferme/urgente`), variables `{client} {montant} {jours} {agence}`. |
+
+Exemple (testable) : ouverture 5 000 ; opération A 30 000 (`lance`, sans paiement) ; opération B 10 000 + encaissement 10 000 ; opération C 8 000 « payée avec l'avance » (rien d'encaissé) ; opération D 4 000 en `probleme` ; encaissement 12 000 → `soldeClient = 5000 + 30000 + 10000 + 8000 − 10000 − 12000 = 31000`.
+`nouveauSolde({soldeDzd: 0, detteDepuis: null}, 20000, '2026-12-17') = {soldeDzd: 20000, detteDepuis: '2026-12-17'}` ; puis `−25000` → `{soldeDzd: −5000, detteDepuis: null}`.
+
+### 7.8 `ledger.js` (caisses)
+Types :
+```
+Ligne = { date: Jour, ts: Ms, caisse: 'liquide'|'baridimob'|'usdt', entree: int≥0, sortie: int≥0,
+          valeurDzd: int≥0, type: 'ENC'|'DEP'|'ACH'|'OPE'|'AJU'|'TRF', ref: {col, id}, libelle: string }
+Soldes = { liquide: int /*DZD*/, baridimob: int /*DZD*/, usdt: int /*centimes*/ }
+```
+`entree`/`sortie` s'expriment dans l'unité de la caisse. `valeurDzd` est la valeur en DZD de la ligne : ENC et DEP → `montantDzd` ; ACH (les 2 lignes) → `totalDzd` ; OPE → `usdCentsVersDzd(budgetUsdCents, tauxAchat)` ; AJU en DZD → `|montant|`, AJU en usdt → 0 ; TRF → `montant`.
+
+| Signature | Sémantique |
+|---|---|
+| `lignesCaisse({encaissements=[], depenses=[], achatsUsd=[], operations=[], mouvementsCaisse=[]}, {depuis: Jour\|null}) → Ligne[]` | Table du §6.2. Exclut `source === 'import'` et `date < depuis` (pour OPE, la date est `jourExecution`). `ts` = `createdAt` (pour OPE : `dateExecution`). Tri : `date`, `ts`, `ref.id`. |
+| `ouvertureDepuisReglages(caisses) → Soldes` | `{liquide: liquideDzd, baridimob: baridimobDzd, usdt: usdtCents}` |
+| `soldes(ouverture: Soldes, lignes) → Soldes` | ouverture + Σ (entrée − sortie) par caisse |
+| `livre(lignes, caisse, ouvertureCaisse: int) → Array<Ligne & {solde: int}>` | Lignes de la caisse avec solde cumulé |
+| `flux(lignes, du, au) → {entreesDzd, sortiesDzd, achatsUsdDzd, netDzd}` | `entreesDzd` = Σ `valeurDzd` des ENC ; `sortiesDzd` = Σ `valeurDzd` des DEP (**dépenses en USDT comprises**, décision D5) ; `achatsUsdDzd` = Σ `valeurDzd` des ACH côté DZD ; `netDzd = entrees − sorties` (sans les achats USD ni les OPE) |
+| `ecartComptage(theorique: int, compte: int\|null) → {ecart: int\|null, conforme: bool}` | `ecart = compte − theorique` ; `conforme = ecart === 0` ; `compte` null → `{ecart: null, conforme: true}` |
+| `alertesCaisses(soldes) → Array<{caisse, code: 'negatif'}>` | |
+| `valeurTotaleDzd(soldes, tauxAchat) → int` | `liquide + baridimob + usdCentsVersDzd(usdt, tauxAchat)` |
+
+Exemple (testable, ouverture 0) : encaissement 10 000 baridimob ; opération lancée prix 30 000, budget 10 000 c (100 $), taux 250, avec encaissement 30 000 liquide ; opération `probleme` 5 000, budget 2 000 c, sans paiement ; dépense 2 000 liquide ; achat 50 000 c à 240 (`totalDzd` 120 000, baridimob) ; dépense usdt 1 000 c (`montantDzd` 2 550) → `soldes = {liquide: 28000, baridimob: −110000, usdt: 39000}` (390,00 $). `flux` = `{entreesDzd: 40000, sortiesDzd: 4550, achatsUsdDzd: 120000, netDzd: 35450}`.
+
+### 7.9 `expenses.js` et `resultat.js`
+`expenses.js` :
+| Signature | Sémantique |
+|---|---|
+| `estCategoriePaie(c) → bool` | |
+| `totalParCategorie(depenses, du, au) → Array<{categorie, totalDzd, n}>` | Tri par total décroissant |
+| `depensesChargesFixes(chargesFixes, mois: Mois, existantes: Depense[]) → Array<{id, ...Depense}>` | Pour chaque charge `actif`, une dépense d'id `cf_{chargeId}_{mois}`, datée `{mois}-{jour sur 2 chiffres}`, avec `categorie`, `libelle`, `caisse`, `montantDzd`, `montantUsdCents: 0`, `chargeFixeId`, et `employeId`, `periode`, `avanceId` à `null`, `note: ''`. Les ids déjà présents dans `existantes` sont omis (idempotence). |
+| `valeurDepenseUsdt(usdCents, tauxAchat) → int` | `usdCentsVersDzd` (pré-remplit `montantDzd` d'une dépense en USDT) |
+
+`resultat.js` :
+| Signature | Sémantique |
+|---|---|
+| `resultatPeriode({operations, ventes, depenses}, du, au) → {caDzd, coutDzd, margeBruteDzd, depensesDzd, resultatDzd, nbSponsoring, nbVentes, margePct: number\|null}` | Formules du §6.3. Le coût se calcule ligne par ligne (`usdCentsVersDzd` par opération), puis on additionne. `margePct = round1(margeBrute*100/CA)`, `null` si CA = 0. `round1(x) = arrondi(x*10)/10`. |
+| `rentabiliteParGroupe(operations, du, au, cle: 'offreId'\|'clientId'\|'comptePubId'\|'executePar') → Array<{cle, caDzd, coutDzd, margeDzd, pct, n}>` | Opérations réalisées de la période ; `pct` null si CA = 0 ; tri par marge décroissante |
+
+Exemple : opération 30 000 DA, 10 000 c, taux 250 ; vente studio 5 000 ; dépense 2 000 ; dépense usdt 1 000 c valant 2 500 → `{caDzd: 35000, coutDzd: 25000, margeBruteDzd: 10000, depensesDzd: 4500, resultatDzd: 5500}`.
+
+### 7.10 `usd-purchases.js`
+| Signature | Sémantique / exemple |
+|---|---|
+| `totalDzdAchat(usdCents, taux) → int` | `usdCentsVersDzd`. `(50000, 255)=127500` |
+| `tauxActuel(achatsUsd, tauxParDefaut) → number` | Taux du dernier achat (tri `date` décroissante, puis `createdAt` décroissant) avec `taux > 0`, sinon `tauxParDefaut` |
+| `tauxMoyen(achatsUsd, du, au) → number\|null` | `round2(Σ totalDzd * 100 / Σ usdCents)` sur les achats de la période dont le taux est dans `TAUX_LIMITES` |
+| `controleTaux(taux) → 'ok'\|'inhabituel'\|'impossible'` | hors `TAUX_LIMITES` → impossible ; hors `TAUX_PLAUSIBLE` → inhabituel |
+| `avertissementsAchat(saisie) → string[]` | `'taux_inhabituel'` ; `'gros_montant'` si `usdCents > 500000` (5 000 $) |
+
+### 7.11 `ad-accounts.js`
+| Signature | Sémantique / exemple |
+|---|---|
+| `ratioSeuil(compte) → number\|null` | `soldeDuUsdCents / seuilUsdCents` ; `null` si seuil null ou ≤ 0, ou dû null |
+| `etatCompte(compte, seuilAlerte = 0.8) → 'seuil_absent'\|'a_payer'\|'proche'\|'ok'` | ratio null → seuil_absent ; ≥ 1 → a_payer ; ≥ seuilAlerte → proche ; sinon ok |
+| `pourcentAffiche(ratio) → int` | `Math.floor(max(0, ratio)*100)` ; la jauge affiche `min(100, …)` |
+| `comptesEnAlerte(comptes, seuilAlerte = 0.8) → Array<{compte, ratio, etat}>` | Comptes `actif` avec ratio ≥ seuilAlerte, triés par ratio décroissant |
+| `apresPaiement(compte, usdCents) → int` | `max(0, soldeDuUsdCents − usdCents)` |
+| `centimesMeta(balance: string\|number, devise: string) → int\|null` | Le solde Meta est en unités mineures ; devises sans centimes (`CLP COP CRC HUF ISK IDR JPY KRW PYG TWD VND`) → ×100. Illisible → null. `('8500','USD')=8500`, `('8500','JPY')=850000` |
+| `lirePixels(texte) → {pixels: Array<{nom, idPixel, plateforme}>, erreurs: Array<{ligne: int, texte}>}` | Une ligne `nom ; ID ; plateforme` (séparateur `;` ou tabulation). ID `^[A-Za-z0-9]{8,32}$`. Plateforme `tiktok` si la 3e colonne contient « tik » (insensible à la casse) ou si l'ID contient une lettre, sinon `meta`. Lignes vides ignorées. Doublons (plateforme + ID) éliminés. |
+
+Exemple : `{soldeDuUsdCents: 8500, seuilUsdCents: 10000}` → ratio 0,85, état `proche`, 85 %.
+
+### 7.12 `operations.js` — sponsoring
+Transitions autorisées (`TRANSITIONS`) :
+```
+en_attente → lance | probleme
+lance      → verifie | probleme
+verifie    → termine | probleme
+probleme   → en_attente | lance          (relance après correction)
+termine    → (aucune, sauf correction admin via metier.modifierOperation)
+```
+
+| Signature | Sémantique |
+|---|---|
+| `peutPasser(de, vers) → bool` | Selon `TRANSITIONS` |
+| `nouvelleOperation(saisie, {uid, now, today}) → Omit<Operation,'id'>` | Construit le document complet (tous les champs, `null` par défaut). `saisie = {clientId, clientNom, offreId, libelle, plateforme, comptePubId, prixDzd, budgetUsdCents, tauxAchat, dureeJours, executePar, commandeLe?, note?, lanceMaintenant: bool, dateExecution?: Ms}`. Résultat : `statut = lanceMaintenant ? 'lance' : 'en_attente'`, `enregistrePar = createdBy = updatedBy = uid`, `date = today`, `commandeLe = saisie.commandeLe ?? now`, `jourExecution = jourDe(dateExecution)` ou null, `nbErreurs = 0`, `stockUsd = true`, `source = 'app'`, `createdAt = updatedAt = now`. **Ne donne jamais de valeur par défaut à `executePar`** : absent → `ErreurMetier('executant_requis')`. |
+| `transitionOperation(op, vers, {uid, now, membreConnecte?: slug\|null, verifiePar?, motif?, dateExecution?}) → Patch` | Lève `ErreurMetier('transition_interdite')` si `!peutPasser`. Le patch contient toujours `statut`, `updatedAt: now`, `updatedBy: uid`. Selon la cible : **→ lance** : `dateExecution` requise (`date_execution_requise`), ≤ now + 5 min (`date_future`), pose `jourExecution`. **→ verifie** : `verifiePar` requis (`verificateur_requis`), ∈ EXECUTANTS, ≠ `op.executePar` (`verificateur_identique`), et égal à `membreConnecte` quand celui-ci n'est pas null (`refuse`) ; pose `verifieParUid = uid`, `verifieLe = now`. **→ probleme** : `motif` non vide, 200 caractères au plus (`motif_requis`) ; pose `erreur = {motif, le: now, parUid: uid}` et `nbErreurs = op.nbErreurs + 1`. **→ termine** : exige `op.verifiePar` (`verificateur_requis`) et pose `termineLe = now`. **probleme → en_attente** : `dateExecution = jourExecution = verifiePar = verifieParUid = verifieLe = null`. **probleme → lance** : comme « → lance », et remet la vérification à null. `erreur` et `nbErreurs` restent (historique). |
+| `effetDette(op, patch) → int` | Variation du solde client causée par la transition : entrée en `probleme` → `−prixDzd` ; sortie de `probleme` → `+prixDzd` ; sinon 0 |
+| `campagne(op, today) → {debut: Jour, dernierJour: Jour, etat: 'a_venir'\|'en_cours'\|'finie', joursRestants: int}\|null` | `null` sans `jourExecution`. `debut = jourExecution` ; `dernierJour = ajouterJours(debut, dureeJours − 1)` (décision D3) ; `etat` : `today < debut` → a_venir, `today > dernierJour` → finie, sinon en_cours ; `joursRestants = max(0, joursEntre(today, dernierJour))` |
+| `avertissementsOperation(saisie, {operations, client, reglages, now}) → Array<{code, vars}>` | `'doublon'` : même `clientId`, même `prixDzd`, même `offreId` (ou même `normaliser(libelle)` si `offreId` est null), `createdAt ≥ now − doublonMinutes*60000`. `'marge_faible'` : `margeParDollar < margeMinDzdParUsd`. `'vente_a_perte'` : `prixDzd < usdCentsVersDzd(budget, taux)`. `'plafond_depasse'` : `creditMaxDzd > 0` et `soldeDzd + prixDzd − paiementImmediat > creditMaxDzd`. `'avance_insuffisante'` est réservé. |
+| `delaiLancementMinutes(op) → int\|null` | `max(0, minutesEntre(commandeLe, dateExecution))`, `null` sans `dateExecution` |
+| `estTracable(op) → bool` | `executePar ∈ EXECUTANTS` et `enregistrePar` non vide et `dateExecution` entier et `verifiePar ∈ EXECUTANTS` et `verifiePar ≠ executePar` et `verifieLe` entier et (`nbErreurs === 0` ou `erreur.motif` non vide) |
+| `indicateurs({operations, reclamations, services}, {du, au, executePar = null}) → Indicateurs` | Voir ci-dessous |
+| `performanceMembres({operations, reclamations, tachesPerf}, {du, au}) → Array<{membre, executes, erreurs, tauxErreurPct, verificationsFaites, taches, reclamations}>` | Une ligne par EXECUTANT. `verificationsFaites` = opérations avec `verifiePar === membre` et `verifieLe` dans la période. `taches` = `bonuses.tachesParEmploye` sur la période. |
+
+`Indicateurs` (périmètre : `E` = opérations dont `jourExecution ∈ [du, au]`, avec en plus `executePar === filtre` si un filtre est donné ; sans filtre, les opérations `'inconnu'` sont exclues) :
+```
+{
+  executes: |E|,                                              // sponsoring exécutés
+  enErreur: |{o ∈ E : o.nbErreurs > 0}|,
+  tauxErreurPct: |E| ? round1(enErreur*100/|E|) : null,       // taux d'erreur
+  delai: { n, moyenneMin: int|null, medianeMin: int|null },   // délai de lancement, sur E avec source 'app'
+  verifiees: |{o ∈ E : verifiePar ∈ EXECUTANTS, ≠ executePar, verifieLe entier}|,
+  verifieesPct: |E| ? round1(verifiees*100/|E|) : null,       // vérifications tracées
+  enAttenteFinService: { rapports: n, total: Σ nbEnAttenteFin, dernier: int|null },
+        // services de la période (et du membre si filtre) ; dernier = celui au plus grand jour puis updatedAt
+  tracables: |{o ∈ E : estTracable(o)}|,
+  tracablesPct: |E| ? round1(tracables*100/|E|) : null,       // traçabilité complète
+  reclamations: { total, ouvertes }                           // reclamations.date ∈ période (filtre sur executePar si donné)
+}
+```
+Moyenne = `arrondi(Σ/n)`. Médiane : valeur du milieu après tri ; pour n pair, `arrondi((a + b) / 2)`.
+
+Exemple : 4 opérations exécutées le 2026-12-17 par Douaa, délais 10, 20, 30, 100 min, dont une passée une fois en problème et 3 vérifiées par Ryma → `executes 4, enErreur 1, tauxErreurPct 25, delai {n:4, moyenneMin 40, medianeMin 25}, verifiees 3, verifieesPct 75`.
+Campagne : `jourExecution '2026-12-10'`, `dureeJours 7` → `dernierJour '2026-12-16'`. Le 16 : `en_cours`, `joursRestants 0` (« se termine aujourd'hui »). Le 17 : `finie`.
+
+### 7.13 `services.js` — fin de service et passation
+| Signature | Sémantique |
+|---|---|
+| `etatPassation(now: Ms, {debut, fin}, aRapport: bool) → 'avant'\|'maintenant'\|'en_retard'\|'faite'` | `aRapport` → faite ; `heureDe(now) < debut` → avant ; `< fin` → maintenant ; sinon en_retard |
+| `preparerRapport({jour, membre, uid, now, operations, soldesTheoriques: Soldes, caisseComptee, compteRendu, problemes, passation}) → Omit<Service,'id'>` | `nbLances` = opérations avec `executePar === membre` et `jourExecution === jour`, statut ≠ en_attente ; `enAttenteFin` = ids des opérations `en_attente`, triés ; `caisseTheorique` vient des soldes ; `ecart` via `ledger.ecartComptage` ; `ecartTraite = false` ; métadonnées complètes |
+| `idService(jour, membre) → string` | `` `${jour}_${membre}` `` |
+
+### 7.14 `payroll.js` — paie
+```
+FichePaie = { employeId, mois, baseDzd, primeEquipeDzd, primesManuellesDzd, joursAbsence, retenueAbsenceDzd,
+              retenueAvancesDzd, brutDzd, netDzd, payeDzd, resteDzd,
+              statut: 'rien'|'non_paye'|'partiel'|'trop_paye'|'solde' }
+```
+| Signature | Sémantique |
+|---|---|
+| `joursAbsenceNonJustifies(absences, employeId, mois) → int` | Absences du mois de cet employé avec `!justifiee` (une par jour au plus, par construction de l'id) |
+| `retenueAvance(avance, mois) → int` | 0 si `!actif` ou si `mois` est hors de `[debut, debut + mois − 1]`. Sinon, avec `k` = rang du mois (0-based), `b = floor(montant / n)`, `r = montant − b*n` : `b + (k < r ? 1 : 0)`. La somme des retenues égale exactement le montant. `30000/3` → 10000 ×3 ; `10000/3` → 3334, 3333, 3333 |
+| `fichePaie({employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses, absences, avances}) → FichePaie` | `primesManuelles` = Σ dépenses `prime` (employé, `periode === mois`) ; `paye` = Σ dépenses `salaire` + `acompte` + `prime` (employé, période) ; `retenueAbsence = arrondi(base * jours / 30)` (décision D6) ; `retenueAvances` = Σ `retenueAvance` ; `brut = base + primeEquipe + primesManuelles` ; `net = max(0, brut − retenueAbsence − retenueAvances)` ; `reste = net − paye`. Statut : `net = 0` et `paye = 0` → rien ; `paye = 0` → non_paye ; `reste > 0` → partiel ; `reste < 0` → trop_paye ; sinon solde. Les dépenses `avance_salaire` ne comptent pas dans `paye`. |
+| `ficheFigee(ligne: FichePaie, depenses) → FichePaie` | Garde base, primes et retenues figées ; recalcule `payeDzd`, `resteDzd` et `statut` à partir des dépenses |
+| `avertissementPaiement(fiche, montantDzd, categorie) → 'depassement'\|null` | `categorie ∈ {salaire, acompte}` et `payeDzd + montant > netDzd` |
+
+Exemple : base 40 000 ; 2 absences non justifiées → `arrondi(2666,67) = 2667` ; prime d'équipe 5 000 ; avance 30 000 sur 3 mois en cours → 10 000 ; brut 45 000 ; net 32 333 ; payé 20 000 → partiel, reste 12 333.
+
+### 7.15 `bonuses.js` — tâches et primes (mode Équipe)
+| Signature | Sémantique |
+|---|---|
+| `tachesParEmploye(operations, tachesPerf, du, au) → Map<employeId, int>` | +1 par opération réalisée (`STATUTS_REALISES`) avec `jourExecution ∈ [du, au]`, comptée pour `executePar` (l'id employé est égal au slug) ; + Σ `nombre` des `tachesPerf` de la période. `'inconnu'` est ignoré. |
+| `primePalier(points, bareme) → int` | `primeDzd` du plus haut palier avec `points ≥ min` (barème trié par `min`), sinon 0 |
+| `primesEquipe({employes, taches: Map, bareme, pctMin, pctMax, objectifs?}) → Map<employeId, {own, points, role: 'chef'\|'membre'\|'seul', chefId: string\|null, pct: number\|null, primeDzd}>` | **Chef** = employé actif ayant au moins un subordonné direct actif (`chefId` = lui). `points(chef) = own + own de tous ses descendants actifs` (parcours protégé contre les cycles : un id déjà visité est ignoré). `prime(chef) = primePalier(points)`, 0 si `sansPrime`. **Membre** = a un chef, n'est pas chef : `facteur = objectifMensuel > 0 ? min(1, own/objectif) : 0`, `pct = round1(pctMin + (pctMax − pctMin)*facteur)`, `prime = arrondi(prime(chef direct) * pct / 100)`, 0 si `sansPrime`. **Seul** (ni chef ni membre) → prime 0. Les tâches sans employé connu ne comptent pour personne. |
+| `simulation(pointsEquipe, nbMembres, pctMoyen, bareme) → {primeChef, primeMembre, coutTotal}` | `coutTotal = primeChef + primeMembre × nbMembres` |
+
+Exemple (barème par défaut) : Ryma chef (own 100) avec Douaa (own 80, objectif 100) et Wissem (own 70, objectif 0) → points 250 → Ryma 8 000 ; Douaa : facteur 0,8 → 74 % → 5 920 ; Wissem : 50 % → 4 000.
+
+### 7.16 `dashboard.js`
+| Signature | Sémantique |
+|---|---|
+| `chiffresAccueil({today, encaissements, clients, operations, comptesPub, reglages, aDecider: Array}) → Chiffres` | `Chiffres = { encaisse: {jourDzd, moisDzd}, aEncaisser: {totalDzd, nbARelancer}, sponsoring: {lancesAujourdhui, enAttente}, pub: {nbAlerte}, aDecider: {nb} }`. Formules du §6.4. Le tableau `encaissements` peut contenir plus que le mois en cours : la fonction filtre elle-même. |
+| `casADecider({today, operations, clients, reclamations, services, reglages}) → Array<Cas>` | `Cas = {type, ref: {col, id}, cle: string (i18n), vars: object, date: Jour}`. Types, dans cet ordre : `operation_probleme` (statut probleme) ; `reclamation_ouverte` ; `credit_depasse` (`creditMaxDzd > 0` et `soldeDzd > creditMaxDzd`) ; `marge_faible` (opération `en_attente` avec `margeParDollar < margeMinDzdParUsd`) ; `ecart_caisse` (service avec un écart ≠ 0 et `!ecartTraite`). Tri à l'intérieur d'un même type : le plus ancien d'abord. |
+| `aFaire({now, today, membre: slug\|null, operations, clients, comptesPub, servicesDuJour, reglages, max = 20}) → Array<Tache>` | `Tache = {type, priorite: int, ref: {col, id}\|null, cle, vars}`, triées par `priorite` puis ancienneté. Priorités : 1 `passation` (si `membre` est donné et `etatPassation ∈ {maintenant, en_retard}`) ; 2 `lancer` (opérations `en_attente`, les plus anciennes d'abord) ; 3 `verifier` (statut `lance`) ; 4 `payer_pub` (`etatCompte === 'a_payer'`) ; 5 `relancer` (les 5 premiers de `clientsARelancer`) ; 6 `fin_campagne` (statut lance ou verifie, `dernierJour ∈ {today, today + 1}`) ; 7 `cloturer` (statut `verifie` et campagne `finie`). La liste est tronquée à `max`. |
+
+### 7.17 `erreurs.js`
+`ErreurMetier`, `CODES` (liste du §2.5), `estErreurMetier(e) → bool`.
+
+---
+
+## 8. Contrat de `src/data`
+
+### 8.1 `sdk.js`
+Seul fichier qui importe `https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js`, `…/firebase-auth.js` et `…/firebase-firestore.js`. Il ré-exporte par leur nom : `initializeApp`, `getApp`, `deleteApp`, `getAuth`, `signInWithEmailAndPassword`, `signOut`, `onAuthStateChanged`, `createUserWithEmailAndPassword`, `connectAuthEmulator`, `initializeFirestore`, `persistentLocalCache`, `persistentMultipleTabManager`, `connectFirestoreEmulator`, `doc`, `collection`, `getDoc`, `getDocs`, `setDoc`, `updateDoc`, `deleteDoc`, `query`, `where`, `orderBy`, `limit`, `onSnapshot`, `runTransaction`, `writeBatch`. C'est le **point de substitution unique** pour les tests (une carte d'import peut le remplacer).
+
+### 8.2 `firebase.js`
+`export const app, auth, db`. `db = initializeFirestore(app, {localCache: persistentLocalCache({tabManager: persistentMultipleTabManager()})})`. Les émulateurs s'activent si `location.hostname ∈ {'localhost', '127.0.0.1'}` **et** si l'URL contient `?emu` : Firestore `127.0.0.1:8080`, Auth `http://127.0.0.1:9099`.
+
+### 8.3 `session.js`
+- `Session = {uid, email, nom, role, membre, langue, estAdmin: bool}`.
+- `connexion(email, motDePasse) → Promise<Session>`. Lève `ErreurMetier` : `connexion_refusee` (identifiants), `profil_absent` (pas de `users/{uid}` ; la fonction se déconnecte alors), `compte_inactif`.
+- `deconnexion() → Promise<void>`.
+- `surSession(cb: (Session|null) => void) → () => void`. Écoute aussi `users/{uid}` : un profil désactivé déconnecte l'utilisateur.
+- `changerLangue(langue) → Promise<void>`.
+- `sessionCourante() → Session|null` (synchrone).
+
+### 8.4 `repo.js` — dépôt générique
+```
+creerRepo(nomCollection: string) → Repo
+Repo.get(id) → Promise<Doc|null>
+Repo.list({ where?: Array<[champ, op, valeur]>, orderBy?: Array<[champ, 'asc'|'desc']>, limit?: int } = {}) → Promise<Doc[]>
+Repo.watch(options /* comme list */, cb: (docs: Doc[]) => void) → () => void
+Repo.create(data, { id? } = {}) → Promise<string>   // ajoute createdAt/By, updatedAt/By, source:'app' (si absent) ; id = options.id ?? nouvelId(PREFIXES[nomCollection])
+Repo.update(id, patch) → Promise<void>              // ajoute updatedAt/By
+Repo.remove(id) → Promise<void>
+export const repos = { users, settings, clients, offres, operations, encaissements, ventes, depenses, achatsUsd,
+  mouvementsCaisse, chargesFixes, comptesPub, pubPaiements, pixels, services, reclamations, employes,
+  contratsPaie, avancesSalaire, absences, tachesPerf, paieMois, journal, imports }
+```
+- `Doc = {id, ...data}`. Un `Timestamp` rencontré (donnée saisie à la main dans la console) est converti en ms.
+- Erreurs : `permission-denied` → `ErreurMetier('refuse')` ; `unavailable` → `('hors_ligne')` ; autre → `('inconnue', {cause})`.
+- Le repo **n'est pas** fait pour écrire de l'argent : les écritures qui touchent `operations`, `encaissements`, `ventes`, `depenses`, `achatsUsd`, `mouvementsCaisse` ou `clients.soldeDzd` passent **obligatoirement** par `metier.js`.
+
+### 8.5 `metier.js` — écritures transactionnelles
+Toutes les fonctions : (1) valident avec `core/validation` (une erreur lève `ErreurMetier`) ; (2) écrivent dans **une seule** transaction (`runTransaction`) ou un seul lot ; (3) ajoutent une ligne `journal` dans la même transaction ; (4) renvoient l'id créé ou `void`. L'uid et l'heure viennent de `session` et de `Date.now()`, lus **ici seulement**. Les avertissements sont calculés **avant** l'appel par l'UI, qui demande confirmation à l'utilisateur.
+
+| Fonction | Effets (dans la même transaction) | Action journal |
+|---|---|---|
+| `creerClient(saisie) → id` | normalise `nomRecherche` et `telKey` ; soldes à 0 | `client.creer` |
+| `modifierClient(id, patch)` | ignore `soldeDzd`, `soldeOuvertureDzd` | `client.modifier` |
+| `noterRelance(clientId, jour)` | `derniereRelance = jour` | `client.relance` |
+| `corrigerSoldeOuverture(clientId, nouveauDzd)` (admin) | recalcule `soldeDzd` (lecture des docs du client) | `client.ouverture` |
+| `enregistrerOperation(saisie, {paiement?: {caisse, montantDzd, montantUsdCents}}) → id` | lit le client ; crée l'opération (`nouvelleOperation`) ; crée l'encaissement éventuel (`operationId` renseigné) ; client : `nouveauSolde(+prix − paiement)` | `operation.creer` |
+| `changerStatut(opId, vers, params)` | lit l'opération et le client ; `transitionOperation` ; client : `nouveauSolde(effetDette)` | `operation.<vers>` |
+| `modifierOperation(opId, patch)` (admin) | si `prixDzd` ou `statut` changent, ajuste le solde du client de la différence | `operation.modifier` |
+| `supprimerOperation(opId)` (admin) | retire le prix du solde si l'opération comptait dans la dette | `operation.supprimer` |
+| `enregistrerEncaissement(saisie) → id` | crée ; client : `nouveauSolde(−montantDzd)` | `encaissement.creer` |
+| `supprimerEncaissement(id)` (admin) | client : `+montantDzd` | `encaissement.supprimer` |
+| `enregistrerVente(saisie, {paiement?}) → id` | vente + encaissement éventuel ; solde `+prix − paiement` | `vente.creer` |
+| `supprimerVente(id)` (admin) | solde `−prix` | `vente.supprimer` |
+| `enregistrerDepense(saisie) → id` | — | `depense.creer` |
+| `supprimerDepense(id)` (admin) | — | `depense.supprimer` |
+| `genererChargesFixes(mois) → int` (admin) | crée les dépenses `depensesChargesFixes` manquantes (lot) | `charges.generer` |
+| `enregistrerAchatUsd(saisie) → id` (admin) | `totalDzd` calculé par `totalDzdAchat` | `achat.creer` |
+| `supprimerAchatUsd(id)` (admin) | — | `achat.supprimer` |
+| `enregistrerMouvementCaisse(saisie) → id` (admin) | — | `caisse.mouvement` |
+| `nouveauDepartCaisses({depuis, liquideDzd, baridimobDzd, usdtCents})` (admin) | met à jour `settings.caisses` | `caisse.depart` |
+| `payerSalaire({employeId, periode, categorie, montantDzd, caisse, montantUsdCents, date, libelle}) → id` (admin) | dépense de paie | `paie.payer` |
+| `creerAvance({employeId, montantDzd, mois, debut, caisse, date}) → id` (admin) | `avancesSalaire` + dépense `avance_salaire` (`avanceId`, `periode = debut`) | `paie.avance` |
+| `figerPaie(mois, fiches: FichePaie[])` / `rouvrirPaie(mois, motif)` (admin) | `paieMois/{mois}` créé / supprimé | `paie.figer` / `paie.rouvrir` |
+| `majSoldePub(compteId, soldeDuUsdCents)` | `soldeMisAJourLe = now` | `pub.solde` |
+| `payerComptePub(compteId, {date, usdCents, note}) → id` | `pubPaiements` + `soldeDu = apresPaiement` | `pub.payer` |
+| `enregistrerRapportService(saisie) → id` | `services/{jour}_{membre}` via `preparerRapport` | `service.rapport` |
+| `confirmerPassation(serviceId)` | `passation.confirmeeLe/ParUid` | `service.passation` |
+| `ouvrirReclamation(saisie) → id` / `resoudreReclamation(id, resolution)` | copie `executePar` depuis l'opération | `reclamation.*` |
+| `recalculerSoldesClients() → {corriges: int}` (admin) | lit clients, opérations, ventes et encaissements ; corrige `soldeDzd` et `detteDepuis` (règle §6.1 ; si le solde reste > 0 et que `detteDepuis` existe, on la garde) par lots de 400 | `client.recalcul` |
+| `journaliser(action, col, refId, details)` | interne : ajoute à la transaction en cours | |
+
+**Atomicité** : une transaction Firestore relit le document client avant de l'écrire. Deux encaissements simultanés pour le même client sont donc sérialisés, et le cache reste exact.
+
+### 8.6 `utilisateurs.js`
+- `creerUtilisateur({email, motDePasse, nom, role, membre, langue}) → Promise<uid>` (admin) : crée une **application secondaire** (`initializeApp(firebaseConfig, 'creation-' + Date.now())`), appelle `createUserWithEmailAndPassword` sur son auth (la session admin reste intacte), écrit `users/{uid}` avec la session admin, puis `deleteApp(secondaire)`.
+- `modifierUtilisateur(uid, patch)`, `listerUtilisateurs()`.
+- On ne réinitialise pas un mot de passe depuis l'application : on passe par la console ou par l'e-mail de réinitialisation Firebase.
+
+### 8.7 `reglages.js`
+`lireReglages() → Promise<Reglages|null>` (fusionnés avec `DEFAUTS_REGLAGES` ; `null` si le document n'existe pas) ; `ecrireReglages(patch)` (admin, valide avec `validerReglages`) ; `initialiserReglages(today)` (admin, crée le document s'il est absent).
+
+### 8.8 `chargements.js` — lectures par écran
+| Fonction | Requêtes |
+|---|---|
+| `chargerAccueil(today, membre)` | clients (tous) ; opérations `statut ∈ ['en_attente','lance','verifie','probleme']` (`where in`) + `jourExecution == today` ; encaissements `date ≥ début du mois` ; comptesPub ; réclamations `statut == 'ouverte'` ; services `jour == today` ; services `ecartTraite == false` |
+| `chargerClients()` | clients (tous, triés côté client par `nomRecherche`) |
+| `chargerFicheClient(clientId)` | client ; opérations, ventes, encaissements et réclamations `where clientId ==` triés par `date desc` |
+| `chargerCaisses(reglages)` | encaissements, dépenses, achatsUsd, mouvementsCaisse `date ≥ depuis` ; opérations `jourExecution ≥ depuis` |
+| `chargerPeriode(du, au)` | opérations `jourExecution` dans la période ; ventes, dépenses, encaissements `date` dans la période |
+| `chargerPub()` | comptesPub, pixels, pubPaiements (les 50 derniers) |
+| `chargerEquipe(mois)` | opérations du mois (`jourExecution`) ; services du mois ; réclamations du mois ; tachesPerf ; employes ; et pour l'admin seulement : contratsPaie, avancesSalaire, absences, dépenses `categorie in CATEGORIES_PAIE` + `date`, `paieMois/{mois}` |
+
+Chaque fonction renvoie un objet nommé, par exemple `{clients, operations, encaissements, …}`, prêt pour les fonctions de `core`.
+
+### 8.9 `sauvegarde.js`
+`exporterTout() → Promise<object>` (admin) : `{format: 'hichem-crm', version: 1, exporteLe: Ms, collections: { [nom]: Doc[] } }` pour toutes les collections sauf `imports`. L'UI propose ensuite le téléchargement de `hichem-crm-sauvegarde-AAAA-MM-JJ.json`. Pour restaurer, on importe ce fichier (format **N**, §10.1).
+
+---
+
+## 9. Interface et i18n (résumé du contrat)
+
+- **Routeur** (`ui/app.js`) : `#/aujourdhui` (accueil), `#/clients`, `#/clients/{id}`, `#/argent`, `#/pub`, `#/equipe`, `#/reglages`, et `#/nouveau-sponsoring?client={id}` (formulaire). Si la session est absente, l'application affiche `connexion.js`.
+- **Écran** : chaque module exporte `async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void`, qui renvoie une fonction de nettoyage (désabonnements). `Ctx = {session, reglages, t, aller(route), toast(message, type?), confirmer(message) → Promise<bool>, now() → Ms, today() → Jour}`.
+- **Menu** : barre fixe en bas sur mobile, avec 6 boutons (icône + mot). L'équipe voit aussi « Réglages », réduit à la langue et à la déconnexion.
+- **Contenu de chaque entrée** :
+  1. *Aujourd'hui* : 5 tuiles-chiffres (§6.4), un très gros bouton « + Nouveau sponsoring », puis la liste « À faire » (chaque élément porte un bouton d'action directe : Lancer, Vérifier, Relancer…).
+  2. *Clients* : recherche, filtres `Tous | Dettes | Studio`, liste (nom, solde coloré), bouton « + Client ». La fiche montre le solde en gros, les boutons « Reçu de l'argent », « Nouveau sponsoring », « Relancer (WhatsApp) », puis l'historique (`historiqueClient`), les offres achetées et les réclamations.
+  3. *Argent* : onglets `Reçus | Dépenses | Dollars | Caisses`. Caisses : 3 soldes, livre par caisse, flux et résultat du mois.
+  4. *Pub* : comptes pub avec jauge (vert / orange à 80 % / rouge à 100 %), bouton « J'ai payé », solde dû modifiable ; pixels (liste, copier, coller une liste).
+  5. *Équipe* : `Fin de service` (formulaire + passation), `Indicateurs` (§7.12), `Performance`, puis pour l'admin `Paie` et `Primes`.
+  6. *Réglages* : taux, utilisateurs et rôles, sauvegarde (export), import de l'ancien CRM (aperçu → importer → rapport), langue.
+- **i18n** : `src/i18n/index.js` exporte `t(cle, vars?) → string` (repli : arabe → français → la clé elle-même), `langue() → 'fr'|'ar'`, `definirLangue(l)` (pose `document.documentElement.lang` et `dir = 'rtl'` pour l'arabe) et `formatDate(jour) → 'JJ/MM/AAAA'`. Les dictionnaires sont plats (`{'menu.aujourdhui': 'Aujourd\'hui', …}`), avec des clés en `domaine.sujet`. Préfixes réservés : `menu.`, `bouton.`, `statut.`, `caisse.`, `categorie.`, `erreur.`, `avert.`, `afaire.`, `decider.`, `relance.`, `indic.`. **Aucun texte visible ne s'écrit en dur dans `src/ui`.**
+
+---
+
+## 10. Contrat d'import de l'ancien CRM
+
+`src/import/index.js` : `preparerImport(texte: string, {nomFichier, now: Ms, uid: string, importExistant: bool}) → PlanImport` (pur, testable sous Node). Ensuite `ecrire.js` : `ecrireImport(plan, {onProgression?: (fait, total) => void, remplacerCaisses: bool}) → Promise<{idImport}>`.
+
+```
+PlanImport = {
+  format: 'A'|'B'|'C'|'D'|'E'|'F'|'N',
+  partiel: bool,
+  collections: { [nomNouvelleCollection]: Doc[] },    // docs complets, id compris, source:'import'
+  reglages: Partial<Reglages>,                         // taux, barème
+  ouvertureCaisses: { depuis: Jour, liquideDzd, baridimobDzd, usdtCents },
+  rapport: RapportImport
+}
+```
+
+### 10.1 Détection (`detecter.js`) : `detecterFormat(obj) → {format, partiel, donnees}`
+Dans l'ordre :
+1. `obj.format === 'hichem-crm'` → **N** (notre sauvegarde) : `donnees = obj.collections`, écrites telles quelles. Seule l'étape de dédoublonnage s'applique.
+2. `obj.data` est un objet et `obj.kind` ou `obj.counts` existe → **E** : `donnees = obj.data`.
+3. `obj.periode` et `obj._ext` existent → **F**, `partiel: true`. L'aperçu affiche alors « Fichier partiel : il ne remplace pas une sauvegarde complète ».
+4. `obj` contient un tableau `clients` ou `transactions` :
+   - **A** s'il a des clés techniques (`sync`, `session`, `currentTab`, `balances`, `syncQueue`, `lastUpdated`…) et que le texte n'est pas indenté (pas de `\n` dans les 200 premiers caractères) ;
+   - **C** s'il a des clés techniques, est indenté et contient l'en-tête de `backupData` (`ui`/`currentTab`) ; **D** pour la même forme indentée sans distinction possible. C et D se traitent comme A ; le nom du fichier aide (`backup_sponsor_manager_…` → C, `hichem-sponsor-backup.json` → D) ;
+   - **B** sinon (que des clés de données).
+5. Sinon : `ErreurMetier('import_format_inconnu')`. Si ni `clients` ni `transactions` n'est un tableau : `import_vide`.
+
+Pour F, `donnees._ext` tient lieu de `globalConfig.ext`.
+
+### 10.2 Nettoyage (`nettoyer.js`) : `nettoyer(donnees, format) → {base: AncienneBase, ignores: Array<{collection, id, raison}>}`
+- **Ignorés** (avec leur raison) : `_deleted === true` (`supprime`) ; id commençant par `demo_` (`demo`) ; id non sûr (`id_dangereux`) ; entrée de `sync.pendingDeletions` (`suppression_en_attente`) ; doc sans id (`sans_id`).
+- **Dédoublonnage** par (collection, id) : on garde le document dont `updatedAt || createdAt || 0` est le plus grand.
+- **To-do déjà validée** : une to-do dont la clé `clientId|createdAt` existe dans `transactions` est ignorée (`todo_validee`).
+- **Normalisations** :
+  - `offer.price` → `priceDzd` ; `employee.username` → `login` ; `client.note` → `notes` ;
+  - `payment.account` absent → déduit de `method` (`caisseDepuisMoyen`) ; vente `paidAccount` absent mais `paid` → `liquide` ; `status` absent → `active` ;
+  - dates : chaîne ISO → `slice(0, 10)`, ms → `jourDe` ;
+  - montants : `Number(x)`, `0` s'il n'est pas fini ;
+  - absences : `absences` à la racine, sinon `globalConfig.ext.absences`.
+- **Champs sensibles jamais repris** : `password`, `passwordHash`, `passwordSalt`, `paymentProof`, `globalConfig.ccp/baridimob/redotpay.id`, `clientToken`.
+- `caisseDepuisMoyen(texte) → 'liquide'|'baridimob'|'usdt'` (décision D2) : `normaliser(texte)` ∈ {`baridimob`, `ccp`, `virement`} → baridimob ; ∈ {`usdt`, `redotpay`} → usdt ; sinon liquide. Cette fonction unique sert pour `payments.method`, `paidAccount`, `expenses.account`, `employeePayments.method` et les versements studio.
+
+### 10.3 Recalcul des anciennes caisses (`ancien-calcul.js`)
+`anciennesCaisses(base) → {liquide: number /*DZD*/, baridimob: number /*DZD*/, usdt: number /*USD*/}` = solde **affiché** par l'ancien CRM = théorique (règles de l'ancien `FinanceCore.movements`, y compris `ledgerStart.inLedger`, les salaires liés, les ventes en problème payées et les versements studio) + `manualBalances`. Exemple de test (taux 250, pas de départ) : paiement 10 000 `ccp` ; vente payée liquide 30 000 / 100 $ active ; vente en problème non payée ; frais 2 000 ; achat 500 $ à 240 (120 000, baridimob) ; dépense USDT 10 $ → `{liquide: 28000, baridimob: −110000, usdt: 390}`.
+`ouvertureCaisses = {depuis: jourDe(now), liquideDzd: arrondi(liquide), baridimobDzd: arrondi(baridimob), usdtCents: arrondi(usdt*100)}`.
+
+### 10.4 Correspondance des données (`convertir.js`) : `convertir(base, {now, uid, reglagesAnciens}) → {collections, reglages, rapport}`
+Tous les documents produits portent `source: 'import'`, `createdBy = updatedBy = uid`, `updatedAt = now`, et `createdAt` = ancien `createdAt`, sinon `msDe(date, '12:00')`, sinon `now`.
+
+| Ancien | Nouveau | Règles |
+|---|---|---|
+| `clients` | `clients` (même id) | `nom=name` ; `telephone = phone \|\| whatsapp \|\| ''` ; `telKey` ; `instagram = instagramPropre(instagram \|\| social.instagram[0] \|\| '')` ; `notes = [notes, debtNote].filter(Boolean).join('\n')` ; `studio = !!studio` ; `archive=false` ; `soldeDzd = arrondi(unpaid)` ; `detteDepuis = soldeDzd > 0 ? (debtStartDate valide \|\| jourDe(now)) : null` ; `clientMeta` : `creditMaxDzd = arrondi(creditLimit)` si > 0, `promesse` si `promiseDate` valide, `derniereRelance = lastReminder.slice(0,10)` ; `soldeOuvertureDzd` : voir §10.5 |
+| `offers` | `offres` | `prixDzd = arrondi(priceDzd ?? price)` ; `budgetUsdCents = arrondi(costPerUnit*100)` ; `dureeJours = parseInt(duration)` borné à 1–365, 7 s'il est illisible ; `actif = true` |
+| `transactions` (vente) | `operations` (même id) | `statut` : `problem` → `probleme` (`erreur = {motif: 'Importé : problème', le: createdAt, parUid: uid}`, `nbErreurs = 1`) ; sinon (`active`, absent ou `completed`) → `lance` si la campagne n'est pas finie au jour de l'import, sinon `termine` (`termineLe = now`). `stockUsd = status !== 'completed'` (décision D8). `executePar = executantAncien(t)`. `dateExecution = completedAt \|\| createdAt \|\| msDe(date,'12:00')` ; `jourExecution = date` ; `commandeLe = createdAt \|\| dateExecution`. `prixDzd = arrondi(priceDzd)` ; `budgetUsdCents = arrondi(amount*100)` ; `tauxAchat = buyRate > 0 ? buyRate : legacyBuyRate \|\| rates.buy \|\| 255` ; `dureeJours = customDurationDays \|\| parseInt(duration) \|\| 7` ; `libelle = offerName \|\| 'Offre'` ; `plateforme = 'meta'` ; vérification à null ; `ancien = {id, status, paid, paidAccount, employeeName}` |
+| `transactions` payée (`paid` et `paidAccount ≠ 'avance'`) | + `encaissements` id `enc_{txId}` | `montantDzd = prixDzd`, `caisse = caisseDepuisMoyen(paidAccount)`, usdt → `montantUsdCents = dzdVersUsdCents(prix, usdtRate \|\| redotpay.rate \|\| 250)`, `date = date`, `operationId = txId`. Y compris pour les ventes en problème (l'argent a été reçu : décision D1) |
+| `transactions` `tx-emp-*` | `tachesPerf` id `tp_{id}` | `nombre = 1`, `employeId = employeAncien(employeeId)` |
+| `todoTransactions` | `operations` (même id) | `pending`/`in_progress` → `en_attente` (sans `dateExecution`) ; `completed` (OCR) → traité comme une vente active ; payée → encaissement `enc_{todoId}` comme ci-dessus |
+| `payments` | `encaissements` (même id) | `montantDzd = arrondi(amount)` (ignoré si ≤ 0 : `montant_invalide`), `caisse = caisseDepuisMoyen(account \|\| method)`, usdt → cents via `usdtRate \|\| redotpay.rate \|\| 250`, `note = [note, method].join(' · ')` |
+| `expenses` | `depenses` (même id) | **ignorés** si `id` commence par `exp_pay_` ou si `payrollPaymentId` est renseigné (la paie est reprise depuis `employeePayments`). `categorie = categorieAncienne(category)` : regex insensibles à la casse `/loyer/` → loyer, `/internet\|t[ée]l[ée]phone/` → internet_telephone, `/transport\|taxi\|carburant/` → transport, `/mat[ée]riel/` → materiel, `/pub/` → pub_interne, sinon autre ; `libelle = label \|\| category` ; `caisse = caisseDepuisMoyen(account)` ; une caisse usdt sans dollars connus est reprise en `liquide`, avec l'avertissement `frais_usdt_converti` |
+| `usdtExpenses` | `depenses` caisse usdt | `montantUsdCents = arrondi(amount*100)` ; `montantDzd = arrondi(costDzd > 0 ? costDzd : amount × (buyRate > 0 ? buyRate : legacyBuyRate \|\| 255))` ; `date = month valide ? month + '-01' : date` ; `categorie = 'pub_interne'` si la note contient « pub », sinon autre |
+| `recurringExpenses` | `chargesFixes` | `libelle = label \|\| note \|\| category` ; `caisse` (usdt → liquide) ; `jour = 1` ; `actif = true` |
+| `usdPurchases` | `achatsUsd` | `usdCents = arrondi(amount*100)` ; `taux = round2(rate)` ; `totalDzd = |amount×rate − totalDzd| ≤ 1 ? arrondi(totalDzd) : arrondi(amount×rate)` (sinon avertissement `achat_total_corrige`) ; un taux hors `TAUX_LIMITES` est repris tel quel avec l'avertissement `taux_impossible` ; `caisseDzd = dzdAccount === 'baridimob' ? 'baridimob' : 'liquide'` ; `fournisseur = source` |
+| `employees` | `employes` + `contratsPaie` | id = `executantDepuisNom(name \|\| login)` s'il est reconnu, sinon l'ancien id ; `chefId = employeAncien(managerId)` ; `objectifMensuel = ext.goals[id] \|\| 0` ; `actif = active !== false` ; `contratsPaie.salaireBaseDzd = arrondi(salary)`. Un document `employes/dirigeant` (`sansPrime: true`) est toujours créé |
+| `employeePayments` payés | `depenses` (même id) | type `salaire`/`acompte`/`prime` → catégorie identique ; `frais`/`autre` → `autre` (avec `employeId`) ; `periode = period \|\| date[0:7]` ; `caisse = caisseDepuisMoyen(method)` (usdt → cents via `redotpay.rate`). Les paiements **non payés** sont ignorés (`paie_planifiee`). Une note `avance adv-…` → catégorie `avance_salaire`, `avanceId` |
+| `ext.advances` | `avancesSalaire` (même id) | `mois = months`, `debut = startMonth`, `actif = true` |
+| `absences` + `ext.absenceMeta` | `absences/{empId}_{date}` | `justifiee = absenceMeta[id]?.justified === true` |
+| `adAccounts` | `comptesPub` (même id) | `plateforme = platform === 'tiktok' ? 'tiktok' : 'meta'` ; `idExterne = metaAdAccountId \|\| ''` ; seuil et dû repris de `ext.pubSuivi.accounts[id]` (×100) s'ils existent ; l'ancien `balance` interne n'est pas repris (avertissement `solde_interne_ignore`) |
+| `ext.pubSuivi.accounts` sans compte correspondant | `comptesPub` id `pub_{cle}` | |
+| `ext.pubSuivi.pixels` | `pixels` id `pix_{plat}_{id}` | |
+| `ext.studioBookings[].payments`, `ext.productShoots[].payments` | `ventes` `ven_{resaId}_{i}` + `encaissements` `enc_{resaId}_{i}` | Une vente de type studio/shooting, avec `prixDzd` = versement, et un encaissement du même montant (effet nul sur la dette, CA et historique justes). Client : `clientId`, sinon `telKey`, sinon le client technique `cli_studio_comptoir` (« Clients studio (comptoir) », `studio: true`) |
+| `globalConfig.rates`, `redotpay.rate`, `ext.primeRules`/`ext.team.scale` | `reglages` | `tauxAchat = rates.buy`, `tauxVente = rates.sell`, `tauxUsdt = redotpay.rate`, barème en points s'il est valide |
+| `openSponsors`, `openSponsorDays`, `studioSiteLinks`, `clientRequests`, `activityLog`, `quotes`, `creditNotes`, `prospects`, `hrFiles`, `hrLeaves`, `cashClosings`, `reconciliations`, `closures`, `budgets`, `customSection`, `metaEvents` | — | **Non repris** : seulement comptés dans `rapport.nonRepris`. Leur effet sur les dettes est conservé grâce à l'alignement du §10.5 |
+
+Fonctions de correspondance (exportées pour les tests) :
+- `executantDepuisNom(s) → slug|null` : `normaliser(s)` contient `douaa`/`doua` → douaa ; `ryma`/`rima` → ryma ; `wissem`/`wissam` → wissem ; `admin`/`hichem`/`dirigeant` → dirigeant.
+- `executantAncien(t) → slug|'inconnu'` : on essaie dans l'ordre `employeAncien(employeeId)` (si c'est un slug), puis `launchedByName`, `employeeName`, `handledByName`. Un `launchedById` null avec `launchedByName` égal à `'Admin'` donne `dirigeant`. Sinon `inconnu`.
+- `employeAncien(ancienId) → string|null` : id du nouvel employé correspondant.
+- Opération dont le client est introuvable : rattachée par `normaliser(clientName)` à un client existant, sinon à un client créé `cli_imp_{hex16 du nom}`, sinon à `cli_inconnu` (« Client inconnu »). Chaque cas est signalé dans le rapport (`client_cree`).
+
+### 10.5 Alignement des soldes (le résultat reste celui de l'ancien CRM)
+- **Clients** : pour chaque client importé, `soldeOuvertureDzd = soldeDzd(importé) − (Σ prix des opérations importées comptant dans la dette + Σ ventes importées − Σ encaissements importés)`. Après l'import, `soldeClient()` redonne exactement l'ancien `unpaid` arrondi, quels que soient le « nouveau départ », les sponsors ouverts ou les réservations studio de l'ancien CRM. En complément, le rapport liste `ecartsAnciens` : les clients dont l'ancien `unpaid` diffère de plus de 1 DA du recalcul de l'ancienne formule (§3.1 de l'ancien CRM, sans nouveau départ). C'est une information, rien de plus.
+- **Caisses** : `settings.caisses = ouvertureCaisses` (§10.3), avec `depuis` = jour de l'import, appliqué seulement si `remplacerCaisses` (par défaut `true` au premier import, `false` si un import `termine` existe déjà). Les documents importés étant exclus des caisses (§6.2), on ne compte rien deux fois.
+- Après l'écriture, `ecrire.js` appelle `metier.recalculerSoldesClients()`. Si de nouvelles données existent déjà dans le nouveau CRM, elles s'ajoutent correctement au solde repris.
+
+### 10.6 Aperçu et rapport
+```
+RapportImport = {
+  format, partiel, fichier, lu: { [ancienneCollection]: int },
+  aImporter: { [nouvelleCollection]: int },
+  ignores: Array<{collection, id, raison}>,         // raisons : supprime, demo, id_dangereux, suppression_en_attente,
+                                                    //   sans_id, todo_validee, doublon_id, paie_planifiee, montant_invalide, frais_paie_lie
+  avertissements: Array<{code, collection, id, details}>,
+        // codes : client_cree, executant_inconnu, achat_total_corrige, taux_impossible, frais_usdt_converti,
+        //         solde_interne_ignore, date_invalide_corrigee, montant_arrondi (écart d'arrondi > 0,5 DA)
+  doublonsClients: Array<{ids: [string, string], raison: 'meme_telephone'|'meme_nom'}>,   // proposés, jamais fusionnés
+  ecartsAnciens: Array<{clientId, nom, unpaid, recalcule}>,
+  caisses: { liquideDzd, baridimobDzd, usdtCents },
+  nonRepris: { [cle]: int },
+  totaux: { detteTotaleDzd, avancesTotalesDzd, nbClientsEnDette }
+}
+```
+`apercu(plan) → Array<{cle, nombre}>` donne les lignes lisibles de l'écran d'aperçu (« 412 clients », « 3 120 sponsorings »…). L'utilisateur voit l'aperçu, puis appuie sur « Importer » ou « Annuler ».
+
+### 10.7 Écriture (`ecrire.js`)
+Écriture par lots `writeBatch` de 400 documents (`set` complet, idempotent : relancer l'import réécrit les mêmes ids). Ordre : `settings` (fusion des taux, de `caisses` si `remplacerCaisses`), `employes`, `contratsPaie`, `clients`, `offres`, `comptesPub`, `pixels`, `operations`, `encaissements`, `ventes`, `depenses`, `achatsUsd`, `chargesFixes`, `absences`, `avancesSalaire`, `tachesPerf`, puis `imports/{id}` (rapport tronqué), puis `recalculerSoldesClients()`. En cas d'échec d'un lot, l'écriture s'arrête et `imports/{id}.etat = 'erreur'` (relancer est sans risque).
+
+---
+
+## 11. Plan des tests
+
+| Niveau | Où | Commande | Contenu minimal |
+|---|---|---|---|
+| Unitaires | `tests/unit/<module>.test.js` | `npm test` | **Chaque exemple chiffré de ce document** (§7 et §10.3) devient un test, plus les cas limites : `arrondi` des valeurs négatives, `lireDzd`/`lireUsdCents` (tableau du §7.2), `joursEntre` sur un changement d'année, février, `telKey`, campagne J−0/J+1, toutes les transitions (autorisées et interdites, avec le code d'erreur exact), `executant_requis` sans valeur par défaut, `verificateur_identique`, `motif_requis`, `retenueAvance` 10000/3, barème aux bornes (129/130), cycles hiérarchiques, `comptesEnAlerte` à 0,79/0,8/1, `lirePixels`, doublons dans et hors de la fenêtre, `historiqueClient` (dernier solde = `soldeClient`), `ledger` avec verrou `depuis` et docs importés exclus. Import : un fichier de chaque format A-F et N (fixtures synthétiques dans `tests/unit/fixtures/`, **aucune donnée réelle**), exclusions, `todo_validee`, alignement des soldes (le solde recalculé égale `unpaid`), `ancien-calcul` (exemple du §10.3), `caisseDepuisMoyen('CCP ')='baridimob'` |
+| Règles | `tests/rules/*.test.js` | `npm run test:rules` | Pour chaque collection : anonyme refusé ; connecté sans profil refusé ; équipe autorisée et refusée selon la matrice du §4.2 ; opérations : sans `executePar`, `executePar` hors liste, `enregistrePar` ≠ uid, lancement sans date, vérificateur = exécutant, vérification au nom d'un autre membre, problème sans motif, changement de prix par l'équipe, modification après `termine` ; argent : date avant `depuis`, usdt sans centimes, montant flottant, import par l'équipe ; users : auto-promotion, création de son propre profil, admin qui se rétrograde, changement de langue de soi ; services : rapport pour un autre membre, confirmation de passation seule autorisée ; paie illisible par l'équipe |
+| Bout en bout | `tests/e2e/run.mjs` | `npm run test:e2e` | Avec les émulateurs firestore + auth : amorçage de l'admin → réglages → création d'un compte équipe → client → sponsoring avec paiement immédiat (le solde reste 0) → lancement → vérification par un autre membre → problème → relance → encaissement → caisses attendues → rapport de fin de service et passation → indicateurs → import d'un fichier format B synthétique → soldes alignés |
+| Manuel mobile | navigateur 360 px | — | Les 6 écrans en français et en arabe (RTL), boutons ≥ 48 px, aucun défilement horizontal |
+
+Fixtures : objets construits dans les tests. **Aucune** copie de sauvegarde réelle dans le dépôt.
+
+---
+
+## 12. Répartition pour le travail en parallèle
+
+| Lot | Fichiers (propriétaire unique) | Dépend de |
+|---|---|---|
+| Core-1 | `constants`, `erreurs`, `money`, `dates`, `text`, `ids`, `validation` | — |
+| Core-2 | `debts`, `ledger`, `expenses`, `resultat`, `usd-purchases`, `ad-accounts` | Core-1 (signatures seulement) |
+| Core-3 | `operations`, `services`, `payroll`, `bonuses`, `dashboard` | Core-1, et `debts`/`ad-accounts`/`ledger` par leurs signatures |
+| Data | `src/data/*` | core (signatures) |
+| Import | `src/import/*` | core (signatures), `data/metier.recalculerSoldesClients` |
+| UI | `src/ui/*`, `assets/*`, `index.html`, `src/i18n/*` | tout, par les signatures |
+| Tests règles | `tests/rules/*` | `firestore.rules` |
+
+On ne modifie que les fichiers de son lot. Un besoin hors de son lot se traite dans ce document d'abord.
+
+---
+
+## 13. Décisions
+
+### 13.1 Les 9 incohérences de l'ancien CRM
+
+| # | Incohérence | Décision | Raison |
+|---|---|---|---|
+| D1 | Vente « problème » payée : comptée en caisse par un calcul, ignorée par l'autre | **L'argent reçu compte toujours en caisse.** La vente en problème sort de la dette, du CA et du stock USD. Comme l'encaissement est un document séparé, le client se retrouve avec une **avance**, et le cas apparaît dans « À décider » (rembourser ou relancer) | La caisse doit refléter l'argent physiquement présent. On n'efface pas un paiement : on décide quoi en faire |
+| D2 | `ccp` → liquide d'un côté, baridimob de l'autre | **Une seule fonction `caisseDepuisMoyen`** (ccp, virement, baridimob → baridimob ; usdt, redotpay → usdt ; sinon liquide). Le nouveau CRM ne stocke **que** les 3 codes de caisse, jamais un « moyen » libre | Une seule règle, et le CCP arrive bien sur le compte postal |
+| D3 | Fin de campagne : le code fait `date + durée`, le texte dit `date + durée − 1` | **`dernierJour = début + durée − 1`** (7 jours de diffusion = du 10 au 16). « Se termine aujourd'hui » le 16, campagne finie le 17 | C'est ce qui est annoncé au client ; le jour de lancement est un jour de diffusion |
+| D4 | Doublon de paiement : 60 s à un endroit, 120 s à l'autre | **Une seule fenêtre réglable, `doublonMinutes` = 15 min**, pour les sponsorings comme pour les encaissements. Même client + même montant (+ même offre ou même caisse). C'est un **avertissement** avec confirmation, jamais un blocage | 60-120 s laissait passer les ressaisies réelles ; un seul réglage reste compréhensible |
+| D5 | Le flux de trésorerie ignorait les dépenses en USDT | **Les dépenses USDT comptent dans les sorties**, pour leur valeur DZD (`montantDzd`, fixée à la saisie) | Une dépense est une dépense, quelle que soit la caisse ; les achats USD restent hors du net (ce sont des échanges, pas des dépenses) |
+| D6 | Journée de paie = base/30, même en février | **Gardé : base/30**, arrondi au dinar | Règle du « mois de 30 jours » courante en paie, prévisible pour l'équipe ; elle conserve le résultat de l'ancien CRM |
+| D7 | Deux règles de marge (40 DA/$ et 10 % du prix) | **Une seule : marge par dollar ≥ `margeMinDzdParUsd` (40)**, plus l'alerte « vente à perte ». Une marge faible est un avertissement à la saisie et un « cas à décider » tant que l'opération est en attente | La décision la plus récente (10/12/2026) ; un seul chiffre à retenir |
+| D8 | Ancien statut `completed` hors stock USD et hors contrôles | Importé en **`termine`** avec **`stockUsd = false`** : il compte dans le CA et l'historique, mais ne sort pas de dollars. Le nouveau CRM ne crée jamais de `stockUsd = false` | Reproduit fidèlement l'ancien calcul sans garder un statut fantôme |
+| D9 | Bilan « ventes impayées » : `!paid` seulement, sans les ventes payées par avance | **La notion de « vente impayée » disparaît** : la dette est un **solde par client** (§6.1). « Reste à encaisser » = Σ des soldes positifs | Plus de case « payé » à tenir à jour, plus de double comptage avance/paiement ; un seul chiffre juste |
+
+### 13.2 Autres décisions structurantes
+- **D10 — Dollars consommés au lancement** : le budget d'un sponsoring sort de la caisse USDT au lancement (`OPE`), comme dans l'ancien CRM. Le paiement d'une facture pub (seuil atteint) est une **trace** (`pubPaiements`) qui remet le solde dû à jour, sans mouvement de caisse : sinon les dollars seraient comptés deux fois.
+- **D11 — Dette dès la commande, CA au lancement** : une opération `en_attente` compte dans la dette (le client a commandé et le solde ne « saute » pas à la validation), mais n'entre dans le CA et le coût qu'une fois lancée.
+- **D12 — Verrou par date** : le « nouveau départ » et la « clôture » de l'ancien CRM sont remplacés par un seul mécanisme, `settings.caisses.depuis` (solde d'ouverture + verrou de saisie), appliqué aussi par les règles.
+- **D13 — Taux figés par construction** : chaque document en USDT porte à la fois les dinars et les centimes, et chaque sponsoring porte son `tauxAchat`. Un changement de taux ne modifie jamais le passé.
+- **D14 — Primes en mode Équipe seul** : c'est le mode par défaut de l'ancien CRM. Le mode « classique » (1 700 DA par tâche) et la prime d'encadrement disparaissent. Les tâches comptées pour les primes sont les sponsorings **réalisés** par la personne (`executePar`), plus les tâches manuelles.
+- **D15 — Paie = dépenses** : un versement de salaire est une dépense de catégorie paie, rien d'autre. Les paiements « planifiés non payés » n'existent plus : la fiche de paie affiche le reste à payer.
+- **D16 — Relance** : un client est « à relancer » s'il doit de l'argent, n'a pas de promesse en cours et n'a pas été relancé depuis `relanceEcartJours` (3) jours. Les tranches de ton restent 0-7 / 8-30 / > 30 jours.
+- **D17 — Non repris volontairement** : espace client public, prospects, devis et avoirs, RH détaillée, Meta Live, emails Meta, OCR, assistant IA, sponsors ouverts. Ces fonctions sortent du périmètre « 6 entrées » ; leurs effets sur l'argent sont conservés par l'alignement de l'import.
+- **D18 — Le cache de solde** est le seul chiffre stocké. Il est écrit uniquement en transaction et réparable par `recalculerSoldesClients`. Le contrôle `ecartsSoldes` est affiché à l'admin dans Réglages.
