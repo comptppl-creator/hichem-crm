@@ -1,18 +1,68 @@
-# Hichem CRM — nouveau CRM simple (Firestore)
+# Hichem CRM — le CRM simple
+
+Un CRM qui contrôle tout, avec **6 entrées de menu** seulement :
+
+1. **Aujourd'hui** : 5 chiffres + la liste « à faire »
+2. **Clients** : liste, fiche (historique, offres, dettes), filtres Dettes et Studio
+3. **Argent** : reçu, dépensé, dollars, caisses, résultat
+4. **Pub** : comptes pub, soldes à payer, alerte à 80 %, pixels
+5. **Équipe** : passation, compte rendu, indicateurs, performance, paie, primes
+6. **Réglages** : taux, utilisateurs, sauvegarde, import de l'ancien CRM
+
+Site statique (aucune étape de build), base de données **Firestore** (projet `new-crm-2027`), connexion par e-mail et mot de passe.
 
 ## État du projet
 - [x] Dépôt, configuration Firebase, outils de test (firebase-tools 13, émulateur)
 - [x] Inventaire de l'ancien CRM
-- [x] Architecture + règles Firestore
-- [ ] Interface (6 entrées)
-- [x] Logique métier de base (fondations, finance) + tests unitaires
-- [ ] Logique opérations/paie/primes : écrite, primes « classique » en cours
-- [x] Couche Firestore + tests émulateur (69 tests)
-- [x] Règles de sécurité + 830 tests de règles (revue adversaire faite, 9 failles corrigées)
-- [x] Import ancien CRM (module + 81 tests unitaires) ; test sur émulateur à faire
-- [ ] Import des anciennes données
-- [ ] Tests navigateur
-- [ ] Revue finale
+- [x] Architecture (`docs/ARCHITECTURE.md`) + règles Firestore
+- [x] Logique métier (dettes, caisses, dépenses, achats USD, comptes pub, sponsoring, paie, primes, accueil) + tests unitaires
+- [x] Couche Firestore + tests sur émulateur
+- [x] Règles de sécurité + tests de règles (autorisé ET refusé) + revue de failles
+- [x] Import de l'ancien CRM (module, tests unitaires, test sur émulateur, script de contrôle)
+- [x] Interface : accueil, Clients, Argent, Pub, Équipe, Réglages
+- [x] Tests navigateur (Chromium, émulateurs) par écran
+- [ ] Intégration finale et revue de code / sécurité
+- [ ] Rapport final
 
 ## Périmètre
-Les « demandes de sponsoring en ligne » (espace client public) de l'ancien CRM ne sont volontairement PAS reprises.
+Les « demandes de sponsoring en ligne » (espace client public) de l'ancien CRM ne sont volontairement **pas** reprises.
+
+## Mise en route (gestes à faire une seule fois)
+
+### 1. Publier les règles de sécurité Firestore (5 lignes)
+1. Ouvrir la [console Firebase](https://console.firebase.google.com) → projet `new-crm-2027` → **Firestore Database** → onglet **Règles**.
+2. Effacer le contenu et coller tout le fichier `firestore.rules` de ce dépôt.
+3. Cliquer **Publier**.
+4. Onglet **Index** : créer les index de `firestore.indexes.json` (ou, avec l'outil en ligne de commande : `npx firebase deploy --only firestore:rules,firestore:indexes --project new-crm-2027`).
+5. Vérifier : sans connexion, l'application ne doit rien afficher.
+
+### 2. Créer le premier administrateur
+Aucune règle ne permet de devenir admin sans l'être déjà : le premier compte se crée dans la console (détails : `docs/ARCHITECTURE.md` §4.3).
+1. Console → **Authentication** → *Ajouter un utilisateur* (e-mail + mot de passe) ; copier l'**UID**.
+2. Console → **Firestore** → collection `users` → document dont l'identifiant est cet UID : `nom`, `email`, `role` = `admin`, `membre` = `dirigeant`, `actif` = `true`, `langue` = `fr`.
+3. Ouvrir l'application, se connecter, puis **Créer les réglages** au premier passage. Les autres comptes se créent ensuite dans Réglages → Utilisateurs.
+
+### 3. Mettre le site en ligne (GitHub Pages)
+Dépôt → **Settings** → **Pages** → *Deploy from a branch* → branche `main`, dossier `/ (root)`. Le site est alors servi à l'adresse affichée par GitHub. Dans la console Firebase → Authentication → Paramètres → **Domaines autorisés**, ajouter ce domaine (`<compte>.github.io`).
+Tous les chemins du site sont relatifs : aucune autre configuration.
+
+### 4. Reprendre les anciennes données
+1. Dans l'**ancien** CRM : télécharger la sauvegarde (fichier `sponsor_hichem_backup_….json`).
+2. Dans le nouveau CRM : **Réglages → Importer mes anciennes données**, choisir le fichier.
+3. Lire l'**aperçu** (comptes par collection, avertissements, écarts de dette), puis confirmer. Les relances de l'import ne créent pas de doublons.
+4. Optionnel, pour comparer ancien et nouveau calcul sans rien écrire :
+   `node tools/controle-import.mjs chemin/vers/sauvegarde.json`
+   (code de sortie 0 = les dettes concordent, 2 = écart de dette). Réglages → Contrôle répare les soldes clients si besoin.
+
+## Pour les développeurs
+
+```
+npm install
+npm test             # tests unitaires (logique pure)
+npm run test:rules   # règles Firestore sur l'émulateur
+npm run test:e2e     # navigateur + base sur émulateurs
+npm run test:all
+```
+Les tests d'émulateur utilisent le projet factice `demo-crm` : aucune donnée réelle n'est touchée. Aller dans `docs/ARCHITECTURE.md` pour le schéma, les contrats de modules et les décisions.
+
+Arborescence : `src/core` (logique pure), `src/data` (Firestore), `src/import` (ancien CRM), `src/ui` (écrans), `src/i18n` (français, arabe partiel).
