@@ -1,0 +1,250 @@
+// =============================================================================
+// src/ui/aujourdhui.js — Écran 1 « Aujourd'hui » (question : « Qu'est-ce que je fais maintenant ? »).
+//
+// afficher(conteneur, ctx) → () => void
+//   - Gros bouton « Nouveau sponsoring » (→ #/nouveau-sponsoring).
+//   - Les chiffres du jour (§6.4) : 4 tuiles pour l'équipe, 5 pour l'admin (« À décider »).
+//   - « À décider » (admin) : core/dashboard.casADecider.
+//   - « À faire » : core/dashboard.aFaire, chaque ligne porte son action directe
+//     (Lancer, Vérifier, Clôturer ici même ; Relancer, Payer, Passation → écran concerné).
+//   - « Détails » replié : chiffres secondaires.
+// Données : src/data/chargements.chargerAccueil ; écritures : src/data/metier.changerStatut.
+// =============================================================================
+import * as C from './composants.js';
+import { t, formatDate, formatHeure } from '../i18n/index.js';
+import { formatDzd } from '../core/money.js';
+import { chiffresAccueil, casADecider, aFaire } from '../core/dashboard.js';
+import { comptesEnAlerte } from '../core/ad-accounts.js';
+
+const ACTIONS = {
+  passation: { libelle: 'bouton.passation', ton: 'alerte' },
+  lancer: { libelle: 'bouton.lancer', ton: 'info' },
+  verifier: { libelle: 'bouton.verifier', ton: 'info' },
+  payer_pub: { libelle: 'bouton.payer', ton: 'danger' },
+  relancer: { libelle: 'bouton.relancer', ton: 'alerte' },
+  fin_campagne: { libelle: 'bouton.voir', ton: 'neutre' },
+  cloturer: { libelle: 'bouton.cloturer', ton: 'neutre' },
+};
+
+export async function afficher(conteneur, ctx) {
+  let actif = true;
+  let metier = null;
+  const charger = async () => {
+    if (!actif) return;
+    C.vider(conteneur).append(entete(ctx, charger), boutonNouveau(), C.chargement());
+    try {
+      const [{ chargerAccueil }, m] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
+      metier = m;
+      const today = ctx.today();
+      const now = ctx.now();
+      const d = await chargerAccueil(today, ctx.session.membre ?? null);
+      if (!actif) return;
+      const aDecider = ctx.estAdmin
+        ? casADecider({ today, operations: d.operations, clients: d.clients, reclamations: d.reclamations, services: d.services, reglages: ctx.reglages })
+        : [];
+      const chiffres = chiffresAccueil({ today, encaissements: d.encaissements, clients: d.clients, operations: d.operations,
+        comptesPub: d.comptesPub, reglages: ctx.reglages, aDecider });
+      const taches = aFaire({ now, today, membre: ctx.session.membre ?? null, operations: d.operations, clients: d.clients,
+        comptesPub: d.comptesPub, servicesDuJour: d.servicesDuJour, reglages: ctx.reglages });
+      // (Node.append écrirait « null » : on filtre les sections absentes.)
+      C.vider(conteneur).append(...[
+        entete(ctx, charger),
+        boutonNouveau(),
+        sectionChiffres(ctx, chiffres),
+        ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d) : null,
+        sectionAFaire(ctx, taches, d, () => metier, charger),
+        sectionDetails(ctx, chiffres, d, now),
+      ].filter(Boolean));
+    } catch (e) {
+      if (!actif) return;
+      C.vider(conteneur).append(entete(ctx, charger), boutonNouveau(), C.erreurLisible(e, { reessayer: charger }));
+    }
+  };
+  await charger();
+  return () => { actif = false; };
+}
+
+function entete(ctx, recharger) {
+  const nom = ctx.session?.nom ? t('commun.bonjour', { nom: ctx.session.nom }) : '';
+  const date = formatDate(ctx.today());
+  return C.titreEcran(t('accueil.titre'), {
+    sousTitre: [nom, date].filter(Boolean).join(' · '),
+    actions: [C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: recharger, id: 'btn-actualiser' })],
+  });
+}
+
+function boutonNouveau() {
+  return C.lienBouton({ libelle: t('bouton.nouveau_sponsoring'), lien: '#/nouveau-sponsoring', taille: 'geant', icone: 'plus', plein: true, id: 'btn-nouveau-sponsoring' });
+}
+
+function sectionChiffres(ctx, ch) {
+  const tuiles = [
+    C.grosChiffre({ id: 'chiffre-encaisse', libelle: t('accueil.encaisse'), valeur: formatDzd(ch.encaisse.jourDzd),
+      detail: t('accueil.encaisse_detail', { montant: C.isoler(formatDzd(ch.encaisse.moisDzd)) }), ton: 'bon', lien: '#/argent', large: true }),
+    C.grosChiffre({ id: 'chiffre-a-encaisser', libelle: t('accueil.a_encaisser'), valeur: formatDzd(ch.aEncaisser.totalDzd),
+      detail: t('accueil.a_encaisser_detail', { n: ch.aEncaisser.nbARelancer }),
+      ton: ch.aEncaisser.nbARelancer > 0 ? 'alerte' : 'neutre', lien: '#/clients?filtre=dettes', large: true }),
+    C.grosChiffre({ id: 'chiffre-lances', libelle: t('accueil.lances'), valeur: String(ch.sponsoring.lancesAujourdhui),
+      detail: t('accueil.lances_detail', { n: ch.sponsoring.enAttente }), ton: ch.sponsoring.enAttente > 0 ? 'info' : 'neutre',
+      onClick: () => document.getElementById('a-faire')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }),
+    C.grosChiffre({ id: 'chiffre-pub', libelle: t('accueil.pub'), valeur: String(ch.pub.nbAlerte),
+      detail: t('accueil.pub_detail'), ton: ch.pub.nbAlerte > 0 ? 'danger' : 'neutre', lien: '#/pub' }),
+  ];
+  if (ctx.estAdmin) {
+    tuiles.push(C.grosChiffre({ id: 'chiffre-decider', libelle: t('accueil.decider'), valeur: String(ch.aDecider.nb),
+      detail: t('accueil.decider_detail'), ton: ch.aDecider.nb > 0 ? 'danger' : 'neutre',
+      onClick: ch.aDecider.nb > 0 ? () => document.getElementById('a-decider')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : null }));
+  }
+  return C.el('section', { class: 'section', aria: { label: t('accueil.chiffres') } }, C.grilleChiffres(tuiles));
+}
+
+/** Lien vers la fiche client d'une référence {col, id}, si on peut la retrouver. */
+function lienFiche(ref, d) {
+  if (!ref) return null;
+  if (ref.col === 'clients') return `#/clients/${encodeURIComponent(ref.id)}`;
+  if (ref.col === 'operations') {
+    const op = d.operations.find((o) => o.id === ref.id);
+    return op?.clientId ? `#/clients/${encodeURIComponent(op.clientId)}` : null;
+  }
+  if (ref.col === 'reclamations') {
+    const r = d.reclamations.find((x) => x.id === ref.id);
+    return r?.clientId ? `#/clients/${encodeURIComponent(r.clientId)}` : null;
+  }
+  if (ref.col === 'comptesPub') return '#/pub';
+  if (ref.col === 'services') return '#/equipe';
+  return null;
+}
+
+function texteDecider(cas) {
+  const v = C.varsLisibles(cas.vars);
+  const extra = {
+    solde: v.soldeDzd, plafond: v.creditMaxDzd, marge: cas.vars.margeParDollar, liquide: v.liquideDzd || '—', baridimob: v.baridimobDzd || '—',
+  };
+  const vars = { ...v, ...extra };
+  let detail = t(`${cas.cle}.detail`, vars);
+  if (cas.type === 'operation_probleme' && Number.isFinite(cas.vars.soldeClientDzd) && cas.vars.soldeClientDzd < 0) {
+    detail = `${detail} — ${t('decider.operation_probleme.avance')}`;
+  }
+  return { titre: t(cas.cle, vars), detail };
+}
+
+function sectionDecider(cas, d) {
+  return C.carte({
+    id: 'a-decider', titre: t('accueil.a_decider_titre'), ton: 'danger',
+    enfants: [C.liste(cas.map((c) => {
+      const { titre, detail } = texteDecider(c);
+      return C.ligneCliquable({ titre, detail, ton: c.type === 'marge_faible' || c.type === 'ecart_caisse' ? 'alerte' : 'danger', lien: lienFiche(c.ref, d) });
+    }), { etiquette: t('accueil.a_decider_titre') })],
+  });
+}
+
+function texteTache(tache) {
+  const v = C.varsLisibles(tache.vars);
+  const vars = {
+    ...v,
+    executant: v.executePar || t('executant.inconnu'),
+    attente: Number.isFinite(tache.vars.attenteMin) ? C.dureeLisible(tache.vars.attenteMin) : '—',
+    montant: v.soldeDzd || v.soldeDuUsdCents || '',
+    date: v.dernierJour || '',
+  };
+  let cleDetail = `${tache.cle}.detail`;
+  if (tache.type === 'relancer' && Number.isFinite(tache.vars.jours) && tache.vars.jours > 0) cleDetail = 'afaire.relancer.detail_jours';
+  return { titre: t(tache.cle, vars), detail: t(cleDetail, vars) };
+}
+
+function sectionAFaire(ctx, taches, d, metier, recharger) {
+  const lignes = taches.map((tache) => {
+    const { titre, detail } = texteTache(tache);
+    const conf = ACTIONS[tache.type] ?? { libelle: 'bouton.voir', ton: 'neutre' };
+    const lien = lienFiche(tache.ref, d);
+    return C.ligneCliquable({
+      titre, detail, ton: conf.ton, lien,
+      action: { libelle: t(conf.libelle), variante: tache.type === 'lancer' ? 'principal' : 'secondaire',
+        onClick: () => agir(ctx, tache, d, metier(), recharger, lien) },
+    });
+  });
+  return C.carte({
+    id: 'a-faire', titre: t('accueil.a_faire_titre'),
+    enfants: [C.liste(lignes, {
+      etiquette: t('accueil.a_faire_titre'),
+      vide: C.etatVide({ titre: t('accueil.a_faire_vide'), texte: t('accueil.a_faire_vide_detail'), icone: 'check' }),
+    })],
+  });
+}
+
+async function agir(ctx, tache, d, metier, recharger, lien) {
+  const op = tache.ref?.col === 'operations' ? d.operations.find((o) => o.id === tache.ref.id) : null;
+  const vars = { client: op?.clientNom ?? tache.vars.client ?? '', libelle: op?.libelle ?? tache.vars.libelle ?? '' };
+  try {
+    switch (tache.type) {
+      case 'lancer':
+        if (!(await ctx.confirmer(t('accueil.lancer_confirmer', vars), { titre: t('bouton.lancer'), ok: t('bouton.lancer') }))) return;
+        await metier.changerStatut(tache.ref.id, 'lance', { dateExecution: ctx.now() });
+        ctx.toast(t('accueil.lancer_ok'), 'succes');
+        break;
+      case 'verifier': {
+        const verifiePar = await choisirVerificateur(ctx, op ?? { executePar: tache.vars.executePar }, vars);
+        if (!verifiePar) return;
+        await metier.changerStatut(tache.ref.id, 'verifie', { verifiePar });
+        ctx.toast(t('accueil.verifier_ok'), 'succes');
+        break;
+      }
+      case 'cloturer':
+        if (!(await ctx.confirmer(t('accueil.cloturer_confirmer', vars), { titre: t('bouton.cloturer'), ok: t('bouton.cloturer') }))) return;
+        await metier.changerStatut(tache.ref.id, 'termine', {});
+        ctx.toast(t('accueil.cloturer_ok'), 'succes');
+        break;
+      case 'passation': ctx.aller('#/equipe/service'); return;
+      case 'payer_pub': ctx.aller('#/pub'); return;
+      default: if (lien) ctx.aller(lien); return;
+    }
+  } catch (e) {
+    ctx.toast(C.messageErreur(e), 'erreur');
+    return;
+  }
+  await recharger();
+}
+
+/**
+ * Demande « Vérifié par ». Un compte rattaché à un membre vérifie en son propre nom (règle Firestore) :
+ * on confirme simplement. Un compte partagé choisit dans la liste, sans valeur présélectionnée,
+ * en excluant l'exécutant.
+ */
+async function choisirVerificateur(ctx, op, vars) {
+  const texte = C.el('p', { class: 'modale-texte', text: t('accueil.verifier_texte', { ...vars, executant: C.libelleExecutant(op.executePar) || t('executant.inconnu') }) });
+  const membre = ctx.session?.membre ?? null;
+  if (membre) {
+    const ok = await C.ouvrirModale({
+      titre: t('accueil.verifier_titre'),
+      contenu: [texte, C.el('p', { class: 'modale-texte', text: t('accueil.verifier_soi', { membre: C.libelleExecutant(membre) }) })],
+      boutons: [{ libelle: t('bouton.verifier'), valeur: true, variante: 'principal' }, { libelle: t('bouton.annuler'), valeur: false, variante: 'discret' }],
+    });
+    return ok ? membre : null;
+  }
+  const choix = C.selecteurExecutant({ nom: 'verifiePar', libelle: t('champ.verifie_par'), aide: t('champ.verifie_par_aide'),
+    exclure: op.executePar ? [op.executePar] : [] });
+  return C.ouvrirModale({
+    titre: t('accueil.verifier_titre'),
+    contenu: [texte, choix.el],
+    boutons: [
+      { libelle: t('bouton.verifier'), variante: 'principal', valeur: 'ok',
+        avant: async () => { if (choix.lire()) return true; choix.erreur(t('erreur.verificateur_requis')); choix.focus(); return false; } },
+      { libelle: t('bouton.annuler'), valeur: null, variante: 'discret' },
+    ],
+  }).then((v) => (v === 'ok' ? choix.lire() : null));
+}
+
+function sectionDetails(ctx, ch, d, now) {
+  const alertes = comptesEnAlerte(d.comptesPub ?? [], ctx.reglages?.seuilAlertePub ?? 0.8);
+  const ligne = (libelle, valeur) => C.el('div', { class: 'kv' }, C.el('dt', { text: libelle }), C.el('dd', { text: valeur }));
+  return C.blocDetails(t('accueil.details'), [
+    C.el('dl', { class: 'kv-liste' },
+      ligne(t('accueil.details_mois'), C.isoler(formatDzd(ch.encaisse.moisDzd))),
+      ligne(t('accueil.details_en_attente'), String(ch.sponsoring.enAttente)),
+      ligne(t('accueil.details_relancer'), String(ch.aEncaisser.nbARelancer)),
+      ligne(t('accueil.details_pub'), alertes.length ? alertes.map((a) => a.compte.nom).join(', ') : t('commun.aucun'))),
+    C.el('p', { class: 'texte-discret', text: t('accueil.details_maj', { heure: formatHeure(now) }) }),
+  ]);
+}
+
+export const rendre = afficher;

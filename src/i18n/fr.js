@@ -31,7 +31,7 @@ export default {
   'menu.equipe': 'Équipe',
   'menu.reglages': 'Réglages',
   // Libellés courts de la barre du bas (téléphone)
-  'menu.court.aujourdhui': 'Aujourd’hui',
+  'menu.court.aujourdhui': 'Accueil',        // « Aujourd’hui » ne tient pas en 60 px
   'menu.court.clients': 'Clients',
   'menu.court.argent': 'Argent',
   'menu.court.pub': 'Pub',

@@ -1,0 +1,329 @@
+// =============================================================================
+// src/ui/app.js — Démarrage, session, routeur par hash, menu des 6 entrées.
+//
+// ROUTES (ARCHITECTURE §9)
+//   #/aujourdhui                    → aujourdhui.js     (accueil, route par défaut)
+//   #/clients                       → clients.js
+//   #/clients/{id}                  → client-fiche.js   (ctx.route.id = id)
+//   #/nouveau-sponsoring?client={id}→ operation-form.js (ctx.route.params.client)
+//   #/argent[/{sous}]               → argent.js         (ctx.route.sous = 'recus' | 'depenses' | …)
+//   #/pub[/{sous}]                  → pub.js
+//   #/equipe[/{sous}]               → equipe.js
+//   #/reglages[/{sous}]             → reglages.js
+//
+// CONTRAT D'UN ÉCRAN : le module exporte
+//   async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void
+// (l'alias `rendre` est aussi accepté). La fonction renvoyée est appelée quand on quitte l'écran
+// (désabonnements). Le conteneur est neuf à chaque affichage : s'il est détaché pendant un
+// chargement, l'écran peut continuer sans risque (rien ne s'affiche).
+//
+//   Ctx = { session, reglages, t, aller(route), toast(message, type?), confirmer(message, opts?) → Promise<bool>,
+//           now() → Ms, today() → Jour, estAdmin: bool, langue: 'fr'|'ar',
+//           route: { chemin, segments, params, id, sous },
+//           rafraichirReglages() → Promise<Reglages|null> }
+//
+// GARDE PAR RÔLE : une entrée `admin: true` dans ROUTES, ou une sous-route listée dans
+// SOUS_ROUTES_ADMIN (« equipe/paie »…), affiche « Réservé au responsable » à l'équipe.
+// Les autres développeurs AJOUTENT leurs sous-routes admin ici. Le vrai contrôle reste
+// firestore.rules : la garde évite seulement d'afficher un écran inutilisable.
+//
+// Firebase (src/data) est chargé dynamiquement : une panne réseau au démarrage
+// donne un écran d'erreur lisible avec « Réessayer », jamais une page blanche.
+// =============================================================================
+import { t, definirLangue, langue, langueMemorisee } from '../i18n/index.js';
+import * as C from './composants.js';
+import { jourDe } from '../core/dates.js';
+
+/** Les 6 entrées du menu, dans l'ordre. Ni plus, ni moins. */
+export const MENU = [
+  { cle: 'aujourdhui', icone: 'aujourdhui' },
+  { cle: 'clients', icone: 'clients' },
+  { cle: 'argent', icone: 'argent' },
+  { cle: 'pub', icone: 'pub' },
+  { cle: 'equipe', icone: 'equipe' },
+  { cle: 'reglages', icone: 'reglages' },
+];
+
+/** Table des routes : premier segment du hash → module + entrée de menu active. */
+export const ROUTES = {
+  'aujourdhui': { module: () => import('./aujourdhui.js'), menu: 'aujourdhui', titre: 'menu.aujourdhui' },
+  'clients': { module: () => import('./clients.js'), menu: 'clients', titre: 'menu.clients',
+    moduleId: () => import('./client-fiche.js'), titreId: 'ecran.fiche_client' },
+  'nouveau-sponsoring': { module: () => import('./operation-form.js'), menu: 'aujourdhui', titre: 'ecran.nouveau_sponsoring' },
+  'argent': { module: () => import('./argent.js'), menu: 'argent', titre: 'menu.argent', sousRoutes: true },
+  'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
+  'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },
+  'reglages': { module: () => import('./reglages.js'), menu: 'reglages', titre: 'menu.reglages', sousRoutes: true },
+};
+
+/** Sous-routes réservées à l'admin (« entrée/sous »). À compléter par chaque écran. */
+export const SOUS_ROUTES_ADMIN = new Set([
+  'equipe/paie', 'equipe/primes',
+  'reglages/taux', 'reglages/utilisateurs', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle',
+  'argent/dollars-achat', 'argent/ajustement',
+]);
+
+export const ROUTE_DEFAUT = 'aujourdhui';
+
+/** Découpe un hash « #/clients/abc?x=1 » → {chemin, segments, params, id, sous}. */
+export function lireRoute(hash) {
+  const brut = String(hash ?? '').replace(/^#\/?/, '');
+  const [chemin, requete = ''] = brut.split('?');
+  const segments = chemin.split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
+  const params = Object.fromEntries(new URLSearchParams(requete));
+  if (segments.length === 0) segments.push(ROUTE_DEFAUT);
+  const def = ROUTES[segments[0]];
+  return {
+    chemin: segments.join('/'),
+    segments,
+    params,
+    id: def?.moduleId ? (segments[1] ?? null) : null,
+    sous: def?.sousRoutes ? (segments[1] ?? null) : null,
+  };
+}
+
+/** L'utilisateur peut-il voir cette route ? */
+export function routeAutorisee(route, session) {
+  if (session?.estAdmin) return true;
+  const def = ROUTES[route.segments[0]];
+  if (def?.admin) return false;
+  if (route.segments.length >= 2 && SOUS_ROUTES_ADMIN.has(`${route.segments[0]}/${route.segments[1]}`)) return false;
+  return true;
+}
+
+// -----------------------------------------------------------------------------
+// État de l'application
+// -----------------------------------------------------------------------------
+const racine = typeof document !== 'undefined' ? document.getElementById('app') : null;
+const etat = {
+  vue: null,            // 'demarrage' | 'connexion' | 'premier' | 'app' | 'erreur'
+  session: null,
+  reglages: null,
+  data: null,           // { session: module, reglages: module }
+  nettoyage: null,      // fonction de nettoyage de l'écran courant
+  dejaNavigue: false,
+  elMenu: null, elContenu: null, elBarre: null,
+};
+
+const now = () => Date.now();
+const today = () => jourDe(Date.now());
+
+function aller(route) {
+  const r = String(route ?? '');
+  const cible = r.startsWith('#') ? r : `#/${r.replace(/^\/+/, '')}`;
+  if (location.hash === cible) afficherRoute(); else location.hash = cible;
+}
+
+function ctxDeBase() {
+  return {
+    session: etat.session, reglages: etat.reglages, t, aller, now, today,
+    toast: C.toast, confirmer: C.confirmer,
+    estAdmin: !!etat.session?.estAdmin, langue: langue(),
+    rafraichirReglages: async () => {
+      etat.reglages = await etat.data.reglages.lireReglages();
+      return etat.reglages;
+    },
+  };
+}
+
+function nettoyer() {
+  const n = etat.nettoyage;
+  etat.nettoyage = null;
+  if (typeof n === 'function') { try { n(); } catch { /* écran fautif ignoré */ } }
+}
+
+// -----------------------------------------------------------------------------
+// Démarrage
+// -----------------------------------------------------------------------------
+async function demarrer() {
+  definirLangue(langueMemorisee() ?? 'fr');
+  etat.vue = 'demarrage';
+  C.vider(racine).append(C.el('div', { class: 'page-centree' }, C.chargement(t('app.chargement'))));
+  try {
+    const [session, reglages] = await Promise.all([import('../data/session.js'), import('../data/reglages.js')]);
+    etat.data = { session, reglages };
+  } catch (e) {
+    afficherErreurDemarrage(e);
+    return;
+  }
+  etat.data.session.surSession((s) => { surChangementSession(s).catch(afficherErreurDemarrage); });
+  window.addEventListener('hashchange', () => { if (etat.vue === 'app') afficherRoute(); });
+  window.addEventListener('online', majHorsLigne);
+  window.addEventListener('offline', majHorsLigne);
+}
+
+function afficherErreurDemarrage(e) {
+  nettoyer();
+  etat.vue = 'erreur';
+  C.vider(racine).append(C.el('div', { class: 'page-centree' },
+    C.erreurLisible(e?.code ? e : { code: 'hors_ligne' }, {
+      titre: t('app.demarrage_erreur'),
+      reessayer: () => location.reload(),
+    }),
+    C.el('p', { class: 'etat-texte', text: t('app.demarrage_aide') })));
+}
+
+async function surChangementSession(s) {
+  if (!s) {
+    etat.session = null;
+    etat.reglages = null;
+    if (etat.vue === 'connexion') return; // garder le message d'erreur affiché
+    await afficherConnexion();
+    return;
+  }
+  const memeCompte = etat.session?.uid === s.uid;
+  const ancienne = etat.session;
+  etat.session = s;
+  if (s.langue && s.langue !== langue()) definirLangue(s.langue);
+  if (memeCompte && etat.vue === 'app') {
+    if (ancienne.langue !== s.langue || ancienne.role !== s.role || ancienne.nom !== s.nom) monterCoquille();
+    return;
+  }
+  etat.reglages = await etat.data.reglages.lireReglages();
+  if (etat.reglages === null) { await afficherPremierDemarrage(); return; }
+  monterCoquille();
+}
+
+async function afficherConnexion() {
+  nettoyer();
+  etat.vue = 'connexion';
+  const mod = await import('./connexion.js');
+  const conteneur = C.el('div', { class: 'page-connexion' });
+  C.vider(racine).append(conteneur);
+  etat.nettoyage = await mod.afficher(conteneur, {
+    t, toast: C.toast, langue: langue(),
+    connecter: (email, mdp) => etat.data.session.connexion(email, mdp),
+    changerLangue: (l) => { definirLangue(l); afficherConnexion(); },
+  }) ?? null;
+}
+
+async function afficherPremierDemarrage() {
+  nettoyer();
+  etat.vue = 'premier';
+  const mod = await import('./connexion.js');
+  const conteneur = C.el('div', { class: 'page-connexion' });
+  C.vider(racine).append(conteneur);
+  await mod.afficherPremierDemarrage(conteneur, {
+    t, session: etat.session, toast: C.toast,
+    initialiser: async () => {
+      await etat.data.reglages.initialiserReglages(today());
+      etat.reglages = await etat.data.reglages.lireReglages();
+      C.toast(t('premier.cree'), 'succes');
+      monterCoquille();
+    },
+    deconnexion: () => etat.data.session.deconnexion(),
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Coquille : barre du haut, menu, zone de contenu
+// -----------------------------------------------------------------------------
+function majHorsLigne() {
+  const b = document.getElementById('bandeau-hors-ligne');
+  if (b) b.hidden = navigator.onLine !== false;
+}
+
+async function basculerLangue() {
+  const nouvelle = langue() === 'ar' ? 'fr' : 'ar';
+  definirLangue(nouvelle);
+  if (etat.session) {
+    etat.session = { ...etat.session, langue: nouvelle };
+    etat.data.session.changerLangue(nouvelle).catch((e) => C.toast(C.messageErreur(e), 'erreur'));
+  }
+  monterCoquille();
+}
+
+async function seDeconnecter() {
+  if (!(await C.confirmer(t('app.deconnexion_confirmer'), { titre: t('bouton.deconnexion'), ok: t('bouton.deconnexion') }))) return;
+  nettoyer();
+  etat.vue = null;
+  try { await etat.data.session.deconnexion(); } catch (e) { C.toast(C.messageErreur(e), 'erreur'); }
+}
+
+function monterCoquille() {
+  nettoyer();
+  etat.vue = 'app';
+  const s = etat.session;
+  const marque = C.el('a', { class: 'marque', href: '#/aujourdhui' },
+    C.el('span', { class: 'marque-logo', aria: { hidden: 'true' }, text: 'HS' }),
+    C.el('span', { class: 'marque-nom', text: etat.reglages?.nomEntreprise || t('app.nom') }));
+  etat.elBarre = C.el('header', { class: 'barre-haut' },
+    marque,
+    C.el('div', { class: 'barre-outils' },
+      C.el('span', { class: 'barre-utilisateur', text: s?.nom || s?.email || '' }),
+      C.bouton({ libelle: t('bouton.langue_autre'), variante: 'discret', icone: 'langue', onClick: basculerLangue, titre: t('bouton.langue_aide'), id: 'btn-langue' }),
+      C.bouton({ libelle: t('bouton.deconnexion'), variante: 'discret', icone: 'deconnexion', onClick: seDeconnecter, id: 'btn-deconnexion' })));
+  etat.elMenu = C.el('nav', { class: 'menu', aria: { label: t('menu.titre') } },
+    C.el('ul', { class: 'menu-liste' }, MENU.map((m) => C.el('li', {},
+      C.el('a', { class: 'menu-lien', href: `#/${m.cle}`, data: { menu: m.cle } },
+        C.icone(m.icone, { taille: 26 }),
+        C.el('span', { class: 'menu-court', text: t(`menu.court.${m.cle}`) }),
+        C.el('span', { class: 'menu-long', text: t(`menu.${m.cle}`) }))))));
+  etat.elContenu = C.el('main', { id: 'contenu', class: 'contenu', tabIndex: -1 });
+  const bandeau = C.el('div', { id: 'bandeau-hors-ligne', class: 'bandeau-hors-ligne', hidden: true, attrs: { role: 'status' } },
+    C.icone('alerte', { taille: 20 }), C.el('span', { text: t('app.hors_ligne') }));
+  C.vider(racine).append(C.el('div', { class: 'coquille' },
+    C.el('a', { class: 'lien-evitement', href: '#contenu', text: t('app.aller_contenu'),
+      on: { click: (ev) => { ev.preventDefault(); etat.elContenu.focus(); } } }),
+    etat.elBarre, etat.elMenu, C.el('div', { class: 'zone' }, bandeau, etat.elContenu)));
+  majHorsLigne();
+  if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/aujourdhui');
+  afficherRoute();
+}
+
+let generation = 0;
+async function afficherRoute() {
+  if (etat.vue !== 'app' || !etat.elContenu) return;
+  const ma = ++generation;
+  nettoyer();
+  const route = lireRoute(location.hash);
+  const def = ROUTES[route.segments[0]];
+  // menu actif
+  for (const a of etat.elMenu.querySelectorAll('.menu-lien')) {
+    if (def && a.dataset.menu === def.menu) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  const conteneur = C.el('div', { class: 'ecran', data: { route: route.segments[0] } });
+  C.vider(etat.elContenu).append(conteneur);
+  window.scrollTo(0, 0);
+  const titre = def ? t(route.id && def.titreId ? def.titreId : def.titre) : t('commun.introuvable_titre');
+  document.title = `${titre} · ${t('app.nom')}`;
+
+  if (!def) {
+    conteneur.append(C.titreEcran(t('commun.introuvable_titre')),
+      C.etatVide({ titre: t('commun.introuvable_texte'), icone: 'info', action: { libelle: t('bouton.accueil'), lien: '#/aujourdhui' } }));
+    focaliserTitre(conteneur);
+    return;
+  }
+  if (!routeAutorisee(route, etat.session)) {
+    conteneur.append(C.titreEcran(titre),
+      C.etatVide({ titre: t('commun.reserve_titre'), texte: t('commun.reserve_texte'), icone: 'cadenas',
+        action: { libelle: t('bouton.accueil'), lien: '#/aujourdhui' } }));
+    focaliserTitre(conteneur);
+    return;
+  }
+  conteneur.append(C.chargement());
+  try {
+    const mod = await (route.id && def.moduleId ? def.moduleId() : def.module());
+    if (ma !== generation) return;
+    C.vider(conteneur);
+    const fn = mod.afficher ?? mod.rendre;
+    const nettoyage = await fn(conteneur, { ...ctxDeBase(), route });
+    if (ma !== generation) { if (typeof nettoyage === 'function') nettoyage(); return; }
+    etat.nettoyage = nettoyage ?? null;
+    focaliserTitre(conteneur);
+  } catch (e) {
+    if (ma !== generation) return;
+    console.error(e);
+    C.vider(conteneur).append(C.erreurLisible(e, { reessayer: () => afficherRoute() }));
+  }
+}
+
+function focaliserTitre(conteneur) {
+  if (!etat.dejaNavigue) { etat.dejaNavigue = true; return; }
+  const h = conteneur.querySelector('h1');
+  if (h) h.focus({ preventScroll: true });
+}
+
+// Démarre seulement dans la page (index.html contient <div id="app">) : importer ce module
+// ailleurs (tests) ne lance rien.
+if (racine) demarrer();
