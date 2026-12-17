@@ -1,17 +1,802 @@
 // =============================================================================
-// src/ui/reglages.js — EN ATTENTE (squelette posé par UI-A pour que le routeur fonctionne).
-// Écran 6 « Réglages » : taux, utilisateurs, sauvegarde, import ; pour l'équipe : langue et déconnexion seulement.
+// src/ui/reglages.js — Écran 6 « Réglages » (ARCHITECTURE §9, §8.6 à §8.9, §10).
 //
-// Contrat (voir src/ui/app.js) :
-//   export async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void
-//   (`rendre` est un alias accepté par le routeur.)
-// Briques : src/ui/composants.js. Textes : ajoutez vos clés dans src/i18n/fr.js (bloc préfixé).
+// Sous-écrans (ctx.route.sous), tous réservés à l'admin ; l'équipe ne voit que son compte :
+//   taux          taux de change, marge, seuil d'alerte pub, relances, doublons, nom
+//   passation     fenêtre de passation (16:00-16:30 par défaut)
+//   caisses       nouveau départ des caisses (verrou de date)
+//   primes        mode Équipe / classique, barèmes
+//   utilisateurs  comptes, rôles admin/équipe, liaison à un membre, création de compte
+//   membres       salariés : responsable, objectif, sans prime, salaire de base
+//   sauvegarde    export JSON complet
+//   import        « Importer mes anciennes données » : fichier → aperçu → confirmation → écriture → rapport
+//   controle      contrôles d'intégrité : écarts de soldes clients + réparation
+//
+// afficher(conteneur, ctx) → () => void ; `rendre` est un alias.
+// Briques : composants.js seulement (DOM sans innerHTML). Textes : t('reglages.*') et t('import.*').
+// La garde d'app.js (SOUS_ROUTES_ADMIN) ne liste pas toutes ces sous-routes : elle est donc refaite ici.
 // =============================================================================
-import { ecranBientot } from './composants.js';
-import { t } from '../i18n/index.js';
+import * as C from './composants.js';
+import { t, aCle, formatDate } from '../i18n/index.js';
+import { EXECUTANTS, TAUX_PLAUSIBLE } from '../core/constants.js';
+import { formatDzd, formatUsd, formatTaux, lireDzd, lireTaux, lireUsdCents } from '../core/money.js';
+import { estJour } from '../core/dates.js';
+import { ecartsSoldes, soldesClients } from '../core/debts.js';
+import { alertesCaisses, lignesCaisse, ouvertureDepuisReglages, soldes as soldesCaisses } from '../core/ledger.js';
+import { validerReglages, validerUtilisateur } from '../core/validation.js';
+import { nouvelId } from '../core/ids.js';
 
-export async function afficher(conteneur, ctx) {
-  ecranBientot(conteneur, t('ecran.reglages'));
+const ADMIN_SOUS = new Set(['taux', 'passation', 'caisses', 'primes', 'utilisateurs', 'membres', 'sauvegarde', 'import', 'controle']);
+
+// -----------------------------------------------------------------------------
+// Aides
+// -----------------------------------------------------------------------------
+let modulesData = null;
+function donnees() {
+  modulesData ??= Promise.all([
+    import('../data/repo.js'), import('../data/metier.js'), import('../data/reglages.js'),
+    import('../data/utilisateurs.js'), import('../data/sauvegarde.js'), import('../data/chargements.js'),
+  ]).then(([r, metier, reglages, utilisateurs, sauvegarde, chargements]) => ({ repos: r.repos, metier, reglages, utilisateurs, sauvegarde, chargements }))
+    .catch((e) => { modulesData = null; throw e; });
+  return modulesData;
 }
 
+const kv = (libelle, valeur, id) => C.el('div', { class: 'kv', id }, C.el('dt', { text: libelle }), ' ', C.el('dd', { text: valeur }));
+const liste_kv = (...lignes) => C.el('dl', { class: 'kv-liste' }, lignes.flat().filter(Boolean));
+const dzd = (n) => C.isoler(formatDzd(n));
+const nombre = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
+const optionsOuiNon = () => [{ valeur: 'non', libelle: t('bouton.non') }, { valeur: 'oui', libelle: t('bouton.oui') }];
+
+/** Champ « intitulé » : sépare des groupes de champs dans un formulaire. */
+function intitule(texte, nom) {
+  return { nom, el: C.el('h2', { class: 'carte-titre', text: texte }), lire: () => null, ecrire() {}, erreur() {}, focus() {} };
+}
+
+/** Écran simple : titre, contenu construit par `rendre(d)`, rechargeable. */
+async function monter(conteneur, ctx, { titre, sousTitre, retour = '#/reglages', actions, charger, rendre }) {
+  const vie = { actif: true };
+  const corps = C.el('div', { class: 'pile' });
+  C.vider(conteneur).append(C.titreEcran(titre, { sousTitre, retour, actions: actions?.(() => lancer()) }), corps);
+  async function lancer() {
+    C.vider(corps).append(C.chargement());
+    try {
+      const d = await donnees();
+      const data = charger ? await charger(d) : null;
+      if (!vie.actif) return;
+      C.vider(corps).append(...[].concat(rendre(data, d, lancer)).flat().filter(Boolean));
+    } catch (e) {
+      if (!vie.actif) return;
+      console.error(e);
+      C.vider(corps).append(C.erreurLisible(e, { reessayer: lancer }));
+    }
+  }
+  await lancer();
+  return () => { vie.actif = false; };
+}
+
+function modaleFormulaire({ titre, champs, ok, intro, enregistrer, valider }) {
+  const resume = C.el('div', { class: 'form-resume', hidden: true, tabIndex: -1, attrs: { role: 'alert' } });
+  const contenu = C.el('div', { class: 'formulaire' }, intro ? C.el('p', { class: 'modale-texte', text: intro }) : null, resume, champs.map((c) => c.el));
+  return C.ouvrirModale({
+    titre, contenu,
+    boutons: [
+      { libelle: ok, valeur: 'ok', variante: 'principal',
+        avant: async () => {
+          const v = Object.fromEntries(champs.map((c) => [c.nom, c.lire()]));
+          const manquants = champs.filter((c) => c.requis && (v[c.nom] === null || v[c.nom] === '')).map((c) => ({ champ: c.nom, code: 'requis' }));
+          const erreurs = manquants.length ? manquants : (valider?.(v) ?? []);
+          if (C.afficherErreurs(champs, erreurs, resume)) return false;
+          try { await enregistrer(v); return true; } catch (e) {
+            const champ = champs.find((c) => c.nom === e?.details?.champ);
+            if (champ) { champ.erreur(C.messageErreur(e)); champ.focus(); } else {
+              C.vider(resume).append(C.el('strong', { text: C.messageErreur(e) }));
+              resume.hidden = false; resume.focus();
+            }
+            return false;
+          }
+        } },
+      { libelle: t('bouton.annuler'), valeur: null, variante: 'discret' },
+    ],
+  }).then((v) => v === 'ok');
+}
+
+/** Déclenche le téléchargement d'un fichier texte construit en mémoire. */
+function telecharger(nom, contenu, type) {
+  const blob = new Blob([contenu], { type: `${type};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const a = C.el('a', { download: nom, class: 'visuellement-cache' });
+  a.href = url;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+// =============================================================================
+// Point d'entrée
+// =============================================================================
+const ECRANS = {
+  taux: ecranTaux, passation: ecranPassation, caisses: ecranCaisses, primes: ecranPrimes,
+  utilisateurs: ecranUtilisateurs, membres: ecranMembres, sauvegarde: ecranSauvegarde, import: ecranImport, controle: ecranControle,
+};
+
+export async function afficher(conteneur, ctx) {
+  const sous = ctx.route?.sous ?? null;
+  if (!sous) return ecranAccueil(conteneur, ctx);
+  if (!ECRANS[sous]) {
+    conteneur.append(C.titreEcran(t('commun.introuvable_titre'), { retour: '#/reglages' }),
+      C.etatVide({ titre: t('commun.introuvable_texte'), icone: 'info', action: { libelle: t('bouton.accueil'), lien: '#/aujourdhui' } }));
+    return undefined;
+  }
+  if (ADMIN_SOUS.has(sous) && !ctx.estAdmin) {
+    conteneur.append(C.titreEcran(t('menu.reglages'), { retour: '#/reglages' }),
+      C.etatVide({ titre: t('commun.reserve_titre'), texte: t('commun.reserve_texte'), icone: 'cadenas', action: { libelle: t('bouton.accueil'), lien: '#/aujourdhui' } }));
+    return undefined;
+  }
+  return ECRANS[sous](conteneur, ctx);
+}
 export const rendre = afficher;
+
+// =============================================================================
+// Accueil des réglages
+// =============================================================================
+async function ecranAccueil(conteneur, ctx) {
+  const s = ctx.session ?? {};
+  const compte = C.carte({
+    id: 'reglages-compte', titre: t('reglages.compte'),
+    enfants: [liste_kv(
+      kv(t('reglages.compte.nom'), s.nom || '—', 'compte-nom'),
+      kv(t('reglages.compte.email'), s.email || '—'),
+      kv(t('reglages.compte.role'), t(`reglages.role.${s.role === 'admin' ? 'admin' : 'equipe'}`), 'compte-role'),
+      kv(t('reglages.compte.membre'), s.membre ? C.libelleExecutant(s.membre) : t('reglages.aucun'), 'compte-membre')),
+    C.el('p', { class: 'texte-discret', text: t('reglages.compte.langue_aide') })],
+  });
+  const entrees = [
+    ['taux', 'reglages.taux.titre', 'reglages.taux.resume'],
+    ['passation', 'reglages.passation.titre', 'reglages.passation.resume'],
+    ['caisses', 'reglages.caisses.titre', 'reglages.caisses.resume'],
+    ['primes', 'reglages.primes.titre', 'reglages.primes.resume'],
+    ['utilisateurs', 'reglages.users.titre', 'reglages.users.resume'],
+    ['membres', 'reglages.membres.titre', 'reglages.membres.resume'],
+    ['sauvegarde', 'reglages.sauvegarde.titre', 'reglages.sauvegarde.resume'],
+    ['import', 'import.titre', 'import.resume'],
+    ['controle', 'reglages.controle.titre', 'reglages.controle.resume'],
+  ];
+  C.vider(conteneur).append(
+    C.titreEcran(t('menu.reglages'), { sousTitre: ctx.estAdmin ? t('reglages.sous_titre') : t('reglages.sous_titre_equipe') }),
+    C.el('div', { class: 'pile' },
+      compte,
+      ctx.estAdmin ? C.liste(entrees.map(([cle, titre, detail]) => C.ligneCliquable({ titre: t(titre), detail: t(detail), lien: `#/reglages/${cle}`, id: `reglages-lien-${cle}` })),
+        { etiquette: t('menu.reglages') }) : null));
+  return undefined;
+}
+
+// =============================================================================
+// Taux et seuils
+// =============================================================================
+async function ecranTaux(conteneur, ctx) {
+  const r = ctx.reglages;
+  const cAchat = C.champ({ nom: 'tauxAchat', libelle: t('reglages.taux.achat'), aide: t('reglages.taux.achat_aide'), requis: true, inputmode: 'decimal', valeur: formatTaux(r.tauxAchat) });
+  const cUsdt = C.champ({ nom: 'tauxUsdt', libelle: t('reglages.taux.usdt'), aide: t('reglages.taux.usdt_aide'), requis: true, inputmode: 'decimal', valeur: formatTaux(r.tauxUsdt) });
+  const cVente = C.champ({ nom: 'tauxVente', libelle: t('reglages.taux.vente'), aide: t('reglages.taux.vente_aide'), requis: true, inputmode: 'decimal', valeur: formatTaux(r.tauxVente) });
+  const cMarge = C.champ({ nom: 'margeMinDzdParUsd', libelle: t('reglages.taux.marge'), aide: t('reglages.taux.marge_aide'), requis: true, inputmode: 'numeric', valeur: String(r.margeMinDzdParUsd) });
+  const cSeuil = C.champ({ nom: 'seuilAlertePub', libelle: t('reglages.taux.seuil'), aide: t('reglages.taux.seuil_aide'), requis: true, inputmode: 'numeric', valeur: String(Math.round(r.seuilAlertePub * 100)) });
+  const cRelance = C.champ({ nom: 'relanceEcartJours', libelle: t('reglages.taux.relance'), aide: t('reglages.taux.relance_aide'), requis: true, inputmode: 'numeric', valeur: String(r.relanceEcartJours) });
+  const cDoublon = C.champ({ nom: 'doublonMinutes', libelle: t('reglages.taux.doublon'), aide: t('reglages.taux.doublon_aide'), requis: true, inputmode: 'numeric', valeur: String(r.doublonMinutes) });
+  const cNom = C.champ({ nom: 'nomEntreprise', libelle: t('reglages.taux.nom'), aide: t('reglages.taux.nom_aide'), requis: true, longueurMax: 60, valeur: r.nomEntreprise });
+
+  const lire = (v) => {
+    const erreurs = [];
+    const patch = {};
+    for (const [k, code] of [['tauxAchat', 'taux_invalide'], ['tauxUsdt', 'taux_invalide'], ['tauxVente', 'taux_invalide']]) {
+      const x = lireTaux(String(v[k] ?? '')); if (x === null) erreurs.push({ champ: k, code }); else patch[k] = x;
+    }
+    const m = lireDzd(String(v.margeMinDzdParUsd ?? '')); if (m === null) erreurs.push({ champ: 'margeMinDzdParUsd', code: 'montant_invalide' }); else patch.margeMinDzdParUsd = m;
+    const s = /^\d{1,3}$/.test(String(v.seuilAlertePub ?? '')) ? Number(v.seuilAlertePub) : NaN;
+    if (!(s >= 1 && s <= 100)) erreurs.push({ champ: 'seuilAlertePub', code: 'valeur_inconnue' }); else patch.seuilAlertePub = s / 100;
+    for (const k of ['relanceEcartJours', 'doublonMinutes']) {
+      if (!/^\d{1,4}$/.test(String(v[k] ?? ''))) erreurs.push({ champ: k, code: 'entier_attendu' }); else patch[k] = Number(v[k]);
+    }
+    patch.nomEntreprise = String(v.nomEntreprise ?? '').trim();
+    return { patch, erreurs };
+  };
+  return monter(conteneur, ctx, {
+    titre: t('reglages.taux.titre'), sousTitre: t('reglages.taux.sous_titre'),
+    rendre: (_, d) => {
+      const form = C.formulaire({
+        id: 'form-taux', champs: [cAchat, cUsdt, cVente, cMarge, cSeuil, cRelance, cDoublon, cNom],
+        valider: (v) => { const { patch, erreurs } = lire(v); return erreurs.length ? erreurs : validerReglages(patch).erreurs; },
+        onEnvoyer: async (v) => {
+          const { patch } = lire(v);
+          const hors = ['tauxAchat', 'tauxUsdt', 'tauxVente'].filter((k) => patch[k] < TAUX_PLAUSIBLE.min || patch[k] > TAUX_PLAUSIBLE.max);
+          if (hors.length && !(await ctx.confirmer(t('reglages.taux.invraisemblable', { min: TAUX_PLAUSIBLE.min, max: TAUX_PLAUSIBLE.max }), { ok: t('bouton.confirmer') }))) return;
+          await d.reglages.ecrireReglages(patch);
+          ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
+          ctx.toast(t('reglages.enregistre'), 'succes');
+        },
+      });
+      return C.carte({ enfants: [form.el] });
+    },
+  });
+}
+
+// =============================================================================
+// Passation
+// =============================================================================
+async function ecranPassation(conteneur, ctx) {
+  const p = ctx.reglages.passation;
+  const cDebut = C.champ({ nom: 'debut', libelle: t('reglages.passation.debut'), type: 'time', requis: true, valeur: p.debut });
+  const cFin = C.champ({ nom: 'fin', libelle: t('reglages.passation.fin'), type: 'time', requis: true, valeur: p.fin });
+  return monter(conteneur, ctx, {
+    titre: t('reglages.passation.titre'), sousTitre: t('reglages.passation.sous_titre'),
+    rendre: (_, d) => {
+      const form = C.formulaire({
+        id: 'form-passation', champs: [cDebut, cFin],
+        valider: (v) => validerReglages({ passation: { debut: v.debut, fin: v.fin } }).erreurs
+          .map((e) => ({ champ: e.champ.replace('passation.', ''), code: e.code })),
+        onEnvoyer: async (v) => {
+          await d.reglages.ecrireReglages({ passation: { debut: v.debut, fin: v.fin } });
+          ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
+          ctx.toast(t('reglages.enregistre'), 'succes');
+        },
+      });
+      return C.carte({ enfants: [C.el('p', { class: 'texte-discret', text: t('reglages.passation.aide') }), form.el] });
+    },
+  });
+}
+
+// =============================================================================
+// Caisses : nouveau départ
+// =============================================================================
+async function ecranCaisses(conteneur, ctx) {
+  const k = ctx.reglages.caisses; // valeurs de départ des champs ; la carte « actuel » relit ctx.reglages
+  const cDepuis = C.champ({ nom: 'depuis', libelle: t('reglages.caisses.depuis'), aide: t('reglages.caisses.depuis_aide'), type: 'date', requis: true, valeur: k.depuis ?? ctx.today() });
+  const cLiquide = C.champ({ nom: 'liquideDzd', libelle: t('reglages.caisses.liquide'), requis: true, inputmode: 'numeric', valeur: String(k.liquideDzd) });
+  const cBaridi = C.champ({ nom: 'baridimobDzd', libelle: t('reglages.caisses.baridimob'), requis: true, inputmode: 'numeric', valeur: String(k.baridimobDzd) });
+  const cUsdt = C.champ({ nom: 'usdtCents', libelle: t('reglages.caisses.usdt'), aide: t('reglages.caisses.usdt_aide'), requis: true, inputmode: 'decimal', valeur: String(k.usdtCents / 100).replace('.', ',') });
+  const lire = (v) => {
+    const erreurs = [];
+    const liquideDzd = lireDzd(String(v.liquideDzd ?? ''), { negatif: true });
+    const baridimobDzd = lireDzd(String(v.baridimobDzd ?? ''), { negatif: true });
+    const usdtCents = lireUsdCents(String(v.usdtCents ?? ''));
+    if (!estJour(v.depuis)) erreurs.push({ champ: 'depuis', code: 'date_invalide' });
+    if (liquideDzd === null) erreurs.push({ champ: 'liquideDzd', code: 'montant_invalide' });
+    if (baridimobDzd === null) erreurs.push({ champ: 'baridimobDzd', code: 'montant_invalide' });
+    if (usdtCents === null) erreurs.push({ champ: 'usdtCents', code: 'montant_invalide' });
+    return { erreurs, saisie: { depuis: v.depuis, liquideDzd, baridimobDzd, usdtCents } };
+  };
+  return monter(conteneur, ctx, {
+    titre: t('reglages.caisses.titre'), sousTitre: t('reglages.caisses.sous_titre'),
+    rendre: (_, d, recharger) => {
+      const k = ctx.reglages.caisses;
+      const form = C.formulaire({
+        id: 'form-caisses', champs: [cDepuis, cLiquide, cBaridi, cUsdt], libelleEnvoyer: t('reglages.caisses.valider'),
+        valider: (v) => lire(v).erreurs,
+        onEnvoyer: async (v) => {
+          if (!(await ctx.confirmer(t('reglages.caisses.confirmer', { depuis: formatDate(v.depuis) }), { danger: true, ok: t('reglages.caisses.valider') }))) return;
+          await d.metier.nouveauDepartCaisses(lire(v).saisie);
+          ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
+          ctx.toast(t('reglages.enregistre'), 'succes');
+          await recharger();
+        },
+      });
+      return [
+        C.carte({ id: 'caisses-actuel', titre: t('reglages.caisses.actuel'), enfants: [liste_kv(
+          kv(t('reglages.caisses.depuis'), formatDate(k.depuis)), kv(t('caisse.liquide'), dzd(k.liquideDzd)),
+          kv(t('caisse.baridimob'), dzd(k.baridimobDzd)), kv(t('caisse.usdt'), C.isoler(formatUsd(k.usdtCents))))] }),
+        C.carte({ ton: 'alerte', titre: t('reglages.caisses.nouveau'), sousTitre: t('reglages.caisses.avertissement'), enfants: [form.el] }),
+      ];
+    },
+  });
+}
+
+// =============================================================================
+// Primes
+// =============================================================================
+const NB_PALIERS = 4;
+function champsBareme(prefixe, bareme, unite) {
+  const champs = [];
+  for (let i = 0; i < NB_PALIERS; i += 1) {
+    const p = bareme?.[i];
+    champs.push(C.champ({ nom: `${prefixe}${i}min`, libelle: t('reglages.primes.palier_min', { n: i + 1, unite }), inputmode: 'numeric', valeur: p ? String(p.min) : '' }));
+    champs.push(C.champ({ nom: `${prefixe}${i}prime`, libelle: t('reglages.primes.palier_prime', { n: i + 1 }), inputmode: 'numeric', valeur: p ? String(p.primeDzd) : '' }));
+  }
+  return champs;
+}
+function lireBareme(prefixe, v, erreurs) {
+  const lignes = [];
+  for (let i = 0; i < NB_PALIERS; i += 1) {
+    const a = v[`${prefixe}${i}min`]; const b = v[`${prefixe}${i}prime`];
+    if (a === null && b === null) continue;
+    const min = a === null ? null : lireDzd(String(a)); const prime = b === null ? null : lireDzd(String(b));
+    if (min === null) erreurs.push({ champ: `${prefixe}${i}min`, code: a === null ? 'requis' : 'montant_invalide' });
+    if (prime === null) erreurs.push({ champ: `${prefixe}${i}prime`, code: b === null ? 'requis' : 'montant_invalide' });
+    if (min !== null && prime !== null) lignes.push({ min, primeDzd: prime });
+  }
+  return lignes.sort((x, y) => x.min - y.min);
+}
+function versChampPrimes(champ) {
+  const m = /^primes\.(bareme|classique\.bareme|classique\.encadrement\.bareme)\[(\d)\]\.(min|primeDzd)$/.exec(champ);
+  if (m) return `${{ bareme: 'eq', 'classique.bareme': 'cl', 'classique.encadrement.bareme': 'en' }[m[1]]}${m[2]}${m[3] === 'min' ? 'min' : 'prime'}`;
+  return { 'primes.mode': 'mode', 'primes.pctMin': 'pctMin', 'primes.pctMax': 'pctMax', 'primes.classique.tarifTacheDzd': 'clTarif',
+    'primes.classique.encadrement.actif': 'enActif', 'primes.classique.encadrement.tarifTacheDzd': 'enTarif',
+    'primes.classique.encadrement.objectifPrimeDzd': 'enObjectif', 'primes.bareme': 'eq0min', 'primes.classique.bareme': 'cl0min' }[champ] ?? champ;
+}
+
+async function ecranPrimes(conteneur, ctx) {
+  const p = ctx.reglages.primes;
+  const k = p.classique;
+  const e = k.encadrement;
+  const cMode = C.champ({ nom: 'mode', libelle: t('reglages.primes.mode'), aide: t('reglages.primes.mode_aide'), type: 'select', requis: true, valeur: p.mode,
+    options: ['equipe', 'classique'].map((m) => ({ valeur: m, libelle: t(`equipe.primes.mode.${m}`) })) });
+  const cPctMin = C.champ({ nom: 'pctMin', libelle: t('reglages.primes.pct_min'), inputmode: 'decimal', requis: true, valeur: String(p.pctMin) });
+  const cPctMax = C.champ({ nom: 'pctMax', libelle: t('reglages.primes.pct_max'), inputmode: 'decimal', requis: true, valeur: String(p.pctMax) });
+  const cTarif = C.champ({ nom: 'clTarif', libelle: t('reglages.primes.tarif'), inputmode: 'numeric', requis: true, valeur: String(k.tarifTacheDzd) });
+  const cEnActif = C.champ({ nom: 'enActif', libelle: t('reglages.primes.enc_actif'), type: 'select', requis: true, valeur: e.actif ? 'oui' : 'non', options: optionsOuiNon() });
+  const cEnTarif = C.champ({ nom: 'enTarif', libelle: t('reglages.primes.enc_tarif'), inputmode: 'numeric', requis: true, valeur: String(e.tarifTacheDzd) });
+  const cEnObj = C.champ({ nom: 'enObjectif', libelle: t('reglages.primes.enc_objectif'), inputmode: 'numeric', requis: true, valeur: String(e.objectifPrimeDzd) });
+  const champs = [
+    cMode,
+    intitule(t('reglages.primes.groupe_equipe'), 'g1'), cPctMin, cPctMax, ...champsBareme('eq', p.bareme, t('reglages.primes.unite_points')),
+    intitule(t('reglages.primes.groupe_classique'), 'g2'), cTarif, ...champsBareme('cl', k.bareme, t('reglages.primes.unite_gain')),
+    intitule(t('reglages.primes.groupe_encadrement'), 'g3'), cEnActif, cEnTarif, cEnObj, ...champsBareme('en', e.bareme, t('reglages.primes.unite_taches')),
+  ];
+  const lire = (v) => {
+    const erreurs = [];
+    const dec = (x, champ) => { const n = x === null ? NaN : Number(String(x).replace(',', '.')); if (!Number.isFinite(n)) { erreurs.push({ champ, code: 'montant_invalide' }); return null; } return n; };
+    const ent = (x, champ) => { const n = x === null ? null : lireDzd(String(x)); if (n === null) erreurs.push({ champ, code: 'montant_invalide' }); return n; };
+    const primes = {
+      mode: v.mode, pctMin: dec(v.pctMin, 'pctMin'), pctMax: dec(v.pctMax, 'pctMax'), bareme: lireBareme('eq', v, erreurs),
+      classique: {
+        tarifTacheDzd: ent(v.clTarif, 'clTarif'), bareme: lireBareme('cl', v, erreurs),
+        encadrement: { actif: v.enActif === 'oui', tarifTacheDzd: ent(v.enTarif, 'enTarif'), bareme: lireBareme('en', v, erreurs), objectifPrimeDzd: ent(v.enObjectif, 'enObjectif') },
+      },
+    };
+    return { primes, erreurs };
+  };
+  return monter(conteneur, ctx, {
+    titre: t('reglages.primes.titre'), sousTitre: t('reglages.primes.sous_titre'),
+    rendre: (_, d) => {
+      const form = C.formulaire({
+        id: 'form-primes', champs,
+        valider: (v) => {
+          const { primes, erreurs } = lire(v);
+          if (erreurs.length) return erreurs;
+          return validerReglages({ primes }).erreurs.map((x) => ({ champ: versChampPrimes(x.champ), code: x.code }));
+        },
+        onEnvoyer: async (v) => {
+          await d.reglages.ecrireReglages({ primes: lire(v).primes });
+          ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
+          ctx.toast(t('reglages.enregistre'), 'succes');
+        },
+      });
+      return C.carte({ enfants: [C.el('p', { class: 'texte-discret', text: t('reglages.primes.aide') }), form.el] });
+    },
+  });
+}
+
+// =============================================================================
+// Utilisateurs et rôles
+// =============================================================================
+const optionsMembres = () => EXECUTANTS.map((m) => ({ valeur: m, libelle: C.libelleExecutant(m) }));
+const optionsRoles = () => ['admin', 'equipe'].map((r) => ({ valeur: r, libelle: t(`reglages.role.${r}`) }));
+const optionsLangues = () => [{ valeur: 'fr', libelle: t('reglages.langue.fr') }, { valeur: 'ar', libelle: t('reglages.langue.ar') }];
+function champMembre(valeur) {
+  const c = C.champ({ nom: 'membre', libelle: t('reglages.users.membre'), aide: t('reglages.users.membre_aide'), type: 'select', valeur: valeur ?? '', options: optionsMembres() });
+  c.input.firstElementChild.textContent = t('reglages.aucun');
+  return c;
+}
+
+async function ecranUtilisateurs(conteneur, ctx) {
+  return monter(conteneur, ctx, {
+    titre: t('reglages.users.titre'), sousTitre: t('reglages.users.sous_titre'),
+    charger: (d) => d.utilisateurs.listerUtilisateurs(),
+    rendre: (users, d, recharger) => {
+      const tri = users.slice().sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
+      const lignes = tri.map((u) => C.ligneCliquable({
+        id: `user-${u.id}`, titre: `${u.nom}${u.id === ctx.session.uid ? ` (${t('reglages.users.moi')})` : ''}`,
+        detail: [u.email, u.membre ? t('reglages.users.lie', { membre: C.libelleExecutant(u.membre) }) : t('reglages.users.partage')].join(' — '),
+        ton: u.actif ? (u.role === 'admin' ? 'info' : 'neutre') : 'danger',
+        badge: C.badge(u.actif ? t(`reglages.role.${u.role}`) : t('reglages.users.desactive'), u.actif ? (u.role === 'admin' ? 'info' : 'neutre') : 'danger'),
+        onClick: () => modifier(u, d, ctx, recharger),
+      }));
+      // ----- Création -----
+      const cNom = C.champ({ nom: 'nom', libelle: t('reglages.users.nom'), requis: true, longueurMax: 60, autocomplete: 'off' });
+      const cEmail = C.champ({ nom: 'email', libelle: t('reglages.users.email'), type: 'email', requis: true, inputmode: 'email', autocomplete: 'off' });
+      const cMdp = C.champ({ nom: 'motDePasse', libelle: t('reglages.users.mdp'), aide: t('reglages.users.mdp_aide'), type: 'password', requis: true, autocomplete: 'new-password' });
+      const cRole = C.champ({ nom: 'role', libelle: t('reglages.users.role'), aide: t('reglages.users.role_aide'), type: 'select', requis: true, options: optionsRoles() });
+      const cMembre = champMembre('');
+      const cLangue = C.champ({ nom: 'langue', libelle: t('reglages.users.langue'), type: 'select', valeur: 'fr', options: optionsLangues() });
+      const form = C.formulaire({
+        id: 'form-utilisateur', champs: [cNom, cEmail, cMdp, cRole, cMembre, cLangue], libelleEnvoyer: t('reglages.users.creer'),
+        valider: (v) => validerUtilisateur({ ...v, membre: v.membre ?? null, langue: v.langue ?? 'fr' }, { creation: true }).erreurs,
+        onEnvoyer: async (v) => {
+          await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: v.membre ?? null, langue: v.langue ?? 'fr' });
+          ctx.toast(t('reglages.users.cree', { nom: v.nom }), 'succes');
+          await recharger();
+        },
+      });
+      return [
+        C.carte({ id: 'users-liste', titre: t('reglages.users.liste'), sousTitre: t('reglages.users.liste_aide'), enfants: [C.liste(lignes, { vide: t('reglages.users.vide'), etiquette: t('reglages.users.liste') })] }),
+        C.blocDetails(t('reglages.users.nouveau'), [C.el('p', { class: 'texte-discret', text: t('reglages.users.nouveau_aide') }), form.el]),
+      ];
+    },
+  });
+}
+
+async function modifier(u, d, ctx, recharger) {
+  const moi = u.id === ctx.session.uid;
+  const cNom = C.champ({ nom: 'nom', libelle: t('reglages.users.nom'), requis: true, longueurMax: 60, valeur: u.nom });
+  const cRole = C.champ({ nom: 'role', libelle: t('reglages.users.role'), type: 'select', requis: true, valeur: u.role, options: optionsRoles() });
+  const cMembre = champMembre(u.membre);
+  const cActif = C.champ({ nom: 'actif', libelle: t('reglages.users.actif'), type: 'select', requis: true, valeur: u.actif ? 'oui' : 'non', options: optionsOuiNon() });
+  const cLangue = C.champ({ nom: 'langue', libelle: t('reglages.users.langue'), type: 'select', valeur: u.langue ?? 'fr', options: optionsLangues() });
+  const champs = moi ? [cNom, cMembre, cLangue] : [cNom, cRole, cMembre, cActif, cLangue];
+  const ok = await modaleFormulaire({
+    titre: t('reglages.users.modifier', { nom: u.nom }), champs, ok: t('bouton.enregistrer'),
+    intro: moi ? t('reglages.users.moi_aide') : u.email,
+    valider: (v) => validerUtilisateur({ ...u, ...v, role: v.role ?? u.role, membre: v.membre ?? null, langue: v.langue ?? 'fr' }, { creation: false }).erreurs,
+    enregistrer: (v) => d.utilisateurs.modifierUtilisateur(u.id, moi
+      ? { nom: v.nom, membre: v.membre ?? null, langue: v.langue ?? 'fr' }
+      : { nom: v.nom, role: v.role, membre: v.membre ?? null, actif: v.actif === 'oui', langue: v.langue ?? 'fr' }),
+  });
+  if (ok) { ctx.toast(t('reglages.enregistre'), 'succes'); await recharger(); }
+}
+
+// =============================================================================
+// Membres de l'équipe (salariés)
+// =============================================================================
+async function ecranMembres(conteneur, ctx) {
+  return monter(conteneur, ctx, {
+    titre: t('reglages.membres.titre'), sousTitre: t('reglages.membres.sous_titre'),
+    charger: async (d) => {
+      const [employes, contrats] = await Promise.all([d.repos.employes.list(), d.repos.contratsPaie.list()]);
+      return { employes, contrats };
+    },
+    rendre: ({ employes, contrats }, d, recharger) => {
+      const manquants = EXECUTANTS.filter((m) => !employes.some((e) => e.id === m));
+      const salaire = (id) => contrats.find((c) => c.id === id)?.salaireBaseDzd ?? 0;
+      const nomDe = (id) => employes.find((e) => e.id === id)?.nom ?? id;
+      const lignes = employes.slice().sort((a, b) => String(a.nom).localeCompare(String(b.nom))).map((e) => C.ligneCliquable({
+        id: `membre-${e.id}`, titre: e.nom,
+        detail: [e.chefId ? t('reglages.membres.chef_detail', { chef: nomDe(e.chefId) }) : null,
+          t('reglages.membres.objectif_detail', { n: e.objectifMensuel ?? 0 }), e.sansPrime ? t('reglages.membres.sans_prime') : null,
+          t('reglages.membres.salaire_detail', { montant: dzd(salaire(e.id)) })].filter(Boolean).join(' — '),
+        ton: e.actif === false ? 'danger' : 'neutre', badge: e.actif === false ? C.badge(t('reglages.membres.inactif'), 'danger') : null,
+        onClick: () => modifierMembre(e, employes, salaire(e.id), contrats.some((c) => c.id === e.id), d, ctx, recharger),
+      }));
+      const ajouts = manquants.map((m) => C.bouton({
+        libelle: t('reglages.membres.ajouter_executant', { nom: C.libelleExecutant(m) }), variante: 'secondaire', id: `btn-ajouter-${m}`,
+        onClick: async () => {
+          try {
+            await d.repos.employes.create({ nom: C.libelleExecutant(m), actif: true, chefId: null, objectifMensuel: 0, sansPrime: m === 'dirigeant' }, { id: m });
+            ctx.toast(t('reglages.membres.ajoute'), 'succes'); await recharger();
+          } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+        },
+      }));
+      const cNom = C.champ({ nom: 'nom', libelle: t('reglages.membres.nom'), requis: true, longueurMax: 60 });
+      const form = C.formulaire({
+        id: 'form-salarie', champs: [cNom], libelleEnvoyer: t('reglages.membres.ajouter_salarie'),
+        onEnvoyer: async (v) => {
+          await d.repos.employes.create({ nom: v.nom, actif: true, chefId: null, objectifMensuel: 0, sansPrime: false }, { id: nouvelId('emp') });
+          ctx.toast(t('reglages.membres.ajoute'), 'succes'); await recharger();
+        },
+      });
+      return [
+        C.carte({ id: 'membres-liste', titre: t('reglages.membres.liste'), sousTitre: t('reglages.membres.liste_aide'),
+          enfants: [C.liste(lignes, { vide: t('reglages.membres.vide'), etiquette: t('reglages.membres.liste') }), manquants.length ? C.el('div', { class: 'pile' }, ajouts) : null] }),
+        C.blocDetails(t('reglages.membres.ajouter_salarie'), [form.el]),
+      ];
+    },
+  });
+}
+
+async function modifierMembre(e, employes, salaireActuel, aContrat, d, ctx, recharger) {
+  const cNom = C.champ({ nom: 'nom', libelle: t('reglages.membres.nom'), requis: true, longueurMax: 60, valeur: e.nom });
+  const cActif = C.champ({ nom: 'actif', libelle: t('reglages.membres.actif'), type: 'select', requis: true, valeur: e.actif === false ? 'non' : 'oui', options: optionsOuiNon() });
+  const cChef = C.champ({ nom: 'chefId', libelle: t('reglages.membres.chef'), aide: t('reglages.membres.chef_aide'), type: 'select', valeur: e.chefId ?? '',
+    options: employes.filter((x) => x.id !== e.id).map((x) => ({ valeur: x.id, libelle: x.nom })) });
+  cChef.input.firstElementChild.textContent = t('reglages.aucun');
+  const cObjectif = C.champ({ nom: 'objectifMensuel', libelle: t('reglages.membres.objectif'), aide: t('reglages.membres.objectif_aide'), requis: true, inputmode: 'numeric', valeur: String(e.objectifMensuel ?? 0) });
+  const cSans = C.champ({ nom: 'sansPrime', libelle: t('reglages.membres.sans_prime_label'), type: 'select', requis: true, valeur: e.sansPrime ? 'oui' : 'non', options: optionsOuiNon() });
+  const cSalaire = C.champ({ nom: 'salaireBaseDzd', libelle: t('reglages.membres.salaire'), aide: t('reglages.membres.salaire_aide'), requis: true, inputmode: 'numeric', valeur: String(salaireActuel) });
+  const ok = await modaleFormulaire({
+    titre: t('reglages.membres.modifier', { nom: e.nom }), champs: [cNom, cActif, cChef, cObjectif, cSans, cSalaire], ok: t('bouton.enregistrer'),
+    valider: (v) => {
+      const err = [];
+      if (!/^\d{1,5}$/.test(String(v.objectifMensuel ?? ''))) err.push({ champ: 'objectifMensuel', code: 'entier_attendu' });
+      if (lireDzd(String(v.salaireBaseDzd ?? '')) === null) err.push({ champ: 'salaireBaseDzd', code: 'montant_invalide' });
+      return err;
+    },
+    enregistrer: async (v) => {
+      await d.repos.employes.update(e.id, { nom: v.nom, actif: v.actif === 'oui', chefId: v.chefId ?? null, objectifMensuel: Number(v.objectifMensuel), sansPrime: v.sansPrime === 'oui' });
+      const salaireBaseDzd = lireDzd(String(v.salaireBaseDzd));
+      if (aContrat) await d.repos.contratsPaie.update(e.id, { salaireBaseDzd });
+      else await d.repos.contratsPaie.create({ employeId: e.id, salaireBaseDzd }, { id: e.id });
+    },
+  });
+  if (ok) { ctx.toast(t('reglages.enregistre'), 'succes'); await recharger(); }
+}
+
+// =============================================================================
+// Sauvegarde (export JSON)
+// =============================================================================
+async function ecranSauvegarde(conteneur, ctx) {
+  return monter(conteneur, ctx, {
+    titre: t('reglages.sauvegarde.titre'), sousTitre: t('reglages.sauvegarde.sous_titre'),
+    rendre: (_, d) => {
+      const zone = C.el('div', { class: 'pile', id: 'sauvegarde-resultat', attrs: { role: 'status' }, aria: { live: 'polite' } });
+      const b = C.bouton({
+        libelle: t('reglages.sauvegarde.telecharger'), taille: 'geant', icone: 'rafraichir', plein: true, id: 'btn-sauvegarde',
+        onClick: async () => {
+          try {
+            const tout = await d.sauvegarde.exporterTout();
+            const nom = `hichem-crm-sauvegarde-${ctx.today()}.json`;
+            telecharger(nom, JSON.stringify(tout, null, 1), 'application/json');
+            const lignes = Object.entries(tout.collections).filter(([, l]) => l.length).map(([n, l]) => kv(t(`import.coll.${n}`), String(l.length)));
+            C.vider(zone).append(C.carte({ ton: undefined, titre: t('reglages.sauvegarde.fait', { nom }), enfants: [liste_kv(...lignes)] }));
+          } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+        },
+      });
+      return [C.carte({ enfants: [C.el('p', { text: t('reglages.sauvegarde.texte') }), C.el('p', { class: 'texte-discret', text: t('reglages.sauvegarde.restaurer') }), b] }), zone];
+    },
+  });
+}
+
+// =============================================================================
+// Importer mes anciennes données
+// =============================================================================
+const COLLECTIONS_IMPORT = ['employes', 'contratsPaie', 'clients', 'offres', 'comptesPub', 'pixels', 'operations', 'encaissements', 'ventes',
+  'depenses', 'achatsUsd', 'chargesFixes', 'absences', 'avancesSalaire', 'tachesPerf', 'mouvementsCaisse', 'pubPaiements', 'reclamations', 'paieMois'];
+
+const libelleSi = (cle, repli) => (aCle(cle) ? t(cle) : repli);
+
+function groupes(liste, champ) {
+  const m = new Map();
+  for (const x of liste ?? []) m.set(x[champ], (m.get(x[champ]) ?? 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+function texteErreurImport(e) {
+  const base = C.messageErreur(e);
+  const detail = typeof e?.details?.message === 'string' ? e.details.message : null;
+  return detail && detail !== base ? `${base} ${detail}` : base;
+}
+
+/** Rapport texte (téléchargeable) : en-tête, comptes, écarts, avertissements, résultat. */
+function rapportTexte(plan, resultat, ctx) {
+  const r = plan.rapport;
+  const l = [];
+  l.push(t('import.rapport.titre'), `${t('import.rapport.date')} : ${formatDate(ctx.today())}`, `${t('import.rapport.fichier')} : ${r.fichier}`,
+    `${t('import.rapport.format')} : ${plan.format}${plan.partiel ? ` (${t('import.apercu.partiel_court')})` : ''}`, '');
+  l.push(`${t('import.rapport.resultat')} : ${resultat.ok ? t('import.rapport.ok', { n: resultat.ecrits }) : t('import.rapport.echec', { erreur: texteErreurImport(resultat.erreur) })}`);
+  if (resultat.ok && resultat.avertissement) l.push(`${t('import.rapport.avertissement_recalcul')}`);
+  l.push('', t('import.rapport.a_importer'));
+  for (const n of COLLECTIONS_IMPORT) { const c = plan.collections[n]?.length ?? 0; if (c) l.push(`  - ${t(`import.coll.${n}`)} : ${c}`); }
+  l.push('', `${t('import.apercu.reste')} : ${formatDzd(r.totaux?.detteTotaleDzd ?? 0)} (${r.totaux?.nbClientsEnDette ?? 0})`,
+    `${t('caisse.liquide')} : ${formatDzd(r.caisses.liquideDzd)} / ${t('caisse.baridimob')} : ${formatDzd(r.caisses.baridimobDzd)} / ${t('caisse.usdt')} : ${formatUsd(r.caisses.usdtCents)}`);
+  if (r.ignores?.length) {
+    l.push('', t('import.rapport.ignores', { n: r.ignores.length }));
+    for (const [raison, n] of groupes(r.ignores, 'raison')) l.push(`  - ${libelleSi(`import.raison.${raison}`, raison)} : ${n}`);
+    for (const x of r.ignores.slice(0, 100)) l.push(`    ${x.collection}/${x.id} : ${libelleSi(`import.raison.${x.raison}`, x.raison)}`);
+  }
+  if (r.avertissements?.length) {
+    l.push('', t('import.rapport.avertissements', { n: r.avertissements.length }));
+    for (const [code, n] of groupes(r.avertissements, 'code')) l.push(`  - ${libelleSi(`import.avert.${code}`, code)} : ${n}`);
+    for (const x of r.avertissements.slice(0, 100)) l.push(`    ${x.collection}/${x.id} : ${libelleSi(`import.avert.${x.code}`, x.code)}`);
+  }
+  if (r.ecartsAnciens?.length) {
+    l.push('', t('import.rapport.ecarts', { n: r.ecartsAnciens.length }));
+    for (const x of r.ecartsAnciens.slice(0, 100)) l.push(`  - ${x.nom} : ${t('import.apercu.ecart_ligne', { affiche: formatDzd(Math.round(x.unpaid)), recalcule: formatDzd(Math.round(x.recalcule)) })}`);
+  }
+  if (r.doublonsClients?.length) {
+    l.push('', t('import.rapport.doublons', { n: r.doublonsClients.length }));
+    for (const x of r.doublonsClients.slice(0, 100)) l.push(`  - ${x.ids.join(' / ')} : ${t(`import.doublon.${x.raison}`)}`);
+  }
+  return `\uFEFF${l.join('\n')}\n`;
+}
+
+async function ecranImport(conteneur, ctx) {
+  const vie = { actif: true };
+  const zone = C.el('div', { class: 'pile', id: 'import-zone' });
+  C.vider(conteneur).append(C.titreEcran(t('import.titre'), { sousTitre: t('import.sous_titre'), retour: '#/reglages' }), zone);
+  let plan = null;
+  let dernier = null; // dernier résultat {ok, ecrits?, erreur?, ...}
+
+  const montrer = (...noeuds) => { if (vie.actif) C.vider(zone).append(...noeuds.flat().filter(Boolean)); };
+
+  // ----- 1. Choix du fichier -----
+  function vueChoix(erreur) {
+    plan = null; dernier = null;
+    const cFichier = C.champ({ nom: 'fichier', libelle: t('import.fichier'), aide: t('import.fichier_aide'), type: 'file' });
+    cFichier.input.accept = '.json,application/json';
+    cFichier.input.addEventListener('change', async () => {
+      const f = cFichier.input.files?.[0];
+      if (f) await lireFichier(f);
+    });
+    montrer(
+      erreur ? C.carte({ id: 'import-erreur', ton: 'danger', titre: t('import.lecture_erreur'), enfants: [
+        C.el('p', { id: 'import-erreur-texte', text: erreur }), C.el('p', { class: 'texte-discret', text: t('import.rien_importe') })] }) : null,
+      C.carte({ id: 'import-choix', titre: t('import.etape1'), enfants: [
+        C.el('p', { text: t('import.intro') }),
+        C.el('ul', { class: 'liste' }, ['import.intro_1', 'import.intro_2', 'import.intro_3'].map((k) => C.el('li', { text: t(k) }))),
+        cFichier.el] }));
+  }
+
+  async function lireFichier(fichier) {
+    montrer(C.chargement(t('import.lecture')));
+    try {
+      const [{ essayerImport, TAILLE_MAX }, d] = await Promise.all([import('../import/index.js'), donnees()]);
+      if (fichier.size > TAILLE_MAX) { vueChoix(t('import.trop_gros')); return; }
+      const texte = await fichier.text();
+      let existant = false;
+      try { existant = (await d.repos.imports.list({ where: [['etat', '==', 'termine']], limit: 1 })).length > 0; } catch { existant = false; }
+      const res = essayerImport(texte, { nomFichier: fichier.name, now: ctx.now(), uid: ctx.session.uid, importExistant: existant });
+      if (!res.ok) {
+        const e = { code: res.erreur.code, details: { message: res.erreur.message } };
+        vueChoix(texteErreurImport(e));
+        return;
+      }
+      plan = res.plan;
+      vueApercu();
+    } catch (e) {
+      console.error(e);
+      vueChoix(texteErreurImport(e));
+    }
+  }
+
+  // ----- 2. Aperçu -----
+  function vueApercu() {
+    const r = plan.rapport;
+    const cCaisses = C.champ({ nom: 'remplacer', libelle: t('import.caisses.remplacer'), aide: t('import.caisses.remplacer_aide'), type: 'select', requis: true,
+      valeur: plan.remplacerCaissesParDefaut ? 'oui' : 'non', options: optionsOuiNon() });
+    const clients = new Map((plan.collections.clients ?? []).map((c) => [c.id, c.nom]));
+    const comptes = COLLECTIONS_IMPORT.filter((n) => plan.collections[n]?.length)
+      .map((n) => kv(t(`import.coll.${n}`), nombre(plan.collections[n].length), `import-n-${n}`));
+    const ignores = groupes(r.ignores, 'raison');
+    const avert = groupes(r.avertissements, 'code');
+    const ecarts = (r.ecartsAnciens ?? []);
+    const doublons = (r.doublonsClients ?? []);
+    const nonRepris = Object.entries(r.nonRepris ?? {}).filter(([k, n]) => k !== 'clientRequests' && n > 0);
+    montrer(
+      C.carte({ id: 'import-fichier-carte', titre: t('import.apercu.titre'), sousTitre: t('import.apercu.sous_titre'), enfants: [
+        liste_kv(kv(t('import.rapport.fichier'), r.fichier, 'import-nom'), kv(t('import.rapport.format'), `${plan.format} — ${t(`import.format.${plan.format}`)}`, 'import-format')),
+        plan.partiel ? C.el('p', { class: 'champ-erreur', id: 'import-partiel', text: t('import.apercu.partiel') }) : null] }),
+      C.carte({ id: 'import-comptes', titre: t('import.apercu.comptes'), enfants: [liste_kv(...comptes)] }),
+      C.carte({ id: 'import-totaux', titre: t('import.apercu.totaux'), enfants: [liste_kv(
+        kv(t('import.apercu.reste'), `${dzd(r.totaux?.detteTotaleDzd ?? 0)} (${t('import.apercu.clients_dette', { n: r.totaux?.nbClientsEnDette ?? 0 })})`, 'import-reste'),
+        r.totaux?.avancesTotalesDzd ? kv(t('import.apercu.avances'), dzd(r.totaux.avancesTotalesDzd)) : null,
+        kv(t('caisse.liquide'), dzd(r.caisses.liquideDzd)), kv(t('caisse.baridimob'), dzd(r.caisses.baridimobDzd)), kv(t('caisse.usdt'), C.isoler(formatUsd(r.caisses.usdtCents))))] }),
+      ecarts.length ? C.carte({ id: 'import-ecarts', ton: 'alerte', titre: t('import.apercu.ecarts', { n: ecarts.length }), sousTitre: t('import.apercu.ecarts_aide'),
+        enfants: [C.liste(ecarts.slice(0, 10).map((x) => C.ligneCliquable({ titre: x.nom, detail: t('import.apercu.ecart_ligne', { affiche: dzd(Math.round(x.unpaid)), recalcule: dzd(Math.round(x.recalcule)) }) })))] }) : null,
+      doublons.length ? C.carte({ id: 'import-doublons', ton: 'alerte', titre: t('import.apercu.doublons', { n: doublons.length }), sousTitre: t('import.apercu.doublons_aide'),
+        enfants: [C.liste(doublons.slice(0, 10).map((x) => C.ligneCliquable({ titre: x.ids.map((i) => clients.get(i) ?? i).join(' / '), detail: t(`import.doublon.${x.raison}`) })))] }) : null,
+      avert.length ? C.blocDetails(t('import.apercu.avertissements', { n: r.avertissements.length }), [liste_kv(...avert.map(([code, n]) => kv(libelleSi(`import.avert.${code}`, code), String(n))))]) : null,
+      ignores.length ? C.blocDetails(t('import.apercu.ignores', { n: r.ignores.length }), [liste_kv(...ignores.map(([raison, n]) => kv(libelleSi(`import.raison.${raison}`, raison), String(n))))]) : null,
+      nonRepris.length ? C.blocDetails(t('import.apercu.non_repris'), [C.el('p', { class: 'texte-discret', text: t('import.apercu.non_repris_aide') }),
+        liste_kv(...nonRepris.map(([k, n]) => kv(libelleSi(`import.non_repris.${k}`, k), String(n))))]) : null,
+      C.carte({ id: 'import-options', enfants: [cCaisses.el] }),
+      C.bouton({ libelle: t('import.importer'), taille: 'geant', plein: true, id: 'btn-importer', icone: 'check',
+        onClick: async () => {
+          const n = Object.values(plan.collections).reduce((s, l) => s + l.length, 0);
+          if (!(await ctx.confirmer(t('import.confirmer', { n: nombre(n) }), { titre: t('import.importer'), ok: t('import.importer') }))) return;
+          await ecrire(cCaisses.lire() === 'oui');
+        } }),
+      C.bouton({ libelle: t('bouton.annuler'), variante: 'discret', plein: true, id: 'btn-annuler-import', onClick: () => vueChoix() }));
+  }
+
+  // ----- 3. Écriture -----
+  async function ecrire(remplacerCaisses) {
+    const barre = C.el('progress', { id: 'import-progression', max: 1, value: 0, aria: { label: t('import.progression') } });
+    barre.style.width = '100%';
+    const texte = C.el('p', { id: 'import-progression-texte', text: t('import.ecriture_debut'), attrs: { role: 'status' } });
+    montrer(C.carte({ id: 'import-ecriture', titre: t('import.ecriture'), enfants: [C.el('p', { class: 'texte-discret', text: t('import.ecriture_aide') }), barre, texte] }));
+    try {
+      const { ecrireImport } = await import('../import/ecrire.js');
+      const res = await ecrireImport(plan, {
+        remplacerCaisses,
+        onProgression: (fait, total) => { barre.max = total; barre.value = fait; texte.textContent = t('import.progression_texte', { fait: nombre(fait), total: nombre(total) }); },
+      });
+      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, remplacerCaisses };
+    } catch (e) {
+      dernier = { ok: false, erreur: e, remplacerCaisses };
+    }
+    vueRapport();
+  }
+
+  // ----- 4. Rapport -----
+  function vueRapport() {
+    const res = dernier;
+    const telechargerRapport = () => telecharger(`rapport-import-${ctx.today()}.txt`, rapportTexte(plan, res, ctx), 'text/plain');
+    const relancer = C.bouton({ libelle: t('import.relancer'), variante: 'secondaire', plein: true, id: 'btn-relancer-import',
+      onClick: () => ecrire(res.ok ? false : res.remplacerCaisses) });
+    if (res.ok) {
+      const recalcul = res.recalcul && typeof res.recalcul.corriges === 'number' ? res.recalcul.corriges : null;
+      montrer(
+        C.carte({ id: 'import-succes', ton: undefined, titre: t('import.succes'), enfants: [
+          C.el('p', { id: 'import-succes-texte', text: t('import.succes_texte', { n: nombre(res.ecrits) }) }),
+          liste_kv(kv(t('import.rapport.ecrits'), nombre(res.ecrits), 'import-ecrits'), recalcul === null ? null : kv(t('import.rapport.soldes_corriges'), String(recalcul))),
+          res.avertissement ? C.el('p', { class: 'champ-erreur', id: 'import-avertissement', text: t('import.rapport.avertissement_recalcul') }) : null] }),
+        C.lienBouton({ libelle: t('import.controler'), lien: '#/reglages/controle', plein: true, id: 'lien-controle' }),
+        C.bouton({ libelle: t('import.telecharger_rapport'), variante: 'secondaire', plein: true, id: 'btn-rapport', onClick: telechargerRapport }),
+        relancer,
+        C.lienBouton({ libelle: t('import.terminer'), lien: '#/reglages', variante: 'discret', plein: true, id: 'lien-terminer' }),
+        C.el('p', { class: 'texte-discret', text: t('import.relancer_aide') }));
+    } else {
+      montrer(
+        C.carte({ id: 'import-echec', ton: 'danger', titre: t('import.echec'), enfants: [
+          C.el('p', { id: 'import-echec-texte', text: texteErreurImport(res.erreur) }),
+          C.el('p', { text: t('import.echec_aide') })] }),
+        C.bouton({ libelle: t('import.telecharger_erreurs'), variante: 'secondaire', plein: true, id: 'btn-rapport', onClick: telechargerRapport }),
+        relancer,
+        C.bouton({ libelle: t('import.autre_fichier'), variante: 'discret', plein: true, id: 'btn-autre-fichier', onClick: () => vueChoix() }));
+    }
+  }
+
+  vueChoix();
+  return () => { vie.actif = false; };
+}
+
+// =============================================================================
+// Contrôle d'intégrité
+// =============================================================================
+async function ecranControle(conteneur, ctx) {
+  return monter(conteneur, ctx, {
+    titre: t('reglages.controle.titre'), sousTitre: t('reglages.controle.sous_titre'),
+    actions: (recharger) => [C.bouton({ libelle: t('reglages.controle.relancer'), variante: 'discret', icone: 'rafraichir', id: 'btn-relancer-controle', onClick: recharger })],
+    charger: async (d) => {
+      const [clients, operations, ventes, encaissements, caisses] = await Promise.all([
+        d.repos.clients.list(), d.repos.operations.list(), d.repos.ventes.list(), d.repos.encaissements.list(), d.chargements.chargerCaisses(ctx.reglages),
+      ]);
+      return { clients, operations, ventes, encaissements, caisses };
+    },
+    rendre: ({ clients, operations, ventes, encaissements, caisses }, d, recharger) => {
+      const soldes = soldesClients(clients, operations, ventes, encaissements);
+      const ecarts = ecartsSoldes(clients, soldes);
+      const noms = new Map(clients.map((c) => [c.id, c.nom]));
+      const inconnus = operations.filter((o) => o.executePar === 'inconnu').length;
+      const lignesC = lignesCaisse(caisses, { depuis: ctx.reglages.caisses.depuis });
+      const sc = soldesCaisses(ouvertureDepuisReglages(ctx.reglages.caisses), lignesC);
+      const negatives = alertesCaisses(sc);
+      const cartes = [];
+      // 1. Soldes des clients
+      cartes.push(C.carte({
+        id: 'controle-soldes', titre: t('reglages.controle.soldes'), ton: ecarts.length ? 'alerte' : undefined,
+        enfants: ecarts.length ? [
+          C.el('p', { id: 'controle-soldes-etat' }, C.badge(t('reglages.controle.soldes_ecarts', { n: ecarts.length }), 'alerte')),
+          C.el('p', { class: 'texte-discret', text: t('reglages.controle.soldes_aide') }),
+          C.liste(ecarts.slice(0, 50).map((x) => C.ligneCliquable({
+            id: `ecart-${x.clientId}`, titre: noms.get(x.clientId) ?? x.clientId, lien: `#/clients/${encodeURIComponent(x.clientId)}`, ton: 'alerte',
+            detail: t('reglages.controle.ecart_ligne', { stocke: dzd(x.stocke), recalcule: dzd(x.recalcule), ecart: dzd(x.ecart) }),
+          }))),
+          ecarts.length > 50 ? C.el('p', { class: 'texte-discret', text: t('reglages.controle.et_autres', { n: ecarts.length - 50 }) }) : null,
+          C.bouton({ libelle: t('reglages.controle.reparer'), taille: 'geant', plein: true, id: 'btn-reparer', icone: 'check',
+            onClick: async () => {
+              if (!(await ctx.confirmer(t('reglages.controle.reparer_confirmer', { n: ecarts.length }), { ok: t('reglages.controle.reparer') }))) return;
+              try {
+                const r = await d.metier.recalculerSoldesClients();
+                ctx.toast(t('reglages.controle.repare', { n: r.corriges }), 'succes');
+                await recharger();
+              } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+            } })]
+          : [C.el('p', { id: 'controle-soldes-etat' }, C.badge(t('reglages.controle.soldes_ok', { n: clients.length }), 'bon'))],
+      }));
+      // 2. Exécutants inconnus
+      cartes.push(C.carte({
+        id: 'controle-inconnus', titre: t('reglages.controle.inconnus'),
+        enfants: [C.el('p', { id: 'controle-inconnus-etat' }, C.badge(inconnus ? t('reglages.controle.inconnus_n', { n: inconnus }) : t('reglages.controle.inconnus_ok'), inconnus ? 'info' : 'bon')),
+          inconnus ? C.el('p', { class: 'texte-discret', text: t('reglages.controle.inconnus_aide') }) : null],
+      }));
+      // 3. Caisses
+      cartes.push(C.carte({
+        id: 'controle-caisses', titre: t('reglages.controle.caisses'), ton: negatives.length ? 'alerte' : undefined,
+        enfants: negatives.length
+          ? [C.el('p', { id: 'controle-caisses-etat' }, C.badge(t('reglages.controle.caisses_negatives', { n: negatives.length }), 'alerte')),
+            liste_kv(...negatives.map((a) => kv(t(`caisse.${a.caisse}`), a.caisse === 'usdt' ? C.isoler(formatUsd(sc.usdt)) : dzd(sc[a.caisse])))),
+            C.el('p', { class: 'texte-discret', text: t('reglages.controle.caisses_aide') })]
+          : [C.el('p', { id: 'controle-caisses-etat' }, C.badge(t('reglages.controle.caisses_ok'), 'bon'))],
+      }));
+      return cartes;
+    },
+  });
+}
