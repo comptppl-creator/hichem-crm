@@ -24,6 +24,7 @@ const ACTIONS = {
   relancer: { libelle: 'bouton.relancer', ton: 'alerte' },
   fin_campagne: { libelle: 'bouton.voir', ton: 'neutre' },
   cloturer: { libelle: 'bouton.cloturer', ton: 'neutre' },
+  renouveler: { libelle: 'bouton.voir', ton: 'info' },
 };
 
 export async function afficher(conteneur, ctx) {
@@ -156,7 +157,8 @@ function sectionAFaire(ctx, taches, d, metier, recharger) {
   const lignes = taches.map((tache) => {
     const { titre, detail } = texteTache(tache);
     const conf = ACTIONS[tache.type] ?? { libelle: 'bouton.voir', ton: 'neutre' };
-    const lien = lienFiche(tache.ref, d);
+    // « À renouveler » : une seule ligne récapitulative → le filtre « À renouveler » de Clients
+    const lien = tache.type === 'renouveler' ? '#/clients?filtre=renouveler' : lienFiche(tache.ref, d);
     return C.ligneCliquable({
       titre, detail, ton: conf.ton, lien,
       action: { libelle: t(conf.libelle), variante: tache.type === 'lancer' ? 'principal' : 'secondaire',

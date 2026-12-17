@@ -8,7 +8,7 @@
 //   badgeSolde(client) / presentationSolde(client, today)
 //   libelleTranche(tr) / tonTranche(tr)
 //   relancerClient(ctx, client, metier) → Promise<bool>   (message WhatsApp + « noté relancé »)
-//   lienFiche(id) / lienSponsoring(id)
+//   lienFiche(id) / lienSponsoring(id) / lienRenouveler(clientId, operationId)
 // =============================================================================
 import * as C from './composants.js';
 import { t } from '../i18n/index.js';
@@ -19,6 +19,8 @@ import { ancienneteJours, tranche, messageRelance } from '../core/debts.js';
 
 export const lienFiche = (id) => `#/clients/${encodeURIComponent(id)}`;
 export const lienSponsoring = (id) => `#/nouveau-sponsoring?client=${encodeURIComponent(id)}`;
+/** « Nouveau sponsoring » pré-rempli avec les conditions d'un sponsoring précédent (renouvellement). */
+export const lienRenouveler = (clientId, operationId) => `${lienSponsoring(clientId)}&renouveler=${encodeURIComponent(operationId)}`;
 
 // -----------------------------------------------------------------------------
 // Lecture des saisies : vide → null ; illisible → NaN (la validation du core le refuse)

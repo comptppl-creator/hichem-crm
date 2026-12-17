@@ -203,7 +203,7 @@ describe('aFaire', () => {
       ope('b', { statut: 'lance', jourExecution: '2026-12-10', dateExecution: 1 }), // dernierJour 16 : finie, lance → ni fin ni clôture
       ope('c', { statut: 'termine', jourExecution: '2026-12-11', dateExecution: 1 }),
     ];
-    assert.deepEqual(aFaire({ ...base, operations }).filter((t) => t.type !== 'verifier'), []);
+    assert.deepEqual(aFaire({ ...base, operations }).filter((t) => t.type !== 'verifier' && t.type !== 'renouveler'), []);
   });
 
   test('tronqué à max ; max 0', () => {
@@ -227,3 +227,25 @@ describe('aFaire', () => {
     assert.deepEqual(operations, copie);
   });
 });
+
+describe('aFaire : campagnes à renouveler', () => {
+  const baseR = { now: msDe(TODAY, '10:00'), today: TODAY, membre: null, operations: [], clients: [], comptesPub: [], servicesDuJour: [], reglages };
+  test('UNE seule ligne récapitulative, en dernier, quel que soit le nombre de campagnes', () => {
+    const operations = [
+      ope('r1', { statut: 'lance', clientId: 'c1', jourExecution: '2026-12-11', dateExecution: 1 }),
+      ope('r2', { statut: 'verifie', clientId: 'c2', clientNom: 'Karim', jourExecution: '2026-12-09', dateExecution: 1 }),
+      ope('r3', { statut: 'lance', clientId: 'c3', jourExecution: '2026-12-12', dateExecution: 1 }),
+    ];
+    const r = aFaire({ ...baseR, operations }).filter((t) => t.type === 'renouveler');
+    assert.equal(r.length, 1);
+    assert.equal(r[0].vars.n, 3);
+    assert.equal(r[0].cle, 'afaire.renouveler');
+    assert.equal(r[0].priorite, 8);
+    assert.equal(r[0].ref, null);
+    assert.equal(aFaire({ ...baseR, operations }).at(-1).type, 'renouveler');
+  });
+  test('aucune campagne à renouveler : pas de ligne', () => {
+    assert.deepEqual(aFaire({ ...baseR, operations: [ope('x', { statut: 'lance', jourExecution: TODAY, dateExecution: 1 })] }).filter((t) => t.type === 'renouveler'), []);
+  });
+});
+

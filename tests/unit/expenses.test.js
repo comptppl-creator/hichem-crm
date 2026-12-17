@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estCategoriePaie, totalParCategorie, depensesChargesFixes, valeurDepenseUsdt } from '../../src/core/expenses.js';
+import { estCategoriePaie, budgetsCategories, CATEGORIES_BUDGET, totalParCategorie, depensesChargesFixes, valeurDepenseUsdt } from '../../src/core/expenses.js';
 import { ErreurMetier } from '../../src/core/erreurs.js';
 import { CATEGORIES } from '../../src/core/constants.js';
 
@@ -145,4 +145,32 @@ test('valeurDepenseUsdt : rejets', () => {
   leveCode(() => valeurDepenseUsdt(100, -1), 'taux_invalide');
   leveCode(() => valeurDepenseUsdt(100, NaN), 'taux_invalide');
   leveCode(() => valeurDepenseUsdt(100, '250'), 'taux_invalide');
+});
+
+test('budgetsCategories : plafond, pourcentage, état ok / alerte (80 %) / dépassé', () => {
+  const dep = [
+    { date: '2026-12-02', categorie: 'loyer', montantDzd: 40000 },
+    { date: '2026-12-03', categorie: 'transport', montantDzd: 8000 },
+    { date: '2026-12-04', categorie: 'transport', montantDzd: 1000 },
+    { date: '2026-12-05', categorie: 'materiel', montantDzd: 2000 },
+    { date: '2026-11-30', categorie: 'materiel', montantDzd: 99999 },
+    { date: '2026-12-06', categorie: 'salaire', montantDzd: 70000 },
+  ];
+  const r = budgetsCategories(dep, { loyer: 50000, transport: 9000, materiel: 10000, autre: 5000, pub_interne: 0, internet_telephone: -3, salaire: 1 }, '2026-12-01', '2026-12-31');
+  assert.deepEqual(r.map((x) => [x.categorie, x.depenseDzd, x.plafondDzd, x.pct, x.etat, x.resteDzd]), [
+    ['loyer', 40000, 50000, 80, 'alerte', 10000],
+    ['transport', 9000, 9000, 100, 'alerte', 0],
+    ['materiel', 2000, 10000, 20, 'ok', 8000],
+    ['autre', 0, 5000, 0, 'ok', 5000],
+  ]);
+  const depasse = budgetsCategories([{ date: '2026-12-02', categorie: 'loyer', montantDzd: 50001 }], { loyer: 50000 }, '2026-12-01', '2026-12-31');
+  assert.deepEqual([depasse[0].etat, depasse[0].resteDzd], ['depasse', -1]);
+  const juste = budgetsCategories([{ date: '2026-12-02', categorie: 'loyer', montantDzd: 39999 }], { loyer: 50000 }, '2026-12-01', '2026-12-31');
+  assert.equal(juste[0].etat, 'ok');
+});
+
+test('budgetsCategories : sans budget, entrées invalides, catégories de paie exclues', () => {
+  assert.deepEqual(budgetsCategories([], undefined, '2026-12-01', '2026-12-31'), []);
+  assert.deepEqual(budgetsCategories(null, { loyer: 'x', transport: 1.5 }, '2026-12-01', '2026-12-31'), []);
+  assert.deepEqual(CATEGORIES_BUDGET.filter((c) => estCategoriePaie(c)), []);
 });

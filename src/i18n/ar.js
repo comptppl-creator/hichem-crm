@@ -230,4 +230,8 @@ export default {
   'decider.marge_faible.detail': '{libelle} · {marge} دج لكل دولار (الحد الأدنى {min})',
   'decider.ecart_caisse.detail': 'نقدا {liquide} · بريدي موب {baridimob}',
   'ecran.fiche_client': 'بطاقة الزبون',
+  // ---- إضافات ----
+  'bouton.renouveler': 'تجديد',
+  'afaire.renouveler': 'حملات للتجديد: {n}',
+  'afaire.renouveler.detail': 'مثلا {client}: {libelle}',
 };

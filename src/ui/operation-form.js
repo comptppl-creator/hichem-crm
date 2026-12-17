@@ -5,6 +5,10 @@
 // paiement immédiat facultatif (rien / tout / une partie + caisse), « Exécuté par » (OBLIGATOIRE,
 // AUCUNE présélection : selecteurExecutant), « Enregistré par » (automatique, lecture seule), note.
 //
+// Renouvellement : `#/nouveau-sponsoring?client={id}&renouveler={idSponsoring}` pré-remplit offre, plateforme,
+// compte pub, prix, budget et durée d'après le sponsoring précédent (le taux reste le taux du jour ;
+// « Exécuté par » reste vide : il faut toujours le choisir).
+//
 // Avant d'enregistrer : core/operations.avertissementsOperation (doublon, marge faible, vente à perte,
 // plafond de dette) + taux inhabituel sont listés dans une fenêtre de confirmation ; le sponsoring
 // n'est créé que si la personne confirme. Écriture : data/metier.enregistrerOperation (une transaction :
@@ -23,6 +27,7 @@ import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFic
 export async function afficher(conteneur, ctx) {
   let actif = true;
   const idClient = ctx.route?.params?.client ?? null;
+  const idRenouveler = ctx.route?.params?.renouveler ?? null;
   const retour = idClient ? lienFiche(idClient) : '#/aujourdhui';
   const entete = () => C.titreEcran(t('ecran.nouveau_sponsoring'), { retour });
 
@@ -31,10 +36,11 @@ export async function afficher(conteneur, ctx) {
   try {
     const [{ chargerClients, chargerFicheClient }, { repos }, metier] = await Promise.all([
       import('../data/chargements.js'), import('../data/repo.js'), import('../data/metier.js')]);
-    const [{ clients }, offres, achats, comptesPub] = await Promise.all([
+    const [{ clients }, offres, achats, comptesPub, precedent] = await Promise.all([
       chargerClients(), repos.offres.list(), repos.achatsUsd.list({ orderBy: [['date', 'desc']], limit: 5 }),
-      repos.comptesPub.list().catch(() => [])]);
-    donnees = { clients, offres, achats, comptesPub, chargerFicheClient, metier };
+      repos.comptesPub.list().catch(() => []),
+      idRenouveler ? repos.operations.get(idRenouveler).catch(() => null) : null]);
+    donnees = { clients, offres, achats, comptesPub, chargerFicheClient, metier, precedent };
   } catch (e) {
     if (actif) C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: () => ctx.aller(`#/nouveau-sponsoring${idClient ? `?client=${encodeURIComponent(idClient)}` : ''}`) }));
     return () => { actif = false; };
@@ -81,6 +87,18 @@ export async function afficher(conteneur, ctx) {
   enregistrePar.input.disabled = true;
   enregistrePar.input.id = 'enregistre-par';
   const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
+
+  // -- Renouvellement : conditions du sponsoring précédent (même client uniquement) ------------------
+  const precedent = donnees.precedent && donnees.precedent.clientId === idClient ? donnees.precedent : null;
+  if (precedent) {
+    if (precedent.offreId && offres.some((o) => o.id === precedent.offreId)) offre.ecrire(precedent.offreId);
+    else { offre.ecrire('perso'); libelle.ecrire(precedent.libelle ?? ''); libelle.el.hidden = false; }
+    if (PLATEFORMES.includes(precedent.plateforme)) plateforme.ecrire(precedent.plateforme);
+    if (comptePub && comptes.some((c) => c.id === precedent.comptePubId)) comptePub.ecrire(precedent.comptePubId);
+    if (Number.isSafeInteger(precedent.prixDzd)) prix.ecrire(String(precedent.prixDzd));
+    if (Number.isSafeInteger(precedent.budgetUsdCents)) budget.ecrire(String(precedent.budgetUsdCents / 100).replace('.', ','));
+    if (Number.isSafeInteger(precedent.dureeJours) && precedent.dureeJours > 0) duree.ecrire(String(precedent.dureeJours));
+  }
 
   const champs = [client, offre, libelle, plateforme, comptePub, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
     mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
@@ -194,6 +212,7 @@ export async function afficher(conteneur, ctx) {
   C.vider(conteneur).append(
     entete(),
     C.el('p', { class: 'texte-discret', text: t('sponso.intro') }),
+    ...(precedent ? [C.el('p', { class: 'carte ton-info', id: 'renouvellement-info', text: t('sponso.renouveler_info', { libelle: precedent.libelle ?? '' }) })] : []),
     form.el);
   return () => { actif = false; };
 }

@@ -8,7 +8,9 @@
 //   primes        mode Équipe / classique, barèmes
 //   utilisateurs  comptes, rôles admin/équipe, liaison à un membre, création de compte
 //   membres       salariés : responsable, objectif, sans prime, salaire de base
-//   sauvegarde    export JSON complet
+//   entreprise    en-tête des reçus et relevés imprimés (nom, téléphone, adresse : facultatifs)
+//   budgets       plafond mensuel facultatif par catégorie de dépense (barre et alerte à 80 % dans Argent › Dépensé)
+//   sauvegarde    export JSON complet + exports CSV pour Excel (clients, encaissements, dépenses, sponsorings)
 //   import        « Importer mes anciennes données » : fichier → aperçu → confirmation → écriture → rapport
 //   controle      contrôles d'intégrité : écarts de soldes clients + réparation
 //
@@ -18,7 +20,8 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, aCle, formatDate } from '../i18n/index.js';
-import { EXECUTANTS, TAUX_PLAUSIBLE } from '../core/constants.js';
+import { EXECUTANTS, TAUX_PLAUSIBLE, CATEGORIES, CATEGORIES_PAIE } from '../core/constants.js';
+import { csvClients, csvEncaissements, csvDepenses, csvOperations } from '../core/csv.js';
 import { formatDzd, formatUsd, formatTaux, lireDzd, lireTaux, lireUsdCents } from '../core/money.js';
 import { estJour } from '../core/dates.js';
 import { ecartsSoldes, soldesClients } from '../core/debts.js';
@@ -26,7 +29,7 @@ import { alertesCaisses, lignesCaisse, ouvertureDepuisReglages, soldes as soldes
 import { validerReglages, validerUtilisateur } from '../core/validation.js';
 import { nouvelId } from '../core/ids.js';
 
-const ADMIN_SOUS = new Set(['taux', 'passation', 'caisses', 'primes', 'utilisateurs', 'membres', 'sauvegarde', 'import', 'controle']);
+const ADMIN_SOUS = new Set(['taux', 'entreprise', 'budgets', 'passation', 'caisses', 'primes', 'utilisateurs', 'membres', 'sauvegarde', 'import', 'controle']);
 
 // -----------------------------------------------------------------------------
 // Aides
@@ -116,7 +119,7 @@ function telecharger(nom, contenu, type) {
 // Point d'entrée
 // =============================================================================
 const ECRANS = {
-  taux: ecranTaux, passation: ecranPassation, caisses: ecranCaisses, primes: ecranPrimes,
+  taux: ecranTaux, entreprise: ecranEntreprise, budgets: ecranBudgets, passation: ecranPassation, caisses: ecranCaisses, primes: ecranPrimes,
   utilisateurs: ecranUtilisateurs, membres: ecranMembres, sauvegarde: ecranSauvegarde, import: ecranImport, controle: ecranControle,
 };
 
@@ -153,6 +156,8 @@ async function ecranAccueil(conteneur, ctx) {
   });
   const entrees = [
     ['taux', 'reglages.taux.titre', 'reglages.taux.resume'],
+    ['entreprise', 'reglages.entreprise.titre', 'reglages.entreprise.resume'],
+    ['budgets', 'reglages.budgets.titre', 'reglages.budgets.resume'],
     ['passation', 'reglages.passation.titre', 'reglages.passation.resume'],
     ['caisses', 'reglages.caisses.titre', 'reglages.caisses.resume'],
     ['primes', 'reglages.primes.titre', 'reglages.primes.resume'],
@@ -216,6 +221,71 @@ async function ecranTaux(conteneur, ctx) {
         },
       });
       return C.carte({ enfants: [form.el] });
+    },
+  });
+}
+
+// =============================================================================
+// Entreprise : en-tête des documents imprimés
+// =============================================================================
+async function ecranEntreprise(conteneur, ctx) {
+  const e = ctx.reglages.entreprise ?? {};
+  const cNom = C.champ({ nom: 'nom', libelle: t('reglages.entreprise.nom'), aide: t('reglages.entreprise.nom_aide'), longueurMax: 60, valeur: e.nom ?? '' });
+  const cTel = C.champ({ nom: 'telephone', libelle: t('reglages.entreprise.tel'), type: 'tel', inputmode: 'tel', longueurMax: 30, valeur: e.telephone ?? '' });
+  const cAdresse = C.champ({ nom: 'adresse', libelle: t('reglages.entreprise.adresse'), longueurMax: 120, valeur: e.adresse ?? '' });
+  return monter(conteneur, ctx, {
+    titre: t('reglages.entreprise.titre'), sousTitre: t('reglages.entreprise.sous_titre'),
+    rendre: (_, d) => {
+      const lire = (v) => ({ entreprise: { nom: v.nom ?? '', telephone: v.telephone ?? '', adresse: v.adresse ?? '' } });
+      const form = C.formulaire({
+        id: 'form-entreprise', champs: [cNom, cTel, cAdresse],
+        valider: (v) => validerReglages(lire(v)).erreurs,
+        onEnvoyer: async (v) => {
+          await d.reglages.ecrireReglages(lire(v));
+          ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
+          ctx.toast(t('reglages.enregistre'), 'succes');
+        },
+      });
+      return C.carte({ enfants: [form.el] });
+    },
+  });
+}
+
+// =============================================================================
+// Budgets : plafond mensuel facultatif par catégorie de dépense
+// =============================================================================
+async function ecranBudgets(conteneur, ctx) {
+  const categories = CATEGORIES.filter((c) => !CATEGORIES_PAIE.includes(c));
+  const actuels = ctx.reglages.budgetsDepenses ?? {};
+  const champs = categories.map((c) => C.champ({
+    nom: c, libelle: aCle(`categorie.${c}`) ? t(`categorie.${c}`) : c, inputmode: 'decimal', autocomplete: 'off',
+    valeur: Number.isSafeInteger(actuels[c]) && actuels[c] > 0 ? String(actuels[c]) : '', placeholder: t('reglages.budgets.aucun'),
+  }));
+  return monter(conteneur, ctx, {
+    titre: t('reglages.budgets.titre'), sousTitre: t('reglages.budgets.sous_titre'),
+    rendre: (_, d) => {
+      const lire = (v) => {
+        const erreurs = [];
+        const budgetsDepenses = {};
+        for (const c of categories) {
+          const txt = v[c];
+          if (txt === null || txt === undefined || String(txt).trim() === '') { budgetsDepenses[c] = 0; continue; }
+          const x = lireDzd(String(txt));
+          if (x === null) { erreurs.push({ champ: c, code: 'montant_invalide' }); continue; }
+          budgetsDepenses[c] = x;
+        }
+        return { patch: { budgetsDepenses }, erreurs };
+      };
+      const form = C.formulaire({
+        id: 'form-budgets', champs,
+        valider: (v) => { const { patch, erreurs } = lire(v); return erreurs.length ? erreurs : validerReglages(patch).erreurs.map((e) => ({ ...e, champ: e.champ.replace('budgetsDepenses.', '') })); },
+        onEnvoyer: async (v) => {
+          await d.reglages.ecrireReglages(lire(v).patch);
+          ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
+          ctx.toast(t('reglages.enregistre'), 'succes');
+        },
+      });
+      return C.carte({ enfants: [C.el('p', { class: 'texte-discret', text: t('reglages.budgets.aide') }), form.el] });
     },
   });
 }
@@ -538,7 +608,26 @@ async function ecranSauvegarde(conteneur, ctx) {
           } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
         },
       });
-      return [C.carte({ enfants: [C.el('p', { text: t('reglages.sauvegarde.texte') }), C.el('p', { class: 'texte-discret', text: t('reglages.sauvegarde.restaurer') }), b] }), zone];
+      const exportCsv = (id, cle, collection, fabrique) => C.bouton({
+        libelle: t(`reglages.export.${cle}`), variante: 'secondaire', plein: true, id,
+        onClick: async () => {
+          try {
+            const lignes = await d.repos[collection].list();
+            telecharger(`hichem-${cle}-${ctx.today()}.csv`, fabrique(lignes), 'text/csv');
+            ctx.toast(t('reglages.export.fait', { n: lignes.length }), 'succes');
+          } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+        },
+      });
+      const excel = C.carte({
+        id: 'carte-export-csv', titre: t('reglages.export.titre'), sousTitre: t('reglages.export.aide'),
+        enfants: [
+          exportCsv('btn-export-clients', 'clients', 'clients', csvClients),
+          exportCsv('btn-export-encaissements', 'encaissements', 'encaissements', csvEncaissements),
+          exportCsv('btn-export-depenses', 'depenses', 'depenses', csvDepenses),
+          exportCsv('btn-export-operations', 'operations', 'operations', csvOperations),
+        ],
+      });
+      return [C.carte({ enfants: [C.el('p', { text: t('reglages.sauvegarde.texte') }), C.el('p', { class: 'texte-discret', text: t('reglages.sauvegarde.restaurer') }), b] }), zone, excel];
     },
   });
 }

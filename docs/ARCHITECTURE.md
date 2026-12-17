@@ -46,7 +46,9 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │   │   ├── services.js         Fin de service et passation 16h-16h30
 │   │   ├── payroll.js          Fiche de paie mensuelle, avances, absences
 │   │   ├── bonuses.js          Tâches et primes (mode Équipe ou classique)
-│   │   └── dashboard.js        Les 5 chiffres de l'accueil, cas à décider, liste « à faire »
+│   │   ├── dashboard.js        Les 5 chiffres de l'accueil, cas à décider, liste « à faire »
+│   │   ├── csv.js              Exports CSV pour Excel (BOM, « ; », protection contre les formules)
+│   │   └── documents.js        Numéro, données de reçu / facture et relevé client imprimables
 │   ├── data/                   COUCHE FIRESTORE — seule à importer le SDK
 │   │   ├── sdk.js              Ré-export des fonctions du SDK (gstatic 10.14.1)
 │   │   ├── firebase.js         Initialisation app/auth/db, émulateurs
@@ -77,6 +79,7 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │       ├── clients.js          2 Clients (liste + filtres)
 │       ├── client-fiche.js     2 Fiche client
 │       ├── clients-commun.js   Briques partagées par la liste et la fiche client (formulaire client, libellés, lignes)
+│       ├── documents.js        Reçu / facture et relevé imprimables (écran plein page, @media print)
 │       ├── clients-offres.js   Catalogue d'offres (liste, ajout, modification, désactivation) ouvert depuis Clients
 │       ├── operation-form.js   Formulaire « Nouveau sponsoring » (ouvert depuis Aujourd'hui et la fiche client)
 │       ├── argent.js           3 Argent
@@ -186,6 +189,8 @@ Légende des types : `int` entier ; `int≥0` ; `int>0` ; `str(n)` chaîne de n 
 | passation | map | `{debut:'16:00', fin:'16:30'}` | Fenêtre de passation |
 | caisses | map | `{depuis: jour d'installation, liquideDzd:0, baridimobDzd:0, usdtCents:0}` | **Solde d'ouverture** des caisses au matin du jour `depuis`, qui sert aussi de verrou (§6.2) |
 | nomEntreprise | str(60) | `'Hichem Sponsor'` | En-tête des messages |
+| entreprise | map (facultatif) | absent | En-tête des reçus et relevés imprimés : `{ nom: str(60), telephone: str(30), adresse: str(120) }`, chaque champ facultatif (`''` pour effacer ; `nom` vide → `nomEntreprise`). Validé par `validerReglages`. Les règles Firestore n'imposent aucune liste de clés sur `settings/general` : aucun changement de règles. |
+| budgetsDepenses | map (facultatif) | absent | Plafond mensuel par catégorie de dépense : `{ <categorie hors paie>: int ≥ 0 }` (`0` ou absent = pas de plafond). Sert à `budgetsCategories` (§7.9). |
 | updatedAt, updatedBy | | | |
 
 ### 3.3 `clients/{id}`
@@ -638,6 +643,7 @@ Exemple (testable, ouverture 0) : encaissement 10 000 baridimob ; opération lan
 | `totalParCategorie(depenses, du, au) → Array<{categorie, totalDzd, n}>` | Tri par total décroissant |
 | `depensesChargesFixes(chargesFixes, mois: Mois, existantes: Depense[]) → Array<{id, ...Depense}>` | Pour chaque charge `actif`, une dépense d'id `cf_{chargeId}_{mois}`, datée `{mois}-{jour sur 2 chiffres}`, avec `categorie`, `libelle`, `caisse`, `montantDzd`, `montantUsdCents: 0`, `chargeFixeId`, et `employeId`, `periode`, `avanceId` à `null`, `note: ''`. Les ids déjà présents dans `existantes` sont omis (idempotence). |
 | `valeurDepenseUsdt(usdCents, tauxAchat) → int` | `usdCentsVersDzd` (pré-remplit `montantDzd` d'une dépense en USDT) |
+| `budgetsCategories(depenses, budgets, du, au) → Array<{categorie, plafondDzd, depenseDzd, resteDzd, pct, etat}>` | Une ligne par catégorie (hors paie) ayant un plafond entier > 0 dans `budgets` (`settings.budgetsDepenses`). `pct` = arrondi de `depense / plafond × 100` ; `etat` : `ok`, `alerte` (≥ 80 %, `SEUIL_ALERTE_BUDGET`) ou `depasse` (> 100 %). Affiché dans Argent › Dépensé. |
 
 `resultat.js` :
 | Signature | Sémantique |
@@ -686,6 +692,7 @@ termine    → (aucune, sauf correction admin via metier.modifierOperation)
 | `transitionOperation(op, vers, {uid, now, membreConnecte?: slug\|null, verifiePar?, motif?, dateExecution?}) → Patch` | Lève `ErreurMetier('transition_interdite')` si `!peutPasser`. Le patch contient toujours `statut`, `updatedAt: now`, `updatedBy: uid`. Selon la cible : **→ lance** : `dateExecution` requise (`date_execution_requise`), ≤ now + 5 min (`date_future`), pose `jourExecution`. **→ verifie** : `verifiePar` requis (`verificateur_requis`), ∈ EXECUTANTS, ≠ `op.executePar` (`verificateur_identique`), et égal à `membreConnecte` quand celui-ci n'est pas null (`refuse`) ; pose `verifieParUid = uid`, `verifieLe = now`. **→ probleme** : `motif` non vide, 200 caractères au plus (`motif_requis`) ; pose `erreur = {motif, le: now, parUid: uid}` et `nbErreurs = op.nbErreurs + 1`. **→ termine** : exige `op.verifiePar` (`verificateur_requis`) et pose `termineLe = now`. **probleme → en_attente** : `dateExecution = jourExecution = verifiePar = verifieParUid = verifieLe = null`. **probleme → lance** : comme « → lance », et remet la vérification à null. `erreur` et `nbErreurs` restent (historique). |
 | `effetDette(op, patch) → int` | Variation du solde client causée par la transition : entrée en `probleme` → `−prixDzd` ; sortie de `probleme` → `+prixDzd` ; sinon 0 |
 | `campagne(op, today) → {debut: Jour, dernierJour: Jour, etat: 'a_venir'\|'en_cours'\|'finie', joursRestants: int}\|null` | `null` sans `jourExecution`. `debut = jourExecution` ; `dernierJour = ajouterJours(debut, dureeJours − 1)` (décision D3) ; `etat` : `today < debut` → a_venir, `today > dernierJour` → finie, sinon en_cours ; `joursRestants = max(0, joursEntre(today, dernierJour))` |
+| `campagnesARenouveler(operations, today, {joursAvant = 2, joursApres = 7}) → Array<{operation, clientId, clientNom, libelle, dernierJour, etat: 'bientot'\|'finie', joursRestants, joursDepuisFin}>` | Sponsorings `lance`, `verifie` ou `termine` dont la campagne finit dans ≤ `joursAvant` jours ou est finie depuis ≤ `joursApres` jours. Une ligne par client et offre (la plus récente) ; elle disparaît dès qu'une commande plus récente (non `probleme`) existe pour la même offre. Tri par dernier jour. Alimente Clients › « À renouveler » (`data/chargements.chargerARenouveler`) et la ligne `renouveler` de `aFaire`. |
 | `avertissementsOperation(saisie, {operations, client, reglages, now}) → Array<{code, vars}>` | `'doublon'` : même `clientId`, même `prixDzd`, même `offreId` (ou même `normaliser(libelle)` si `offreId` est null), `createdAt ≥ now − doublonMinutes*60000`. `'marge_faible'` : `margeParDollar < margeMinDzdParUsd`. `'vente_a_perte'` : `prixDzd < usdCentsVersDzd(budget, taux)`. `'plafond_depasse'` : `creditMaxDzd > 0` et `soldeDzd + prixDzd − paiementImmediat > creditMaxDzd`. `'avance_insuffisante'` est réservé. |
 | `delaiLancementMinutes(op) → int\|null` | `max(0, minutesEntre(commandeLe, dateExecution))`, `null` sans `dateExecution` |
 | `estTracable(op) → bool` | `executePar ∈ EXECUTANTS` et `enregistrePar` non vide et `dateExecution` entier et `verifiePar ∈ EXECUTANTS` et `verifiePar ≠ executePar` et `verifieLe` entier et (`nbErreurs === 0` ou `erreur.motif` non vide) |
@@ -758,10 +765,16 @@ Exemple (mode classique, défauts) : 88 tâches × 1 700 = 149 600 → 0 ; 89 �
 |---|---|
 | `chiffresAccueil({today, encaissements, clients, operations, comptesPub, reglages, aDecider: Array}) → Chiffres` | `Chiffres = { encaisse: {jourDzd, moisDzd}, aEncaisser: {totalDzd, nbARelancer}, sponsoring: {lancesAujourdhui, enAttente}, pub: {nbAlerte}, aDecider: {nb} }`. Formules du §6.4. Le tableau `encaissements` peut contenir plus que le mois en cours : la fonction filtre elle-même. |
 | `casADecider({today, operations, clients, reclamations, services, reglages}) → Array<Cas>` | `Cas = {type, ref: {col, id}, cle: string (i18n), vars: object, date: Jour}`. Types, dans cet ordre : `operation_probleme` (statut probleme) ; `reclamation_ouverte` ; `credit_depasse` (`creditMaxDzd > 0` et `soldeDzd > creditMaxDzd`) ; `marge_faible` (opération `en_attente` avec `margeParDollar < margeMinDzdParUsd`) ; `ecart_caisse` (service avec un écart ≠ 0 et `!ecartTraite`). Tri à l'intérieur d'un même type : le plus ancien d'abord. |
-| `aFaire({now, today, membre: slug\|null, operations, clients, comptesPub, servicesDuJour, reglages, max = 20}) → Array<Tache>` | `Tache = {type, priorite: int, ref: {col, id}\|null, cle, vars}`, triées par `priorite` puis ancienneté. Priorités : 1 `passation` (si `membre` est donné et `etatPassation ∈ {maintenant, en_retard}`) ; 2 `lancer` (opérations `en_attente`, les plus anciennes d'abord) ; 3 `verifier` (statut `lance`) ; 4 `payer_pub` (`etatCompte === 'a_payer'`) ; 5 `relancer` (les 5 premiers de `clientsARelancer`) ; 6 `fin_campagne` (statut lance ou verifie, `dernierJour ∈ {today, today + 1}`) ; 7 `cloturer` (statut `verifie` et campagne `finie`). La liste est tronquée à `max`. |
+| `aFaire({now, today, membre: slug\|null, operations, clients, comptesPub, servicesDuJour, reglages, max = 20}) → Array<Tache>` | `Tache = {type, priorite: int, ref: {col, id}\|null, cle, vars}`, triées par `priorite` puis ancienneté. Priorités : 1 `passation` (si `membre` est donné et `etatPassation ∈ {maintenant, en_retard}`) ; 2 `lancer` (opérations `en_attente`, les plus anciennes d'abord) ; 3 `verifier` (statut `lance`) ; 4 `payer_pub` (`etatCompte === 'a_payer'`) ; 5 `relancer` (les 5 premiers de `clientsARelancer`) ; 6 `fin_campagne` (statut lance ou verifie, `dernierJour ∈ {today, today + 1}`) ; 7 `cloturer` (statut `verifie` et campagne `finie`) ; 8 `renouveler` (**une seule** ligne récapitulative `{n, client, libelle}` quand `campagnesARenouveler` n'est pas vide : jamais un chiffre de plus à l'accueil, elle renvoie vers Clients › « À renouveler »). La liste est tronquée à `max`. |
 
 ### 7.17 `erreurs.js`
 `ErreurMetier`, `CODES` (liste du §2.5), `estErreurMetier(e) → bool`.
+
+### 7.18 `csv.js` — exports pour Excel français
+Pur. Fichier = **BOM UTF-8** + lignes séparées par `;` et terminées par CRLF. `echapperCellule(v)` : un nombre est écrit tel quel (virgule décimale) ; un texte commençant par `=`, `+`, `-`, `@`, tabulation ou retour chariot reçoit une **apostrophe** (protection contre l'injection de formule) ; une cellule contenant `;`, `,`, `"` ou un retour à la ligne est entourée de guillemets, les guillemets internes étant doublés. `genererCsv(entetes, lignes)`, `csvClients`, `csvEncaissements`, `csvDepenses`, `csvOperations` (en-têtes dans `ENTETES`, tri par date). Boutons dans Réglages › Sauvegarde (admin).
+
+### 7.19 `documents.js` — reçu, facture, relevé imprimables
+Pur, sans texte traduit. `numeroDocument(type, doc)` : `R-AAAAMMJJ-XXXX` (paiement) ou `F-AAAAMMJJ-XXXX` (sponsoring, vente), `XXXX = codeCourt(id)` (FNV-1a 32 bits, base 36) : **dérivé, jamais aléatoire**, identique à chaque impression. `donneesRecu(type, id, {client, operations, ventes, encaissements, reglages})` → `{numero, date, entreprise, client, lignes, montantDzd, resteDuDzd (solde du client juste après ce document), annule}` ou `null`. `enteteEntreprise(reglages)` (repli sur `nomEntreprise`). `lienWhatsAppDocument(tel, message)` (`wa.me/213…`, sinon `wa.me/?text=`). `releveClient({client, operations, ventes, encaissements}, {du, au})` → `{soldeDebutDzd, lignes, totalDebitDzd, totalCreditDzd, soldeFinDzd}` d'après `historiqueClient`. UI : `src/ui/documents.js` (écran plein page + `@media print`, bouton « Imprimer / Enregistrer en PDF » = `window.print()`), ouvert depuis la fiche client › Détails › « Reçus et relevé ». Aucune route et aucune entrée de menu en plus.
 
 ---
 

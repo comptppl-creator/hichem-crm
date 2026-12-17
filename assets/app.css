@@ -500,7 +500,7 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
 }
 
 /* ---- clients (lot UI-B : liste, fiche, sponsoring) ------------------------------ */
-.filtres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.filtres { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
 .filtres-deux { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 @media (min-width: 600px) { .filtres-deux { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .actions-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -513,4 +513,43 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
   .ecran[data-route="clients"] .ligne { flex-wrap: wrap; padding: 0 8px 8px 0; padding-inline: 0 8px; }
   .ecran[data-route="clients"] .ligne-principal { flex-basis: 100%; }
   .ecran[data-route="clients"] .ligne > .btn { margin-inline-start: 12px; flex: 1; }
+}
+
+
+/* ---- Budgets par catégorie (Argent › Dépensé) ---- */
+.budget { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface); border: 1px solid var(--bord); border-inline-start: 6px solid var(--bon-bord); border-radius: var(--rayon-petit); }
+.budget.ton-alerte { border-inline-start-color: var(--accent); background: var(--alerte-fond); }
+.budget.ton-danger { border-inline-start-color: var(--danger); background: var(--danger-fond); }
+.budget-tete { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.budget-titre { font-weight: 700; }
+.budget-barre { height: 14px; border-radius: 7px; background: var(--desactive-fond); overflow: hidden; }
+.budget-barre > span { display: block; height: 100%; background: var(--bon); border-radius: 7px; }
+.budget.ton-alerte .budget-barre > span { background: var(--alerte); }
+.budget.ton-danger .budget-barre > span { background: var(--danger); }
+.budget-detail { color: var(--texte-doux); font-variant-numeric: tabular-nums; }
+
+/* ---- Documents imprimables (reçu, facture, relevé) ---- */
+.document-ecran { position: fixed; inset: 0; z-index: 90; overflow: auto; background: var(--fond); padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); }
+.document-barre { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 760px; margin: 0 auto 12px; }
+@media (min-width: 600px) { .document-barre { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } }
+.document-feuille { max-width: 760px; margin: 0 auto; background: #fff; color: #000; border: 1px solid var(--bord); border-radius: var(--rayon-petit); padding: 24px 20px; display: flex; flex-direction: column; gap: 16px; }
+.document-entete { display: flex; flex-direction: column; gap: 2px; border-bottom: 2px solid #000; padding-bottom: 12px; }
+.document-entete strong { font-size: 1.35rem; }
+.document-titre { margin: 0; font-size: 1.3rem; }
+.document-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+.document-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.document-table th, .document-table td { border-bottom: 1px solid #999; padding: 8px 6px; text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.document-table th { border-bottom: 2px solid #000; }
+.document-table .num { text-align: end; white-space: nowrap; }
+.document-total { display: flex; justify-content: space-between; gap: 16px; font-size: 1.15rem; font-weight: 700; padding: 6px; }
+.document-total.fort { border-top: 2px solid #000; }
+.document-note { margin: 0; font-size: .95rem; }
+.document-pied { margin: 0; text-align: center; color: #333; }
+@media print {
+  @page { margin: 14mm; }
+  body > *:not(#document-imprimable) { display: none !important; }
+  html, body { background: #fff !important; }
+  .document-ecran { position: static; inset: auto; overflow: visible; padding: 0; background: #fff; }
+  .document-ecran .no-print { display: none !important; }
+  .document-feuille { max-width: none; border: 0; border-radius: 0; padding: 0; }
 }

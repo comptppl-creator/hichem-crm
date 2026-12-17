@@ -21,7 +21,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Import de l'ancien CRM (module, tests unitaires, test sur émulateur, script de contrôle)
 - [x] Interface : accueil, Clients, Argent, Pub, Équipe, Réglages
 - [x] Tests navigateur (Chromium, émulateurs) par écran
-- [ ] Intégration finale et revue de code / sécurité
+- [x] Intégration finale, revue indépendante de code et de sécurité (défauts corrigés)
 - [ ] Rapport final
 
 ## Périmètre

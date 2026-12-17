@@ -322,3 +322,43 @@ export function performanceMembres({ operations = [], reclamations = [], tachesP
     };
   });
 }
+
+/** Réglage par défaut de « à renouveler » : fin dans ≤ 2 jours, ou finie depuis ≤ 7 jours. */
+export const FENETRE_RENOUVELLEMENT = Object.freeze({ joursAvant: 2, joursApres: 7 });
+
+const cleRenouvellement = (o) => `${o.clientId}|${o.offreId ?? `perso:${normaliser(o.libelle)}`}`;
+const departOperation = (o) => `${typeof o.jourExecution === 'string' ? o.jourExecution : (o.date ?? '')}|${String(entier(o.commandeLe ?? o.createdAt)).padStart(15, '0')}|${o.id ?? ''}`;
+
+/**
+ * Campagnes à renouveler : sponsorings lancés, vérifiés ou terminés dont le dernier jour (core `campagne`) tombe dans
+ * ≤ `joursAvant` jours ou date d'au plus `joursApres` jours. Une seule ligne par client et offre (la plus récente) ;
+ * elle disparaît dès qu'une commande plus récente existe pour la même offre (déjà renouvelée). Tri : dernier jour,
+ * puis id. Chaque entrée : { operation, clientId, clientNom, libelle, dernierJour, etat: 'bientot'|'finie', joursRestants, joursDepuisFin }.
+ */
+export function campagnesARenouveler(operations, today, { joursAvant, joursApres } = {}) {
+  if (!estJour(today)) return [];
+  const avant = Number.isSafeInteger(joursAvant) && joursAvant >= 0 ? joursAvant : FENETRE_RENOUVELLEMENT.joursAvant;
+  const apres = Number.isSafeInteger(joursApres) && joursApres >= 0 ? joursApres : FENETRE_RENOUVELLEMENT.joursApres;
+  const derniere = new Map();
+  for (const o of Array.isArray(operations) ? operations : []) {
+    if (!o || typeof o.clientId !== 'string' || o.clientId === '' || o.statut === 'probleme') continue;
+    const k = cleRenouvellement(o);
+    const x = derniere.get(k);
+    if (!x || departOperation(o) > departOperation(x)) derniere.set(k, o);
+  }
+  const r = [];
+  for (const o of derniere.values()) {
+    if (o.statut !== 'lance' && o.statut !== 'verifie' && o.statut !== 'termine') continue;
+    const c = campagne(o, today);
+    if (!c || c.etat === 'a_venir') continue;
+    const joursDepuisFin = Math.max(0, joursEntre(c.dernierJour, today));
+    if (c.etat === 'en_cours' ? c.joursRestants > avant : joursDepuisFin > apres) continue;
+    r.push({
+      operation: o, clientId: o.clientId, clientNom: o.clientNom ?? '', libelle: o.libelle ?? '',
+      dernierJour: c.dernierJour, etat: c.etat === 'finie' ? 'finie' : 'bientot',
+      joursRestants: c.joursRestants, joursDepuisFin: c.etat === 'finie' ? joursDepuisFin : 0,
+    });
+  }
+  return r.sort((a, b) => (a.dernierJour < b.dernierJour ? -1 : a.dernierJour > b.dernierJour ? 1 : 0)
+    || String(a.operation.id).localeCompare(String(b.operation.id)));
+}

@@ -238,4 +238,13 @@ export default {
   'argent.rentab.perso': 'Offre personnalisée',
   'argent.rentab.sans_compte': 'Sans compte pub (organique)',
   'argent.rentab.vide': 'Aucun sponsoring lancé ce mois.',
+  // ---- Budgets par catégorie ----
+  'argent.budget.titre': 'Budgets du mois',
+  'argent.budget.aide': 'Plafond mensuel par catégorie (à régler dans Réglages › Budgets). Alerte à 80 %.',
+  'argent.budget.pct': '{pct} %',
+  'argent.budget.alerte': 'Attention : {pct} %',
+  'argent.budget.depasse': 'Dépassé',
+  'argent.budget.alerte_resume': '{n} catégorie(s) proche(s) du plafond ou dépassée(s).',
+  'argent.budget.detail': '{depense} sur {plafond} · il reste {reste}',
+  'argent.budget.detail_depasse': '{depense} sur {plafond} · dépassé de {exces}',
 };

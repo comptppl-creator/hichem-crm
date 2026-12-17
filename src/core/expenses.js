@@ -80,3 +80,34 @@ export function valeurDepenseUsdt(usdCents, tauxAchat) {
   if (usdCents > MAX_USD_CENTS) throw new ErreurMetier('trop_grand', { champ: 'usdCents' });
   return usdCentsVersDzd(usdCents, tauxAchat);
 }
+
+/** Seuil d'alerte d'un budget de catégorie : 80 % du plafond mensuel. */
+export const SEUIL_ALERTE_BUDGET = 0.8;
+
+/** Catégories qui peuvent avoir un plafond (les catégories de paie n'en ont pas). */
+export const CATEGORIES_BUDGET = CATEGORIES.filter((c) => !CATEGORIES_PAIE.includes(c));
+
+/**
+ * Budget mensuel par catégorie. `budgets` = { categorie: plafondDzd } (0, absent ou invalide = pas de plafond).
+ * Une ligne par catégorie AVEC plafond : { categorie, plafondDzd, depenseDzd, pct (arrondi à l'entier),
+ * etat: 'ok' | 'alerte' (≥ 80 %) | 'depasse' (> 100 %), resteDzd (négatif si dépassé) }.
+ * Ordre : celui de CATEGORIES. Les dépenses de paie sont ignorées.
+ */
+export function budgetsCategories(depenses, budgets, du, au) {
+  const totaux = new Map(totalParCategorie(liste(depenses).filter((d) => d && !estCategoriePaie(d.categorie)), du, au)
+    .map((g) => [g.categorie, g.totalDzd]));
+  const b = budgets && typeof budgets === 'object' ? budgets : {};
+  const r = [];
+  for (const categorie of CATEGORIES_BUDGET) {
+    const plafondDzd = b[categorie];
+    if (!Number.isSafeInteger(plafondDzd) || plafondDzd <= 0) continue;
+    const depenseDzd = totaux.get(categorie) ?? 0;
+    const ratio = depenseDzd / plafondDzd;
+    r.push({
+      categorie, plafondDzd, depenseDzd, resteDzd: plafondDzd - depenseDzd,
+      pct: Math.round(ratio * 100),
+      etat: depenseDzd > plafondDzd ? 'depasse' : ratio >= SEUIL_ALERTE_BUDGET ? 'alerte' : 'ok',
+    });
+  }
+  return r;
+}

@@ -4,7 +4,7 @@ import { sessionCourante } from './session.js';
 import * as S from './sdk.js';
 import { db } from './firebase.js';
 import { CATEGORIES_PAIE } from '../core/constants.js';
-import { bornesMois, moisDe } from '../core/dates.js';
+import { bornesMois, moisDe, ajouterJours } from '../core/dates.js';
 import { depuisFirestore, traduireErreur } from './outils.js';
 
 function sansDoublons(...listes) {
@@ -38,6 +38,18 @@ export async function chargerAccueil(today, membre = null) {
 export async function chargerClients() {
   const clients = await repos.clients.list();
   return { clients: clients.sort((a, b) => String(a.nomRecherche ?? '').localeCompare(String(b.nomRecherche ?? ''))) };
+}
+
+/**
+ * Sponsorings utiles au filtre « À renouveler » : ceux commencés depuis 60 jours (campagnes en cours ou récemment
+ * finies) + tous ceux qui ne sont pas terminés (dont les commandes déjà passées pour renouveler).
+ */
+export async function chargerARenouveler(today) {
+  const [recentes, ouvertes] = await Promise.all([
+    repos.operations.list({ where: [['jourExecution', '>=', ajouterJours(today, -60)]] }),
+    repos.operations.list({ where: [['statut', 'in', ['en_attente', 'lance', 'verifie', 'probleme']]] }),
+  ]);
+  return { operations: sansDoublons(recentes, ouvertes) };
 }
 
 export async function chargerFicheClient(clientId) {

@@ -1,6 +1,6 @@
 // Argent : settings (verrou), encaissements, ventes, dépenses, achatsUsd, mouvementsCaisse.
 import { test } from 'node:test';
-import { env, U, nid, seed, maj, ok, ko, creer, modifier, supprimer, sans, SETTINGS, AVANT_VERROU, NOW } from './helpers.mjs';
+import { env, U, nid, seed, maj, ok, ko, lire, creer, modifier, supprimer, sans, SETTINGS, AVANT_VERROU, NOW } from './helpers.mjs';
 import { encaissement, vente, depense, achatUsd, ajustement, transfert } from './fabriques.mjs';
 
 await env();
@@ -19,6 +19,14 @@ test('settings : admin, taux négatif / caisses sans depuis / doc ≠ general re
   await ko(creer(U.admin, 'settings/general', { ...SETTINGS, caisses: { ...SETTINGS.caisses, depuis: null } }));
   await ko(creer(U.admin, 'settings/general', { ...SETTINGS, caisses: { ...SETTINGS.caisses, liquideDzd: 10.5 } }));
   await ko(creer(U.admin, 'settings/autre', SETTINGS));
+});
+test('settings : entreprise (en-tête des documents) et budgetsDepenses acceptés par les règles, lisibles par l\'équipe', async () => {
+  const complet = { ...SETTINGS, entreprise: { nom: 'Agence', telephone: '0770 00 00 00', adresse: 'Alger' },
+    budgetsDepenses: { loyer: 100000, transport: 0 } };
+  await ok(creer(U.admin, 'settings/general', complet));
+  await ko(creer(U.douaa, 'settings/general', complet));
+  await ok(lire(U.douaa, 'settings/general'));
+  await ok(creer(U.admin, 'settings/general', SETTINGS)); // état de référence rétabli pour les autres fichiers
 });
 test('settings : suppression refusée (admin compris)', async () => {
   await ko(supprimer(U.admin, 'settings/general'));

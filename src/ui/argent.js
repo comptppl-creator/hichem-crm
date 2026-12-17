@@ -25,7 +25,7 @@ import { CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, MAX_DZD, MAX_USD_CEN
 import {
   lignesCaisse, ouvertureDepuisReglages, soldes as calculerSoldes, livre, ecartComptage, alertesCaisses, valeurTotaleDzd,
 } from '../core/ledger.js';
-import { totalParCategorie, valeurDepenseUsdt } from '../core/expenses.js';
+import { totalParCategorie, valeurDepenseUsdt, budgetsCategories } from '../core/expenses.js';
 import { doublonEncaissement } from '../core/debts.js';
 import { resultatPeriode, rentabiliteParGroupe } from '../core/resultat.js';
 import { tauxActuel, tauxMoyen, controleTaux, avertissementsAchat, totalDzdAchat } from '../core/usd-purchases.js';
@@ -358,6 +358,7 @@ function ongletDepenses(R) {
         detail: t('argent.recus.nombre', { n: visibles.length }) }),
     ]),
     formulaire.el,
+    carteBudgets(R, visibles, bm),
     C.carte({ id: 'dep-categories', titre: t('argent.depenses.categories_titre'), enfants: [C.liste(
       categories.map((c) => C.ligneCliquable({ titre: libCategorie(c.categorie), detail: t('argent.recus.nombre', { n: c.n }), badge: C.badge(formatDzd(c.totalDzd), 'neutre') })),
       { etiquette: t('argent.depenses.categories_titre'), vide: C.etatVide({ titre: t('argent.depenses.vide'), texte: t('argent.depenses.vide_texte'), icone: 'vide' }) })] }),
@@ -366,6 +367,25 @@ function ongletDepenses(R) {
   sections.push(C.carte({ titre: t('argent.depenses.liste_titre'), enfants: [C.liste(lignes, { etiquette: t('argent.depenses.liste_titre'),
     vide: C.etatVide({ titre: t('argent.depenses.vide'), texte: t('argent.depenses.vide_texte'), icone: 'vide' }) })] }));
   return C.el('div', { class: 'pile', id: 'onglet-depenses-contenu' }, ...sections);
+}
+
+/** Budgets mensuels par catégorie (plafonds facultatifs des Réglages) : barre de progression, alerte à 80 %. */
+function carteBudgets(R, depenses, bm) {
+  const lignes = budgetsCategories(depenses, R.reglages?.budgetsDepenses, bm.du, bm.au);
+  if (lignes.length === 0) return null;
+  const alertes = lignes.filter((l) => l.etat !== 'ok');
+  const tons = { ok: 'bon', alerte: 'alerte', depasse: 'danger' };
+  const corps = lignes.map((l) => C.el('div', { class: ['budget', `ton-${l.etat === 'ok' ? 'bon' : tons[l.etat]}`], id: `budget-${l.categorie}`, data: { etat: l.etat } },
+    C.el('div', { class: 'budget-tete' },
+      C.el('span', { class: 'budget-titre', text: libCategorie(l.categorie) }),
+      C.badge(l.etat === 'depasse' ? t('argent.budget.depasse') : l.etat === 'alerte' ? t('argent.budget.alerte', { pct: l.pct }) : t('argent.budget.pct', { pct: l.pct }), tons[l.etat])),
+    C.el('div', { class: 'budget-barre', attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.min(100, l.pct)),
+      'aria-label': libCategorie(l.categorie) } }, C.el('span', { attrs: { style: `width:${Math.min(100, l.pct)}%` } })),
+    C.el('span', { class: 'budget-detail', text: l.resteDzd >= 0
+      ? t('argent.budget.detail', { depense: iso(formatDzd(l.depenseDzd)), plafond: iso(formatDzd(l.plafondDzd)), reste: iso(formatDzd(l.resteDzd)) })
+      : t('argent.budget.detail_depasse', { depense: iso(formatDzd(l.depenseDzd)), plafond: iso(formatDzd(l.plafondDzd)), exces: iso(formatDzd(-l.resteDzd)) }) })));
+  return C.carte({ id: 'dep-budgets', titre: t('argent.budget.titre'), sousTitre: t('argent.budget.aide'), ton: alertes.length ? 'alerte' : undefined,
+    enfants: [alertes.length ? C.el('p', { class: 'texte-discret', id: 'budget-alerte', attrs: { role: 'status' }, text: t('argent.budget.alerte_resume', { n: alertes.length }) }) : null, ...corps] });
 }
 
 function formulaireDepense(R) {

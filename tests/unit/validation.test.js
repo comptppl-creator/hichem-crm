@@ -515,3 +515,24 @@ test('validerReglages : mode classique (tarif, barème DZD, encadrement)', () =>
   assert.deepEqual(codes(e({ bareme: 'x' }), 'primes.classique.encadrement.bareme'), ['requis']);
   assert.deepEqual(codes(e(null), 'primes.classique.encadrement'), ['requis']);
 });
+
+test('validerReglages : entreprise (en-tête des documents) facultative et bornée', () => {
+  assert.equal(validerReglages({ entreprise: { nom: 'Agence', telephone: '0555', adresse: 'Alger' } }).ok, true);
+  assert.equal(validerReglages({ entreprise: { nom: '', telephone: '', adresse: '' } }).ok, true);
+  assert.equal(validerReglages({ entreprise: {} }).ok, true);
+  const trop = validerReglages({ entreprise: { nom: 'x'.repeat(61), telephone: 'y'.repeat(31), adresse: 'z'.repeat(121) } });
+  assert.deepEqual(trop.erreurs.map((e) => [e.champ, e.code]), [['entreprise.nom', 'trop_long'], ['entreprise.telephone', 'trop_long'], ['entreprise.adresse', 'trop_long']]);
+  assert.equal(validerReglages({ entreprise: 'Agence' }).ok, false);
+  assert.equal(validerReglages({ entreprise: { nom: 12 } }).erreurs[0].code, 'valeur_inconnue');
+});
+
+test('validerReglages : budgets de dépenses par catégorie (0 = pas de plafond)', () => {
+  assert.equal(validerReglages({ budgetsDepenses: { loyer: 50000, transport: 0 } }).ok, true);
+  assert.equal(validerReglages({ budgetsDepenses: {} }).ok, true);
+  assert.deepEqual(validerReglages({ budgetsDepenses: { loyer: -1 } }).erreurs, [{ champ: 'budgetsDepenses.loyer', code: 'positif_attendu' }]);
+  assert.deepEqual(validerReglages({ budgetsDepenses: { loyer: 1.5 } }).erreurs, [{ champ: 'budgetsDepenses.loyer', code: 'montant_invalide' }]);
+  assert.deepEqual(validerReglages({ budgetsDepenses: { loyer: 2_000_000_000 } }).erreurs, [{ champ: 'budgetsDepenses.loyer', code: 'trop_grand' }]);
+  assert.deepEqual(validerReglages({ budgetsDepenses: { salaire: 100 } }).erreurs, [{ champ: 'budgetsDepenses.salaire', code: 'valeur_inconnue' }]);
+  assert.deepEqual(validerReglages({ budgetsDepenses: { inconnue: 100 } }).erreurs, [{ champ: 'budgetsDepenses.inconnue', code: 'valeur_inconnue' }]);
+  assert.equal(validerReglages({ budgetsDepenses: [] }).ok, false);
+});

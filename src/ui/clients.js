@@ -3,7 +3,9 @@
 //
 // Route #/clients (ctx.route.params.filtre = 'dettes' | 'studio' | 'tous', params.vue = 'offres').
 //   - gros bouton « + Client » : ajout rapide (nom, téléphone, studio) → ouvre la fiche ;
-//   - recherche (nom, téléphone, Instagram), filtres Tous | Dettes | Studio, tri, archivés ;
+//   - recherche (nom, téléphone, Instagram), filtres Tous | Dettes | Studio | À renouveler, tri, archivés ;
+//   - filtre « À renouveler » (core/operations.campagnesARenouveler) : campagnes qui finissent dans ≤ 2 jours ou
+//     finies depuis ≤ 7 jours, bouton « Renouveler » → « Nouveau sponsoring » pré-rempli ;
 //   - filtre Dettes : « À relancer » (core/debts.clientsARelancer) avec tranche, message WhatsApp
 //     et « noté relancé » ; le reste de la dette dessous ;
 //   - archivage : un client archivé disparaît de la liste (case « Archivés » pour le retrouver ;
@@ -16,12 +18,13 @@ import { t } from '../i18n/index.js';
 import { entier, formatDzd } from '../core/money.js';
 import { normaliser, chiffres } from '../core/text.js';
 import { clientsARelancer, resteAEncaisser } from '../core/debts.js';
+import { campagnesARenouveler } from '../core/operations.js';
 import { validerClient } from '../core/validation.js';
 import {
-  modaleSaisie, badgeSolde, libelleTranche, tonTranche, relancerClient, lienFiche,
+  modaleSaisie, badgeSolde, libelleTranche, tonTranche, relancerClient, lienFiche, lienRenouveler,
 } from './clients-commun.js';
 
-const FILTRES = ['tous', 'dettes', 'studio'];
+const FILTRES = ['tous', 'dettes', 'studio', 'renouveler'];
 const TRIS = ['nom', 'solde', 'anciennete'];
 
 export async function afficher(conteneur, ctx) {
@@ -33,7 +36,7 @@ export async function afficher(conteneur, ctx) {
   const etat = {
     clients: [], metier: null,
     filtre: FILTRES.includes(ctx.route?.params?.filtre) ? ctx.route.params.filtre : 'tous',
-    tri: null, recherche: '', archives: false,
+    tri: null, recherche: '', archives: false, operations: null,
   };
 
   const charger = async () => {
@@ -50,6 +53,18 @@ export async function afficher(conteneur, ctx) {
       C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: charger }));
     }
   };
+
+  /** Les sponsorings du filtre « À renouveler » ne sont lus qu'au premier besoin. */
+  async function chargerRenouvellements() {
+    if (etat.operations) return;
+    try {
+      const { chargerARenouveler } = await import('../data/chargements.js');
+      etat.operations = (await chargerARenouveler(ctx.today())).operations;
+    } catch (e) {
+      ctx.toast(C.messageErreur(e), 'erreur');
+      etat.operations = [];
+    }
+  }
 
   function entete() {
     return C.titreEcran(t('ecran.clients'), {
@@ -140,6 +155,18 @@ export async function afficher(conteneur, ctx) {
       C.bouton({ libelle: t('clients.ajouter'), icone: 'plus', taille: 'geant', plein: true, id: 'btn-client-nouveau', onClick: ajouterClient }),
       champRecherche.el, zoneControles, zoneListe);
     rendreControles();
+    selectionner(etat.filtre);
+  }
+
+  /** Change de filtre ; « À renouveler » charge d'abord ses sponsorings. */
+  async function selectionner(f) {
+    etat.filtre = f;
+    rendreControles();
+    if (f === 'renouveler' && !etat.operations) {
+      C.vider(zoneListe).append(C.chargement());
+      await chargerRenouvellements();
+      if (!actif || etat.filtre !== 'renouveler') return;
+    }
     rendreListe();
   }
 
@@ -147,7 +174,7 @@ export async function afficher(conteneur, ctx) {
     const filtres = C.el('div', { class: 'filtres', attrs: { role: 'group', 'aria-label': t('clients.filtres') } },
       FILTRES.map((f) => {
         const b = C.bouton({ libelle: t(`clients.filtre.${f}`), variante: etat.filtre === f ? 'principal' : 'secondaire', plein: true, id: `filtre-${f}`,
-          onClick: () => { etat.filtre = f; etat.tri = null; rendreControles(); rendreListe(); } });
+          onClick: () => { etat.tri = null; return selectionner(f); } });
         b.setAttribute('aria-pressed', String(etat.filtre === f));
         return b;
       }));
@@ -159,7 +186,7 @@ export async function afficher(conteneur, ctx) {
       options: [{ valeur: 'non', libelle: t('clients.archives_non') }, { valeur: 'oui', libelle: t('clients.archives_oui') }] });
     arch.input.id = 'archives-clients';
     arch.input.addEventListener('change', () => { etat.archives = arch.input.value === 'oui'; rendreListe(); });
-    C.vider(zoneControles).append(filtres, C.el('div', { class: 'filtres-deux' }, tri.el, arch.el));
+    C.vider(zoneControles).append(filtres, ...(etat.filtre === 'renouveler' ? [] : [C.el('div', { class: 'filtres-deux' }, tri.el, arch.el)]));
   }
 
   function ligne(c) {
@@ -203,7 +230,29 @@ export async function afficher(conteneur, ctx) {
     });
   }
 
+  function sectionRenouveler() {
+    const q = etat.recherche ? normaliser(etat.recherche) : '';
+    const clientsParId = new Map(etat.clients.map((c) => [c.id, c]));
+    const liste = campagnesARenouveler(etat.operations ?? [], ctx.today())
+      .filter((r) => !clientsParId.get(r.clientId)?.archive)
+      .filter((r) => !q || normaliser(clientsParId.get(r.clientId)?.nom ?? r.clientNom).includes(q));
+    const lignes = liste.map((r) => C.ligneCliquable({
+      id: `renouveler-${r.operation.id}`,
+      titre: clientsParId.get(r.clientId)?.nom ?? r.clientNom,
+      detail: [r.libelle, r.etat === 'finie' ? t('clients.renouveler_finie', { jours: r.joursDepuisFin }) : t('clients.renouveler_bientot', { jours: r.joursRestants })].filter(Boolean).join(' · '),
+      ton: r.etat === 'finie' ? 'alerte' : 'info', lien: lienFiche(r.clientId),
+      badge: C.badge(r.etat === 'finie' ? t('clients.renouveler_badge_finie') : t('clients.renouveler_badge_bientot'), r.etat === 'finie' ? 'alerte' : 'info'),
+      action: { libelle: t('bouton.renouveler'), variante: 'principal', onClick: () => ctx.aller(lienRenouveler(r.clientId, r.operation.id)) },
+    }));
+    return C.carte({
+      id: 'a-renouveler', titre: t('clients.renouveler_titre', { n: liste.length }), sousTitre: t('clients.renouveler_aide'),
+      enfants: [C.liste(lignes, { etiquette: t('clients.renouveler_titre', { n: liste.length }),
+        vide: C.etatVide({ titre: t('clients.renouveler_vide'), texte: t('clients.renouveler_vide_texte'), icone: 'check' }) })],
+    });
+  }
+
   function rendreListe() {
+    if (etat.filtre === 'renouveler') { C.vider(zoneListe).append(sectionRenouveler()); return; }
     const l = visibles();
     const total = resteAEncaisser(l);
     const resume = C.el('p', { class: 'texte-discret', id: 'resume-clients',

@@ -4,8 +4,8 @@
 // De haut en bas : solde en gros (dette / avance / à jour) → boutons « Encaisser » et
 // « Nouveau sponsoring » → relance WhatsApp, promesse de paiement, vente studio/shooting,
 // modifier les coordonnées → historique chronologique (core/debts.historiqueClient, solde cumulé)
-// avec « Annuler » (confirmation) → offres du client → « Détails » replié (solde d'ouverture,
-// réclamations, archivage).
+// avec « Annuler » (confirmation) → offres du client → « Détails » replié (reçus / factures imprimables et
+// relevé de compte, solde d'ouverture, réclamations, archivage).
 //
 // Annulations : le responsable supprime (règles : seul l'admin supprime un encaissement, une vente
 // ou une opération). Un compte équipe peut seulement déclarer un sponsoring « en problème »
@@ -21,6 +21,7 @@ import {
   ancienneteJours, tranche, historiqueClient, controleEncaissement, soldeClient, doublonEncaissement,
 } from '../core/debts.js';
 import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
+import { donneesRecu, releveClient } from '../core/documents.js';
 import {
   modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring,
 } from './clients-commun.js';
@@ -269,6 +270,58 @@ export async function afficher(conteneur, ctx) {
   }
 
   // ---------------------------------------------------------------------------
+  // Documents imprimables : reçu / facture d'une ligne, relevé de compte
+  // ---------------------------------------------------------------------------
+  async function ouvrirDocumentRecu(type, docId) {
+    const r = donneesRecu(type, docId, { client: d.client, operations: d.operations, ventes: d.ventes, encaissements: d.encaissements, reglages: ctx.reglages });
+    if (!r) { ctx.toast(t('doc.introuvable'), 'erreur'); return; }
+    const m = await import('./documents.js');
+    m.ouvrirRecu(ctx, r);
+  }
+
+  async function ouvrirDocumentReleve() {
+    const du = C.champ({ nom: 'du', libelle: t('doc.releve_du'), type: 'date', valeur: '', aide: t('doc.releve_du_aide') });
+    const au = C.champ({ nom: 'au', libelle: t('doc.releve_au'), type: 'date', valeur: ctx.today() });
+    const ok = await modaleSaisie({
+      titre: t('doc.releve_titre_modale', { client: d.client.nom }), champs: [du, au], ok: t('doc.releve_ouvrir'),
+      contenu: [C.el('p', { class: 'modale-texte', text: t('doc.releve_aide') })],
+      valider: (v) => {
+        const e = [];
+        if (v.du && !estJour(v.du)) e.push({ champ: 'du', code: 'date_invalide' });
+        if (v.au && !estJour(v.au)) e.push({ champ: 'au', code: 'date_invalide' });
+        if (v.du && v.au && estJour(v.du) && estJour(v.au) && v.du > v.au) e.push({ champ: 'au', code: 'date_invalide' });
+        return e;
+      },
+      onValider: async () => true,
+    });
+    if (ok !== true) return;
+    const releve = releveClient({ client: d.client, operations: d.operations, ventes: d.ventes, encaissements: d.encaissements },
+      { du: du.lire() ?? null, au: au.lire() ?? null });
+    const m = await import('./documents.js');
+    m.ouvrirReleve(ctx, { client: d.client, releve, reglages: ctx.reglages });
+  }
+
+  /** « Reçus et relevé » : une ligne par encaissement, sponsoring ou vente (récents d'abord), bouton « Reçu ». */
+  function blocDocuments({ operations, ventes, encaissements }) {
+    const docs = [
+      ...encaissements.map((e) => ({ type: 'encaissement', id: e.id, date: e.date ?? '', ts: entier(e.createdAt),
+        titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), montant: entier(e.montantDzd) })),
+      ...operations.filter((o) => o.statut !== 'probleme').map((o) => ({ type: 'operation', id: o.id, date: o.date ?? '', ts: entier(o.createdAt),
+        titre: o.libelle || t('doc.sponsoring'), montant: entier(o.prixDzd) })),
+      ...ventes.map((v) => ({ type: 'vente', id: v.id, date: v.date ?? '', ts: entier(v.createdAt), titre: v.libelle || t('doc.vente'), montant: entier(v.prixDzd) })),
+    ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.ts - a.ts)).slice(0, 30);
+    return [
+      C.el('h3', { class: 'carte-titre', text: t('doc.bloc_titre') }),
+      C.el('p', { class: 'texte-discret', text: t('doc.bloc_aide') }),
+      C.bouton({ libelle: t('doc.releve_bouton'), variante: 'secondaire', plein: true, id: 'btn-releve', onClick: ouvrirDocumentReleve }),
+      C.liste(docs.map((x) => C.ligneCliquable({
+        id: `doc-${x.id}`, titre: x.titre, detail: [formatDate(x.date), montant(x.montant)].filter(Boolean).join(' · '),
+        action: { libelle: t('doc.bouton_recu'), onClick: () => ouvrirDocumentRecu(x.type, x.id) },
+      })), { etiquette: t('doc.bloc_titre'), vide: C.el('p', { class: 'texte-discret', text: t('doc.bloc_vide') }) }),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------
   // Détails : solde d'ouverture, archivage
   // ---------------------------------------------------------------------------
   async function corrigerOuverture() {
@@ -424,6 +477,7 @@ export async function afficher(conteneur, ctx) {
         ton: r.statut === 'ouverte' ? 'alerte' : undefined })), { etiquette: t('fiche.reclamations') })
       : C.el('p', { class: 'texte-discret', text: t('fiche.reclamations_aucune') });
     const details = C.blocDetails(t('commun.details'), [
+      ...blocDocuments({ operations, ventes, encaissements }),
       C.el('dl', { class: 'kv-liste' }, kv(t('fiche.ouverture'), montant(entier(client.soldeOuvertureDzd)))),
       ctx.estAdmin
         ? C.bouton({ libelle: t('fiche.ouverture_bouton'), variante: 'secondaire', plein: true, id: 'btn-ouverture', onClick: corrigerOuverture })

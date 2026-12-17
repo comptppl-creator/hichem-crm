@@ -224,4 +224,13 @@ export default {
   'argent.rentab.perso': 'عرض مخصص',
   'argent.rentab.sans_compte': 'بدون حساب إعلاني (عضوي)',
   'argent.rentab.vide': 'لا يوجد إشهار مُطلق هذا الشهر.',
+  // ---- ميزانيات الفئات ----
+  'argent.budget.titre': 'ميزانيات الشهر',
+  'argent.budget.aide': 'سقف شهري لكل فئة (يضبط في الإعدادات › الميزانيات). تنبيه عند 80 %.',
+  'argent.budget.pct': '{pct} %',
+  'argent.budget.alerte': 'انتبه: {pct} %',
+  'argent.budget.depasse': 'تم تجاوزه',
+  'argent.budget.alerte_resume': '{n} فئة قريبة من السقف أو متجاوزة له.',
+  'argent.budget.detail': '{depense} من {plafond} · المتبقي {reste}',
+  'argent.budget.detail_depasse': '{depense} من {plafond} · تجاوز بمقدار {exces}',
 };

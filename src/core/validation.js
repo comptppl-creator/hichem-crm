@@ -295,6 +295,25 @@ export function validerReglages(s) {
   if (present('doublonMinutes')) montant(c, 'doublonMinutes', s.doublonMinutes, { min: 0, max: 1440 });
   if (present('nomEntreprise')) texte(c, 'nomEntreprise', s.nomEntreprise, { requis: true, max: 60 });
 
+  // En-tête des documents imprimés (reçu, relevé) : tout est facultatif.
+  if (present('entreprise')) {
+    const e = obj(s.entreprise);
+    if (s.entreprise === null || typeof s.entreprise !== 'object' || Array.isArray(s.entreprise)) c.err('entreprise', 'valeur_inconnue');
+    texte(c, 'entreprise.nom', e.nom, { max: 60 });
+    texte(c, 'entreprise.telephone', e.telephone, { max: 30 });
+    texte(c, 'entreprise.adresse', e.adresse, { max: 120 });
+  }
+
+  // Plafond mensuel facultatif par catégorie de dépense (0 = pas de plafond).
+  if (present('budgetsDepenses')) {
+    const b = obj(s.budgetsDepenses);
+    if (s.budgetsDepenses === null || typeof s.budgetsDepenses !== 'object' || Array.isArray(s.budgetsDepenses)) c.err('budgetsDepenses', 'valeur_inconnue');
+    for (const [k, v] of Object.entries(b)) {
+      if (!CATEGORIES.includes(k) || CATEGORIES_PAIE.includes(k)) c.err(`budgetsDepenses.${k}`, 'valeur_inconnue');
+      else montant(c, `budgetsDepenses.${k}`, v, { min: 0 });
+    }
+  }
+
   if (present('primes')) {
     const p = obj(s.primes);
     if (p.mode !== undefined) enumere(c, 'primes.mode', p.mode, MODES_PRIMES);

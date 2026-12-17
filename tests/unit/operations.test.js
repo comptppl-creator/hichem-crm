@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TRANSITIONS, peutPasser, nouvelleOperation, transitionOperation, effetDette, campagne,
-  avertissementsOperation, delaiLancementMinutes, estTracable, indicateurs, performanceMembres,
+  avertissementsOperation, campagnesARenouveler, delaiLancementMinutes, estTracable, indicateurs, performanceMembres,
 } from '../../src/core/operations.js';
 import { msDe } from '../../src/core/dates.js';
 import { ErreurMetier } from '../../src/core/erreurs.js';
@@ -573,5 +573,63 @@ describe('performanceMembres', () => {
     const r = performanceMembres({}, { du: '2026-12-01', au: '2026-12-31' });
     assert.equal(r.length, 4);
     assert.ok(r.every((x) => x.executes === 0 && x.tauxErreurPct === null));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Campagnes à renouveler
+// ---------------------------------------------------------------------------
+describe('campagnesARenouveler', () => {
+  const T = '2026-12-17';
+  const op = (id, extra = {}) => ({ id, clientId: 'c1', clientNom: 'Sami', offreId: 'off_1', libelle: 'Pack 7 jours', statut: 'lance',
+    dureeJours: 7, date: '2026-12-01', jourExecution: '2026-12-01', commandeLe: 1, createdAt: 1, ...extra });
+  const ids = (l) => l.map((x) => x.operation.id);
+
+  test('fin dans ≤ 2 jours : oui ; dans 3 jours : non', () => {
+    // jourExecution 12-11 + 7 j → dernier jour 12-17 (aujourd'hui, 0 j restant)
+    assert.deepEqual(ids(campagnesARenouveler([op('a', { jourExecution: '2026-12-11' })], T)), ['a']);
+    assert.deepEqual(ids(campagnesARenouveler([op('b', { jourExecution: '2026-12-13' })], T)), ['b']); // dernier jour 12-19 : 2 j
+    assert.deepEqual(campagnesARenouveler([op('c', { jourExecution: '2026-12-14' })], T), []);          // dernier jour 12-20 : 3 j
+  });
+
+  test('finie récemment (≤ 7 jours) : oui ; plus ancienne : non', () => {
+    const r = campagnesARenouveler([op('f', { jourExecution: '2026-12-05' })], T); // dernier jour 12-11 : finie depuis 6 j
+    assert.deepEqual([r[0].etat, r[0].joursDepuisFin, r[0].dernierJour], ['finie', 6, '2026-12-11']);
+    assert.deepEqual(campagnesARenouveler([op('g', { jourExecution: '2026-12-01' })], T), []);       // dernier jour 12-07 : 10 j
+    assert.deepEqual(campagnesARenouveler([op('g', { jourExecution: '2026-12-01' })], T, { joursApres: 10 }).length, 1);
+    assert.equal(campagnesARenouveler([op('a', { jourExecution: '2026-12-11' })], T)[0].etat, 'bientot');
+  });
+
+  test('statuts : en_attente, probleme, campagne à venir ignorés ; verifie et termine comptent', () => {
+    const ancien = { jourExecution: '2026-12-08' }; // dernier jour 12-14 : finie depuis 3 j
+    assert.deepEqual(campagnesARenouveler([op('a', { ...ancien, statut: 'en_attente' }), op('b', { ...ancien, statut: 'probleme' }, )], T), []);
+    assert.deepEqual(ids(campagnesARenouveler([op('v', { ...ancien, statut: 'verifie' })], T)), ['v']);
+    assert.deepEqual(ids(campagnesARenouveler([op('t', { ...ancien, statut: 'termine' })], T)), ['t']);
+    assert.deepEqual(campagnesARenouveler([op('f', { jourExecution: '2026-12-20' })], T), []);
+  });
+
+  test('déjà renouvelée : une commande plus récente de la même offre masque l\'ancienne', () => {
+    const vieille = op('vieille', { jourExecution: '2026-12-08' });
+    assert.equal(campagnesARenouveler([vieille], T).length, 1);
+    const nouvelle = op('nouvelle', { statut: 'en_attente', jourExecution: null, date: '2026-12-16', commandeLe: 5, createdAt: 5 });
+    assert.deepEqual(campagnesARenouveler([vieille, nouvelle], T), []);
+    // autre offre ou autre client : ne masque pas
+    assert.equal(campagnesARenouveler([vieille, { ...nouvelle, offreId: 'off_2', libelle: 'Autre' }], T).length, 1);
+    assert.equal(campagnesARenouveler([vieille, { ...nouvelle, clientId: 'c2' }], T).length, 1);
+  });
+
+  test('offre personnalisée : regroupée par libellé normalisé', () => {
+    const p = (id, extra) => op(id, { offreId: null, libelle: 'Pack Perso', ...extra });
+    const r = campagnesARenouveler([p('p1', { jourExecution: '2026-12-08' }), p('p2', { jourExecution: '2026-12-09', libelle: 'pack  perso' })], T);
+    assert.deepEqual(ids(r), ['p2']);
+  });
+
+  test('tri par dernier jour, entrées invalides tolérées, arguments inchangés', () => {
+    const l = [op('b', { jourExecution: '2026-12-12', clientId: 'c2' }), op('a', { jourExecution: '2026-12-09', clientId: 'c3' }), null, {}, op('z', { clientId: '' })];
+    const copie = JSON.stringify(l);
+    assert.deepEqual(ids(campagnesARenouveler(l, T)), ['a', 'b']);
+    assert.equal(JSON.stringify(l), copie);
+    assert.deepEqual(campagnesARenouveler(undefined, T), []);
+    assert.deepEqual(campagnesARenouveler([op('a')], 'faux'), []);
   });
 });

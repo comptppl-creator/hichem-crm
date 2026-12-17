@@ -249,4 +249,8 @@ export default {
   'ecran.pub': 'Pub',
   'ecran.equipe': 'Équipe',
   'ecran.reglages': 'Réglages',
+  // ---- Compléments ----
+  'bouton.renouveler': 'Renouveler',
+  'afaire.renouveler': 'Campagnes à renouveler : {n}',
+  'afaire.renouveler.detail': 'Par exemple {client} : {libelle}',
 };

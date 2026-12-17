@@ -4,7 +4,7 @@ import { entier, margeParDollar } from './money.js';
 import { jourDe, ajouterJours, minutesEntre } from './dates.js';
 import { resteAEncaisser, clientsARelancer } from './debts.js';
 import { comptesEnAlerte, etatCompte, ratioSeuil, pourcentAffiche } from './ad-accounts.js';
-import { campagne } from './operations.js';
+import { campagne, campagnesARenouveler } from './operations.js';
 import { etatPassation } from './services.js';
 
 function reglagesSurs(reglages) {
@@ -211,6 +211,12 @@ export function aFaire({ now, today, membre = null, operations, clients, comptes
     taches.push(tache('cloturer', 7, { col: 'operations', id: o.id }, {
       client: client(o), libelle: o.libelle ?? '', dernierJour: c.dernierJour,
     }));
+  }
+
+  // 8 renouveler : UNE seule ligne récapitulative (jamais un chiffre de plus à l'accueil)
+  const ren = campagnesARenouveler(ops, today);
+  if (ren.length > 0) {
+    taches.push(tache('renouveler', 8, null, { n: ren.length, client: ren[0].clientNom, libelle: ren[0].libelle }));
   }
 
   const limite = Number.isSafeInteger(max) && max >= 0 ? max : 20;
