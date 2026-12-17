@@ -1,17 +1,407 @@
 // =============================================================================
-// src/ui/client-fiche.js — EN ATTENTE (squelette posé par UI-A pour que le routeur fonctionne).
-// Écran 2 « Fiche client » (route #/clients/{id}, ctx.route.id) : solde en gros, Reçu de l'argent, Nouveau sponsoring, Relancer (WhatsApp), historique.
+// src/ui/client-fiche.js — Fiche client (#/clients/{id}).
 //
-// Contrat (voir src/ui/app.js) :
-//   export async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void
-//   (`rendre` est un alias accepté par le routeur.)
-// Briques : src/ui/composants.js. Textes : ajoutez vos clés dans src/i18n/fr.js (bloc préfixé).
+// De haut en bas : solde en gros (dette / avance / à jour) → boutons « Encaisser » et
+// « Nouveau sponsoring » → relance WhatsApp, promesse de paiement, vente studio/shooting,
+// modifier les coordonnées → historique chronologique (core/debts.historiqueClient, solde cumulé)
+// avec « Annuler » (confirmation) → offres du client → « Détails » replié (solde d'ouverture,
+// réclamations, archivage).
+//
+// Annulations : le responsable supprime (règles : seul l'admin supprime un encaissement, une vente
+// ou une opération). Un compte équipe peut seulement déclarer un sponsoring « en problème »
+// (il sort de la dette) ; il ne peut pas annuler un encaissement.
+// Données : data/chargements.chargerFicheClient ; écritures : data/metier uniquement.
 // =============================================================================
-import { ecranBientot } from './composants.js';
-import { t } from '../i18n/index.js';
+import * as C from './composants.js';
+import { t, formatDate } from '../i18n/index.js';
+import { entier, formatDzd, lireDzd } from '../core/money.js';
+import { estJour } from '../core/dates.js';
+import { MAX_DZD, TYPES_VENTE } from '../core/constants.js';
+import {
+  ancienneteJours, tranche, historiqueClient, controleEncaissement, soldeClient,
+} from '../core/debts.js';
+import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
+import {
+  modaleSaisie, groupePaiement, saisieDzd, relancerClient, libelleTranche, lienSponsoring,
+} from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
-  ecranBientot(conteneur, t('ecran.fiche_client'));
+  const id = ctx.route?.id;
+  let actif = true;
+  let metier = null;
+  let d = null;
+  const depuis = () => ctx.reglages?.caisses?.depuis ?? null;
+  const montant = (n) => C.isoler(formatDzd(n));
+
+  const charger = async () => {
+    if (!actif) return;
+    C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.chargement());
+    try {
+      const [{ chargerFicheClient }, m] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
+      metier = m;
+      d = await chargerFicheClient(id);
+      if (!actif) return;
+      monter();
+    } catch (e) {
+      if (!actif) return;
+      C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.erreurLisible(e, { reessayer: charger }));
+    }
+  };
+
+  const apres = async (message) => { if (message) ctx.toast(message, 'succes'); await charger(); };
+  const erreur = (e) => ctx.toast(C.messageErreur(e), 'erreur');
+
+  // ---------------------------------------------------------------------------
+  // Encaisser
+  // ---------------------------------------------------------------------------
+  async function encaisser() {
+    const client = d.client;
+    const solde = entier(client.soldeDzd);
+    const g = groupePaiement({
+      nom: 'enc', libelleMontant: t('fiche.enc_montant'), tauxUsdt: ctx.reglages?.tauxUsdt ?? 250,
+      aideMontant: solde > 0 ? t('fiche.enc_aide_dette', { montant: montant(solde) }) : t('fiche.enc_aide_avance'),
+    });
+    const note = C.champ({ nom: 'note', libelle: t('fiche.note'), longueurMax: 300 });
+    const tout = solde > 0
+      ? C.bouton({ libelle: t('fiche.enc_tout', { montant: montant(solde) }), variante: 'secondaire', plein: true, id: 'btn-enc-tout',
+        onClick: () => { g.montant.ecrire(String(solde)); g.montant.erreur(null); } })
+      : null;
+    let resultat = null;
+    const ok = await modaleSaisie({
+      titre: t('fiche.enc_titre', { client: client.nom }), ok: t('fiche.enc_ok_bouton'),
+      champs: [...g.champs, note],
+      contenu: [C.el('p', { class: 'modale-texte', text: solde > 0 ? t('fiche.enc_doit', { montant: montant(solde) }) : solde < 0 ? t('fiche.enc_avance_actuelle', { montant: montant(-solde) }) : t('fiche.enc_a_jour') }), tout],
+      valider: (v) => {
+        const res = validerEncaissement({ clientId: client.id, date: ctx.today(), ...g.lire(), note: v.note ?? '' }, { depuis: depuis() });
+        return [...g.erreurs(res), ...res.erreurs.filter((e) => e.champ === 'note' || e.champ === 'date')];
+      },
+      onValider: async (v) => {
+        const p = g.lire();
+        const ctrl = controleEncaissement(client, p.montantDzd);
+        if (ctrl.confirmations.includes('avance')) {
+          if (!(await ctx.confirmer(t('fiche.enc_confirm_avance', { montant: montant(p.montantDzd) }), { titre: t('fiche.enc_titre_confirm'), ok: t('bouton.confirmer') }))) return false;
+        } else if (ctrl.confirmations.includes('depasse_dette')) {
+          if (!(await ctx.confirmer(t('fiche.enc_confirm_depasse', { dette: montant(solde), avance: montant(ctrl.avanceDzd) }), { titre: t('fiche.enc_titre_confirm'), ok: t('bouton.confirmer') }))) return false;
+        }
+        await metier.enregistrerEncaissement({
+          clientId: client.id, caisse: p.caisse, montantDzd: p.montantDzd, montantUsdCents: p.caisse === 'usdt' ? p.montantUsdCents : 0, note: v.note ?? '',
+        });
+        const reste = solde - p.montantDzd;
+        resultat = reste > 0 ? t('fiche.enc_resultat_partiel', { reste: montant(reste) })
+          : reste === 0 ? t('fiche.enc_resultat_total') : t('fiche.enc_resultat_avance', { avance: montant(-reste) });
+        return true;
+      },
+    });
+    if (ok === true) await apres(resultat);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Vente studio / shooting
+  // ---------------------------------------------------------------------------
+  async function vendre() {
+    const client = d.client;
+    const type = C.champ({ nom: 'type', libelle: t('fiche.vente_type'), type: 'select', requis: true, valeur: client.studio ? 'studio' : 'shooting',
+      options: TYPES_VENTE.map((x) => ({ valeur: x, libelle: t(`fiche.vente_type.${x}`) })) });
+    const libelle = C.champ({ nom: 'libelle', libelle: t('fiche.vente_libelle'), requis: true, longueurMax: 80, placeholder: t('fiche.vente_libelle_exemple') });
+    const prix = C.champ({ nom: 'prix', libelle: t('fiche.vente_prix'), requis: true, inputmode: 'decimal', placeholder: t('fiche.montant_exemple') });
+    const mode = C.champ({ nom: 'mode', libelle: t('fiche.paiement_mode'), type: 'select', valeur: 'aucun',
+      options: [{ valeur: 'aucun', libelle: t('fiche.paiement_aucun') }, { valeur: 'total', libelle: t('fiche.paiement_total') }, { valeur: 'partiel', libelle: t('fiche.paiement_partiel') }] });
+    const g = groupePaiement({ nom: 'vente', libelleMontant: t('fiche.paiement_montant'), tauxUsdt: ctx.reglages?.tauxUsdt ?? 250 });
+    g.montrer(false);
+    const syncMode = () => {
+      const m = mode.lire() ?? 'aucun';
+      g.montrer(m !== 'aucun');
+      if (m === 'total') { const p = saisieDzd(prix.lire()); g.montant.ecrire(Number.isSafeInteger(p) ? String(p) : ''); }
+    };
+    mode.input.addEventListener('change', syncMode);
+    prix.input.addEventListener('input', () => { if (mode.lire() === 'total') syncMode(); });
+    const saisieVente = (v) => {
+      const m = v.mode ?? 'aucun';
+      return { clientId: client.id, date: ctx.today(), type: v.type, libelle: v.libelle, prixDzd: saisieDzd(v.prix), paiement: m === 'aucun' ? undefined : g.lire() };
+    };
+    const ok = await modaleSaisie({
+      titre: t('fiche.vente_titre', { client: client.nom }), champs: [type, libelle, prix, mode, ...g.champs],
+      valider: (v) => {
+        const res = validerVente(saisieVente(v), { depuis: depuis() });
+        const carte = { prixDzd: 'prix' };
+        return [...res.erreurs.filter((e) => !e.champ.startsWith('paiement.')).map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ })), ...g.erreurs(res, 'paiement.')];
+      },
+      onValider: async (v) => {
+        const s = saisieVente(v);
+        const { paiement, ...vente } = s;
+        await metier.enregistrerVente({ clientId: vente.clientId, type: vente.type, libelle: vente.libelle, prixDzd: vente.prixDzd },
+          { paiement: paiement ?? null });
+        if (vente.type === 'studio' && !client.studio) { try { await metier.modifierClient(client.id, { studio: true }); } catch { /* le marquage studio est facultatif */ } }
+      },
+    });
+    if (ok === true) await apres(t('fiche.vente_ok'));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Coordonnées
+  // ---------------------------------------------------------------------------
+  async function modifier() {
+    const c = d.client;
+    const nom = C.champ({ nom: 'nom', libelle: t('clients.champ_nom'), requis: true, valeur: c.nom, longueurMax: 80 });
+    const tel = C.champ({ nom: 'telephone', libelle: t('clients.champ_tel'), type: 'tel', inputmode: 'tel', valeur: c.telephone ?? '', aide: t('clients.champ_tel_aide'), longueurMax: 30 });
+    const insta = C.champ({ nom: 'instagram', libelle: t('fiche.instagram'), valeur: c.instagram ?? '', aide: t('fiche.instagram_aide'), longueurMax: 60 });
+    const type = C.champ({ nom: 'type', libelle: t('clients.champ_type'), type: 'select', valeur: c.studio ? 'studio' : 'normal',
+      options: [{ valeur: 'normal', libelle: t('clients.type_normal') }, { valeur: 'studio', libelle: t('clients.type_studio') }] });
+    const plafond = C.champ({ nom: 'creditMaxDzd', libelle: t('fiche.plafond'), inputmode: 'decimal', aide: t('fiche.plafond_aide'),
+      valeur: c.creditMaxDzd ? String(c.creditMaxDzd) : '' });
+    const notes = C.champ({ nom: 'notes', libelle: t('fiche.notes'), type: 'textarea', valeur: c.notes ?? '', longueurMax: 2000 });
+    const ok = await modaleSaisie({
+      titre: t('fiche.modifier_titre'), champs: [nom, tel, insta, type, plafond, notes],
+      valider: (v) => validerClient({ nom: v.nom, telephone: v.telephone ?? '', instagram: v.instagram ?? '', notes: v.notes ?? '', creditMaxDzd: saisieDzd(v.creditMaxDzd) }).erreurs,
+      onValider: async (v) => {
+        await metier.modifierClient(c.id, {
+          nom: v.nom, telephone: v.telephone ?? '', instagram: v.instagram ?? '', notes: v.notes ?? '',
+          studio: v.type === 'studio', creditMaxDzd: saisieDzd(v.creditMaxDzd),
+        });
+      },
+    });
+    if (ok === true) await apres(t('commun.enregistre'));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Promesse de paiement
+  // ---------------------------------------------------------------------------
+  async function promesse() {
+    const c = d.client;
+    const date = C.champ({ nom: 'date', libelle: t('fiche.promesse_date'), type: 'date', requis: true, valeur: c.promesse?.date ?? '' });
+    const m = C.champ({ nom: 'montant', libelle: t('fiche.promesse_montant'), requis: true, inputmode: 'decimal',
+      valeur: String(c.promesse?.montantDzd ?? (entier(c.soldeDzd) > 0 ? c.soldeDzd : '')) });
+    const ok = await modaleSaisie({
+      titre: t('fiche.promesse_titre'), champs: [date, m],
+      contenu: [C.el('p', { class: 'modale-texte', text: t('fiche.promesse_aide') })],
+      valider: (v) => {
+        const e = [];
+        if (v.date && (!estJour(v.date) || v.date < ctx.today())) e.push({ champ: 'date', code: 'date_invalide' });
+        const x = saisieDzd(v.montant);
+        if (x !== null && (!Number.isSafeInteger(x) || x < 1)) e.push({ champ: 'montant', code: Number.isNaN(x) ? 'montant_invalide' : 'positif_attendu' });
+        else if (x > MAX_DZD) e.push({ champ: 'montant', code: 'trop_grand' });
+        return e;
+      },
+      onValider: async (v) => { await metier.modifierClient(c.id, { promesse: { date: v.date, montantDzd: saisieDzd(v.montant) } }); },
+    });
+    if (ok === true) await apres(t('fiche.promesse_ok'));
+  }
+
+  async function effacerPromesse() {
+    if (!(await ctx.confirmer(t('fiche.promesse_effacer_confirmer'), { titre: t('fiche.promesse_effacer'), ok: t('fiche.promesse_effacer') }))) return;
+    try { await metier.modifierClient(d.client.id, { promesse: null }); await apres(t('commun.enregistre')); } catch (e) { erreur(e); }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Annulations
+  // ---------------------------------------------------------------------------
+  async function annulerEncaissement(enc) {
+    const oui = await ctx.confirmer(
+      t('fiche.annuler_enc_confirmer', { montant: montant(enc.montantDzd), date: formatDate(enc.date), caisse: t(`caisse.${enc.caisse}`) }),
+      { titre: t('fiche.annuler_enc'), ok: t('fiche.annuler_enc'), danger: true });
+    if (!oui) return;
+    try { await metier.supprimerEncaissement(enc.id); await apres(t('fiche.annuler_enc_ok')); } catch (e) { erreur(e); }
+  }
+
+  async function annulerVente(v) {
+    const oui = await ctx.confirmer(t('fiche.annuler_vente_confirmer', { libelle: v.libelle, montant: montant(v.prixDzd) }),
+      { titre: t('fiche.annuler_vente'), ok: t('fiche.annuler_vente'), danger: true });
+    if (!oui) return;
+    try { await metier.supprimerVente(v.id); await apres(t('fiche.annuler_ok')); } catch (e) { erreur(e); }
+  }
+
+  async function annulerOperation(op) {
+    if (ctx.estAdmin) {
+      const oui = await ctx.confirmer(t('fiche.annuler_op_confirmer', { libelle: op.libelle, montant: montant(op.prixDzd) }),
+        { titre: t('fiche.annuler_op'), ok: t('fiche.annuler_op'), danger: true });
+      if (!oui) return;
+      try { await metier.supprimerOperation(op.id); await apres(t('fiche.annuler_ok')); } catch (e) { erreur(e); }
+      return;
+    }
+    // Équipe : le sponsoring passe « en problème » (il sort de la dette), avec un motif.
+    const motif = C.champ({ nom: 'motif', libelle: t('fiche.annuler_motif'), requis: true, longueurMax: 200, aide: t('fiche.annuler_motif_aide') });
+    const ok = await modaleSaisie({
+      titre: t('fiche.annuler_op'), champs: [motif], ok: t('fiche.annuler_op'), danger: true,
+      contenu: [C.el('p', { class: 'modale-texte', text: t('fiche.annuler_op_equipe', { libelle: op.libelle, montant: montant(op.prixDzd) }) })],
+      onValider: async (v) => { await metier.changerStatut(op.id, 'probleme', { motif: v.motif }); },
+    });
+    if (ok === true) await apres(t('fiche.annuler_ok'));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Détails : solde d'ouverture, archivage
+  // ---------------------------------------------------------------------------
+  async function corrigerOuverture() {
+    const c = d.client;
+    const m = C.champ({ nom: 'montant', libelle: t('fiche.ouverture_montant'), requis: true, inputmode: 'text', aide: t('fiche.ouverture_aide'),
+      valeur: String(entier(c.soldeOuvertureDzd)) });
+    const ok = await modaleSaisie({
+      titre: t('fiche.ouverture_titre'), champs: [m],
+      valider: (v) => {
+        const x = lireDzd(String(v.montant ?? ''), { negatif: true });
+        if (v.montant !== null && x === null) return [{ champ: 'montant', code: 'montant_invalide' }];
+        if (x !== null && Math.abs(x) > MAX_DZD) return [{ champ: 'montant', code: 'trop_grand' }];
+        return [];
+      },
+      onValider: async (v) => { await metier.corrigerSoldeOuverture(c.id, lireDzd(String(v.montant), { negatif: true })); },
+    });
+    if (ok === true) await apres(t('commun.enregistre'));
+  }
+
+  async function basculerArchive() {
+    const c = d.client;
+    const archiver = !c.archive;
+    const dette = entier(c.soldeDzd);
+    const texte = archiver
+      ? (dette > 0 ? t('fiche.archiver_confirmer_dette', { montant: montant(dette) }) : t('fiche.archiver_confirmer'))
+      : t('fiche.reactiver_confirmer');
+    if (!(await ctx.confirmer(texte, { titre: archiver ? t('fiche.archiver') : t('fiche.reactiver'), ok: archiver ? t('fiche.archiver') : t('fiche.reactiver'), danger: archiver }))) return;
+    try { await metier.modifierClient(c.id, { archive: archiver }); await apres(archiver ? t('fiche.archiver_ok') : t('clients.reactive_ok')); } catch (e) { erreur(e); }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Affichage
+  // ---------------------------------------------------------------------------
+  function monter() {
+    const { client, operations, ventes, encaissements, reclamations } = d;
+    if (!client) {
+      C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }),
+        C.etatVide({ titre: t('fiche.introuvable'), icone: 'info', action: { libelle: t('fiche.retour_liste'), lien: '#/clients' } }));
+      return;
+    }
+    const today = ctx.today();
+    const solde = entier(client.soldeDzd);
+    const jours = ancienneteJours(client, today);
+    const calcul = soldeClient(client, operations, ventes, encaissements);
+
+    // -- Solde en gros --------------------------------------------------------
+    const detailsSolde = [];
+    if (solde > 0 && jours !== null) detailsSolde.push(t('fiche.dette_depuis', { jours, tranche: libelleTranche(tranche(jours)) }));
+    if (client.promesse?.date) {
+      detailsSolde.push(t(client.promesse.date < today ? 'fiche.promesse_depassee' : 'fiche.promesse_detail',
+        { montant: montant(entier(client.promesse.montantDzd)), date: formatDate(client.promesse.date) }));
+    }
+    if (client.creditMaxDzd > 0 && solde > client.creditMaxDzd) detailsSolde.push(t('fiche.plafond_depasse', { plafond: montant(client.creditMaxDzd) }));
+    const chiffre = C.grosChiffre({
+      id: 'fiche-solde', large: true,
+      libelle: solde > 0 ? t('fiche.solde_doit') : solde < 0 ? t('fiche.solde_avance') : t('fiche.solde_zero'),
+      valeur: formatDzd(Math.abs(solde)),
+      detail: detailsSolde.join(' · ') || undefined,
+      ton: solde > 0 ? (jours !== null && jours > 30 ? 'danger' : 'alerte') : solde < 0 ? 'bon' : 'neutre',
+    });
+    const ecart = calcul !== solde
+      ? C.el('p', { class: 'texte-discret', id: 'fiche-ecart', text: t('fiche.ecart_solde', { stocke: montant(solde), calcule: montant(calcul) }) })
+      : null;
+
+    // -- Boutons --------------------------------------------------------------
+    const actions = [
+      C.bouton({ libelle: t('fiche.encaisser'), icone: 'argent', taille: 'geant', plein: true, id: 'btn-encaisser', onClick: encaisser }),
+      C.lienBouton({ libelle: t('bouton.nouveau_sponsoring'), lien: lienSponsoring(client.id), icone: 'plus', taille: 'geant', variante: 'secondaire', plein: true, id: 'btn-sponsoring' }),
+      C.el('div', { class: 'actions-grille' },
+        solde > 0 ? C.bouton({ libelle: t('bouton.relancer'), variante: 'secondaire', plein: true, id: 'btn-relancer',
+          onClick: async () => { if (await relancerClient(ctx, client, metier)) await charger(); } }) : null,
+        C.bouton({ libelle: t('fiche.promesse_bouton'), variante: 'secondaire', plein: true, id: 'btn-promesse', onClick: promesse }),
+        C.bouton({ libelle: t('fiche.vente_bouton'), variante: 'secondaire', plein: true, id: 'btn-vente', onClick: vendre }),
+        C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier })),
+    ];
+
+    // -- Coordonnées ----------------------------------------------------------
+    const kv = (libelle, valeur) => C.el('div', { class: 'kv' }, C.el('dt', { text: libelle }), C.el('dd', { text: valeur }));
+    const coordonnees = C.carte({
+      id: 'fiche-coordonnees', titre: t('fiche.coordonnees'),
+      enfants: [C.el('dl', { class: 'kv-liste' },
+        kv(t('clients.champ_tel'), client.telephone || '—'),
+        kv(t('fiche.instagram'), client.instagram ? `@${client.instagram}` : '—'),
+        kv(t('clients.champ_type'), client.studio ? t('clients.type_studio') : t('clients.type_normal')),
+        client.creditMaxDzd > 0 ? kv(t('fiche.plafond'), montant(client.creditMaxDzd)) : null,
+        client.notes ? kv(t('fiche.notes'), client.notes) : null)],
+    });
+
+    // -- Historique -----------------------------------------------------------
+    const opParId = new Map(operations.map((o) => [o.id, o]));
+    const encParId = new Map(encaissements.map((e) => [e.id, e]));
+    const venteParId = new Map(ventes.map((v) => [v.id, v]));
+    const histo = historiqueClient(client, operations, ventes, encaissements);
+    const lignes = histo.map((l, i) => {
+      const detailSolde = t('fiche.h_solde', { solde: montant(l.soldeDzd) });
+      const date = l.date ? formatDate(l.date) : '';
+      const idLigne = `h-${i}`;
+      if (l.type === 'ouverture') {
+        return C.ligneCliquable({ id: idLigne, titre: t('fiche.h_ouverture'), detail: detailSolde,
+          badge: C.badge(l.debitDzd ? `+${montant(l.debitDzd)}` : `−${montant(l.creditDzd)}`, l.debitDzd ? 'alerte' : 'bon') });
+      }
+      if (l.type === 'operation') {
+        const op = opParId.get(l.ref.id);
+        const peutAnnuler = op && (ctx.estAdmin || (op.statut !== 'probleme' && op.statut !== 'termine'));
+        return C.ligneCliquable({
+          id: `h-${l.ref.id}`, titre: l.libelle, ton: op?.statut === 'probleme' ? 'danger' : undefined,
+          detail: [date, t(`statut.${l.statut}`), op?.executePar ? t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }) : null, detailSolde].filter(Boolean).join(' · '),
+          badge: C.badge(`+${montant(l.debitDzd)}`, l.debitDzd ? 'alerte' : 'neutre'),
+          action: peutAnnuler ? { libelle: t('fiche.annuler'), onClick: () => annulerOperation(op) } : undefined,
+        });
+      }
+      if (l.type === 'vente') {
+        const v = venteParId.get(l.ref.id);
+        return C.ligneCliquable({
+          id: `h-${l.ref.id}`, titre: v ? `${t(`fiche.vente_type.${v.type}`)} — ${l.libelle}` : l.libelle,
+          detail: [date, detailSolde].filter(Boolean).join(' · '), badge: C.badge(`+${montant(l.debitDzd)}`, 'alerte'),
+          action: v && ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerVente(v) } : undefined,
+        });
+      }
+      const e = encParId.get(l.ref.id);
+      return C.ligneCliquable({
+        id: `h-${l.ref.id}`, titre: t('fiche.h_recu', { caisse: e ? t(`caisse.${e.caisse}`) : '' }), ton: 'bon',
+        detail: [date, l.libelle || null, detailSolde].filter(Boolean).join(' · '), badge: C.badge(`−${montant(l.creditDzd)}`, 'bon'),
+        action: e && ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerEncaissement(e) } : undefined,
+      });
+    });
+    const historique = C.carte({
+      id: 'fiche-historique', titre: t('fiche.historique'), sousTitre: t('fiche.historique_aide'),
+      enfants: [C.liste(lignes, { etiquette: t('fiche.historique'), vide: C.etatVide({ titre: t('fiche.historique_vide'), icone: 'vide' }) })],
+    });
+
+    // -- Offres du client -----------------------------------------------------
+    const parOffre = new Map();
+    for (const o of operations) {
+      if (o.statut === 'probleme') continue;
+      const cle = o.offreId ?? `perso:${o.libelle}`;
+      const x = parOffre.get(cle) ?? { libelle: o.libelle, n: 0, total: 0, dernier: '' };
+      x.n += 1; x.total += entier(o.prixDzd); if (o.date > x.dernier) x.dernier = o.date;
+      parOffre.set(cle, x);
+    }
+    const offres = C.carte({
+      id: 'fiche-offres', titre: t('fiche.offres'),
+      enfants: [C.liste([...parOffre.values()].sort((a, b) => (a.dernier < b.dernier ? 1 : -1)).map((x) => C.ligneCliquable({
+        titre: x.libelle, detail: t('fiche.offre_detail', { n: x.n, total: montant(x.total), date: formatDate(x.dernier) }) })),
+      { etiquette: t('fiche.offres'), vide: C.etatVide({ titre: t('fiche.offres_vide'), icone: 'vide' }) })],
+    });
+
+    // -- Détails (repliés) ----------------------------------------------------
+    const recl = reclamations.length
+      ? C.liste(reclamations.map((r) => C.ligneCliquable({ titre: r.motif, detail: [formatDate(r.date), t(`fiche.reclamation.${r.statut}`)].filter(Boolean).join(' · '),
+        ton: r.statut === 'ouverte' ? 'alerte' : undefined })), { etiquette: t('fiche.reclamations') })
+      : C.el('p', { class: 'texte-discret', text: t('fiche.reclamations_aucune') });
+    const details = C.blocDetails(t('commun.details'), [
+      C.el('dl', { class: 'kv-liste' }, kv(t('fiche.ouverture'), montant(entier(client.soldeOuvertureDzd)))),
+      ctx.estAdmin
+        ? C.bouton({ libelle: t('fiche.ouverture_bouton'), variante: 'secondaire', plein: true, id: 'btn-ouverture', onClick: corrigerOuverture })
+        : C.el('p', { class: 'texte-discret', text: t('fiche.ouverture_admin') }),
+      client.promesse ? C.bouton({ libelle: t('fiche.promesse_effacer'), variante: 'secondaire', plein: true, id: 'btn-promesse-effacer', onClick: effacerPromesse }) : null,
+      C.el('h3', { class: 'carte-titre', text: t('fiche.reclamations') }), recl,
+      C.bouton({ libelle: client.archive ? t('fiche.reactiver') : t('fiche.archiver'), variante: client.archive ? 'secondaire' : 'danger', plein: true, id: 'btn-archiver', onClick: basculerArchive }),
+    ].filter(Boolean));
+
+    C.vider(conteneur).append(...[
+      C.titreEcran(t('ecran.fiche_client'), {
+        retour: '#/clients',
+        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
+      }),
+      chiffre, ecart, ...actions, historique, offres, coordonnees, details,
+    ].filter(Boolean));
+  }
+
+  await charger();
+  return () => { actif = false; };
 }
 
 export const rendre = afficher;

@@ -1,17 +1,195 @@
 // =============================================================================
-// src/ui/operation-form.js — EN ATTENTE (squelette posé par UI-A pour que le routeur fonctionne).
-// Formulaire « Nouveau sponsoring » (route #/nouveau-sponsoring?client={id}, ctx.route.params.client). Utiliser C.selecteurExecutant() : AUCUNE valeur par défaut pour executePar.
+// src/ui/operation-form.js — « Nouveau sponsoring » (#/nouveau-sponsoring?client={id}).
 //
-// Contrat (voir src/ui/app.js) :
-//   export async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void
-//   (`rendre` est un alias accepté par le routeur.)
-// Briques : src/ui/composants.js. Textes : ajoutez vos clés dans src/i18n/fr.js (bloc préfixé).
+// Champs : client, offre (ou personnalisée), plateforme, prix (DA), budget pub ($), taux, durée (jours),
+// paiement immédiat facultatif (rien / tout / une partie + caisse), « Exécuté par » (OBLIGATOIRE,
+// AUCUNE présélection : selecteurExecutant), « Enregistré par » (automatique, lecture seule), note.
+//
+// Avant d'enregistrer : core/operations.avertissementsOperation (doublon, marge faible, vente à perte,
+// plafond de dette) + taux inhabituel sont listés dans une fenêtre de confirmation ; le sponsoring
+// n'est créé que si la personne confirme. Écriture : data/metier.enregistrerOperation (une transaction :
+// opération + encaissement éventuel + solde du client + journal).
 // =============================================================================
-import { ecranBientot } from './composants.js';
+import * as C from './composants.js';
 import { t } from '../i18n/index.js';
+import { formatDzd, formatTaux, margeParDollar } from '../core/money.js';
+import { ErreurMetier } from '../core/erreurs.js';
+import { avertissementsOperation } from '../core/operations.js';
+import { tauxActuel, controleTaux } from '../core/usd-purchases.js';
+import { PLATEFORMES } from '../core/constants.js';
+import { validerOperation } from '../core/validation.js';
+import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFiche } from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
-  ecranBientot(conteneur, t('ecran.nouveau_sponsoring'));
+  let actif = true;
+  const idClient = ctx.route?.params?.client ?? null;
+  const retour = idClient ? lienFiche(idClient) : '#/aujourdhui';
+  const entete = () => C.titreEcran(t('ecran.nouveau_sponsoring'), { retour });
+
+  C.vider(conteneur).append(entete(), C.chargement());
+  let donnees;
+  try {
+    const [{ chargerClients, chargerFicheClient }, { repos }, metier] = await Promise.all([
+      import('../data/chargements.js'), import('../data/repo.js'), import('../data/metier.js')]);
+    const [{ clients }, offres, achats] = await Promise.all([
+      chargerClients(), repos.offres.list(), repos.achatsUsd.list({ orderBy: [['date', 'desc']], limit: 5 })]);
+    donnees = { clients, offres, achats, chargerFicheClient, metier };
+  } catch (e) {
+    if (actif) C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: () => ctx.aller(`#/nouveau-sponsoring${idClient ? `?client=${encodeURIComponent(idClient)}` : ''}`) }));
+    return () => { actif = false; };
+  }
+  if (!actif) return () => {};
+  const { clients, achats, chargerFicheClient, metier } = donnees;
+  const offres = donnees.offres.filter((o) => o.actif !== false).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+  const clientsOk = clients.filter((c) => !c.archive || c.id === idClient)
+    .sort((a, b) => String(a.nomRecherche ?? a.nom).localeCompare(String(b.nomRecherche ?? b.nom)));
+
+  if (clientsOk.length === 0) {
+    C.vider(conteneur).append(entete(), C.etatVide({ titre: t('sponso.aucun_client'), texte: t('sponso.aucun_client_texte'), icone: 'clients',
+      action: { libelle: t('sponso.aller_clients'), lien: '#/clients' } }));
+    return () => { actif = false; };
+  }
+
+  // -- Champs -----------------------------------------------------------------
+  const montant = (n) => C.isoler(formatDzd(n));
+  const client = C.champ({ nom: 'client', libelle: t('sponso.client'), type: 'select', requis: true, valeur: clientsOk.some((c) => c.id === idClient) ? idClient : '',
+    options: clientsOk.map((c) => ({ valeur: c.id, libelle: c.nom })) });
+  const offre = C.champ({ nom: 'offre', libelle: t('sponso.offre'), type: 'select', requis: true, valeur: '', aide: offres.length ? undefined : t('sponso.offre_aucune'),
+    options: [...offres.map((o) => ({ valeur: o.id, libelle: `${o.nom} — ${formatDzd(o.prixDzd)}` })), { valeur: 'perso', libelle: t('sponso.offre_perso') }] });
+  const libelle = C.champ({ nom: 'libelle', libelle: t('sponso.libelle'), longueurMax: 80, placeholder: t('sponso.libelle_exemple') });
+  libelle.el.hidden = true;
+  const plateforme = C.champ({ nom: 'plateforme', libelle: t('sponso.plateforme'), type: 'select', requis: true, valeur: 'meta',
+    options: PLATEFORMES.map((p) => ({ valeur: p, libelle: t(`sponso.plateforme.${p}`) })) });
+  const prix = C.champ({ nom: 'prix', libelle: t('sponso.prix'), requis: true, inputmode: 'decimal', placeholder: t('fiche.montant_exemple') });
+  const budget = C.champ({ nom: 'budget', libelle: t('sponso.budget'), requis: true, inputmode: 'decimal', aide: t('sponso.budget_aide'), placeholder: t('sponso.budget_exemple') });
+  const taux = C.champ({ nom: 'taux', libelle: t('sponso.taux'), requis: true, inputmode: 'decimal', aide: t('sponso.taux_aide'),
+    valeur: formatTaux(tauxActuel(achats, ctx.reglages?.tauxAchat ?? 255)) });
+  const duree = C.champ({ nom: 'duree', libelle: t('sponso.duree'), requis: true, inputmode: 'numeric', valeur: '7', aide: t('sponso.duree_aide') });
+  const apercu = C.el('p', { class: 'texte-discret', id: 'apercu-marge', attrs: { role: 'status' } });
+  const mode = C.champ({ nom: 'mode', libelle: t('sponso.paiement'), type: 'select', valeur: 'aucun',
+    options: [{ valeur: 'aucun', libelle: t('fiche.paiement_aucun') }, { valeur: 'total', libelle: t('fiche.paiement_total') }, { valeur: 'partiel', libelle: t('fiche.paiement_partiel') }] });
+  const g = groupePaiement({ nom: 'paiement', libelleMontant: t('fiche.paiement_montant'), tauxUsdt: ctx.reglages?.tauxUsdt ?? 250 });
+  g.montrer(false);
+  const executePar = C.selecteurExecutant();
+  const enregistrePar = C.champ({ nom: 'enregistrePar', libelle: t('sponso.enregistre_par'), valeur: ctx.session?.nom || ctx.session?.email || '', aide: t('sponso.enregistre_par_aide') });
+  enregistrePar.input.disabled = true;
+  enregistrePar.input.id = 'enregistre-par';
+  const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
+
+  const champs = [client, offre, libelle, plateforme, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
+    mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
+
+  // -- Comportements ----------------------------------------------------------
+  const majApercu = () => {
+    const m = margeParDollar(saisieDzd(prix.lire()), saisieUsd(budget.lire()), saisieTaux(taux.lire()));
+    apercu.textContent = Number.isFinite(m) ? t('sponso.apercu_marge', { marge: formatTaux(m) }) : '';
+  };
+  const majPaiement = () => {
+    const m = mode.lire() ?? 'aucun';
+    g.montrer(m !== 'aucun');
+    if (m === 'total') { const p = saisieDzd(prix.lire()); g.montant.ecrire(Number.isSafeInteger(p) ? String(p) : ''); }
+  };
+  offre.input.addEventListener('change', () => {
+    const v = offre.lire();
+    libelle.el.hidden = v !== 'perso';
+    const o = offres.find((x) => x.id === v);
+    if (o) {
+      prix.ecrire(String(o.prixDzd));
+      budget.ecrire(String(o.budgetUsdCents / 100).replace('.', ','));
+      duree.ecrire(String(o.dureeJours));
+      for (const c of [prix, budget, duree]) c.erreur(null);
+    }
+    majPaiement(); majApercu();
+  });
+  mode.input.addEventListener('change', majPaiement);
+  for (const c of [prix, budget, taux]) c.input.addEventListener('input', () => { majApercu(); if (c === prix && mode.lire() === 'total') majPaiement(); });
+  majApercu();
+
+  /** Saisie typée (NaN quand illisible) prête pour core/validation et core/operations. */
+  const saisie = (v, nomClient = null) => {
+    const perso = v.offre === 'perso';
+    const o = offres.find((x) => x.id === v.offre);
+    const m = v.mode ?? 'aucun';
+    return {
+      clientId: v.client, clientNom: nomClient ?? clientsOk.find((c) => c.id === v.client)?.nom ?? null,
+      offreId: perso ? null : (o?.id ?? v.offre),
+      libelle: perso ? v.libelle : (o?.nom ?? null),
+      plateforme: v.plateforme, comptePubId: null,
+      prixDzd: saisieDzd(v.prix), budgetUsdCents: saisieUsd(v.budget), tauxAchat: saisieTaux(v.taux), dureeJours: saisieEntier(v.duree),
+      executePar: v.executePar, note: v.note ?? '', lanceMaintenant: false,
+      paiement: m === 'aucun' ? undefined : g.lire(),
+    };
+  };
+
+  const valider = (v) => {
+    const s = saisie(v);
+    const res = validerOperation(s, { today: ctx.today(), now: ctx.now(), depuis: ctx.reglages?.caisses?.depuis ?? null });
+    const carte = { clientId: 'client', libelle: v.offre === 'perso' ? 'libelle' : 'offre', prixDzd: 'prix', budgetUsdCents: 'budget', tauxAchat: 'taux', dureeJours: 'duree' };
+    const erreurs = res.erreurs.filter((e) => !e.champ.startsWith('paiement.')).map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ }));
+    erreurs.push(...g.erreurs(res, 'paiement.'));
+    if (s.paiement && Number.isSafeInteger(s.paiement.montantDzd) && Number.isSafeInteger(s.prixDzd) && s.paiement.montantDzd > s.prixDzd
+      && !erreurs.some((e) => e.champ === g.montant.nom)) {
+      erreurs.push({ champ: g.montant.nom, code: 'trop_grand', message: t('sponso.paiement_trop', { prix: montant(s.prixDzd) }) });
+    }
+    return erreurs;
+  };
+
+  // -- Avertissements ---------------------------------------------------------
+  function textesAvertissements(liste) {
+    return liste.map((a) => {
+      const v = a.vars ?? {};
+      switch (a.code) {
+        case 'doublon': return t('sponso.avert.doublon', { minutes: v.minutes ?? 0 });
+        case 'marge_faible': return t('sponso.avert.marge_faible', { marge: formatTaux(v.margeParDollar), min: formatTaux(v.min) });
+        case 'vente_a_perte': return t('sponso.avert.vente_a_perte', { prix: montant(v.prixDzd), cout: montant(v.coutDzd) });
+        case 'plafond_depasse': return t('sponso.avert.plafond_depasse', { solde: montant(v.soldeApresDzd), plafond: montant(v.creditMaxDzd) });
+        case 'taux_inhabituel': return t('sponso.avert.taux_inhabituel', { taux: formatTaux(v.taux) });
+        default: return t('sponso.avert.autre');
+      }
+    });
+  }
+
+  async function confirmerAvertissements(textes, s) {
+    const contenu = [
+      C.el('p', { class: 'modale-texte', text: t('sponso.confirmer_resume', { client: s.clientNom, libelle: s.libelle, prix: montant(s.prixDzd) }) }),
+      C.el('ul', { class: 'liste avertissements', id: 'liste-avertissements' }, textes.map((x) => C.el('li', { class: 'avertissement' }, C.icone('alerte', { taille: 22 }), C.el('span', { text: x })))),
+    ];
+    const r = await C.ouvrirModale({
+      titre: t('sponso.confirmer_titre'), contenu,
+      boutons: [
+        { libelle: t('sponso.confirmer_quand_meme'), variante: 'principal', valeur: true },
+        { libelle: t('sponso.confirmer_revenir'), variante: 'discret', valeur: false },
+      ],
+    });
+    return r === true;
+  }
+
+  // -- Envoi ------------------------------------------------------------------
+  const form = C.formulaire({
+    champs, libelleEnvoyer: t('sponso.enregistrer'), id: 'form-sponsoring',
+    valider,
+    annuler: () => ctx.aller(retour),
+    onEnvoyer: async (v) => {
+      // Données fraîches : solde et sponsorings récents du client (doublons, plafond).
+      const fiche = await chargerFicheClient(v.client);
+      if (!fiche.client) throw new ErreurMetier('client_introuvable', { champ: 'client' });
+      const s = saisie(v, fiche.client.nom);
+      const avert = avertissementsOperation(s, { operations: fiche.operations, client: fiche.client, reglages: ctx.reglages, now: ctx.now() });
+      if (controleTaux(s.tauxAchat) === 'inhabituel') avert.push({ code: 'taux_inhabituel', vars: { taux: s.tauxAchat } });
+      if (avert.length && !(await confirmerAvertissements(textesAvertissements(avert), s))) return;
+      const { paiement, lanceMaintenant, ...op } = s;
+      const id = await metier.enregistrerOperation({ ...op, lanceMaintenant: false }, { paiement: paiement ?? null });
+      ctx.toast(t('sponso.ok', { client: fiche.client.nom }), 'succes');
+      ctx.aller(lienFiche(fiche.client.id));
+      return id;
+    },
+  });
+
+  C.vider(conteneur).append(
+    entete(),
+    C.el('p', { class: 'texte-discret', text: t('sponso.intro') }),
+    form.el);
+  return () => { actif = false; };
 }
 
 export const rendre = afficher;

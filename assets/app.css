@@ -498,3 +498,19 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
   .btn, .chiffre, .ligne, .carte, .choix-texte { border: 2px solid CanvasText; }
   .menu-lien[aria-current="page"] { outline: 2px solid Highlight; }
 }
+
+/* ---- clients (lot UI-B : liste, fiche, sponsoring) ------------------------------ */
+.filtres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.filtres-deux { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 600px) { .filtres-deux { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.actions-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.actions-grille > .btn { padding-inline: 10px; text-align: center; }
+.message-relance { padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--bord); border-radius: var(--rayon-petit); overflow-wrap: anywhere; }
+.avertissements { margin: 0; }
+.avertissement { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--rayon-petit);
+  background: var(--alerte-fond); color: var(--alerte); border: 1px solid var(--alerte-bord); font-weight: 600; }
+@media (max-width: 480px) {
+  .ecran[data-route="clients"] .ligne { flex-wrap: wrap; padding: 0 8px 8px 0; padding-inline: 0 8px; }
+  .ecran[data-route="clients"] .ligne-principal { flex-basis: 100%; }
+  .ecran[data-route="clients"] .ligne > .btn { margin-inline-start: 12px; flex: 1; }
+}

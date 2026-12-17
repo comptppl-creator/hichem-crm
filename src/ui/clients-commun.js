@@ -1,0 +1,185 @@
+// =============================================================================
+// src/ui/clients-commun.js — Aides partagées par clients.js, client-fiche.js, operation-form.js
+// et clients-offres.js (lot UI-B). Briques : src/ui/composants.js uniquement. Textes : t().
+//
+//   saisieDzd / saisieUsd / saisieTaux / saisieEntier(texte) → null (vide) | NaN (illisible) | nombre
+//   modaleSaisie({titre, champs, ok?, contenu?, valider?, onValider}) → Promise<bool|null>
+//   groupePaiement({nom, libelleMontant, valeurMontant, tauxUsdt, requis}) → {champs, montant, caisse, usdt, lire(), erreurs(res), maj()}
+//   badgeSolde(client) / presentationSolde(client, today)
+//   libelleTranche(tr) / tonTranche(tr)
+//   relancerClient(ctx, client, metier) → Promise<bool>   (message WhatsApp + « noté relancé »)
+//   lienFiche(id) / lienSponsoring(id)
+// =============================================================================
+import * as C from './composants.js';
+import { t } from '../i18n/index.js';
+import { CAISSES } from '../core/constants.js';
+import { entier, formatDzd, lireDzd, lireUsdCents, lireTaux, usdCentsVersDzd } from '../core/money.js';
+import { lienWhatsApp } from '../core/text.js';
+import { ancienneteJours, tranche, messageRelance } from '../core/debts.js';
+
+export const lienFiche = (id) => `#/clients/${encodeURIComponent(id)}`;
+export const lienSponsoring = (id) => `#/nouveau-sponsoring?client=${encodeURIComponent(id)}`;
+
+// -----------------------------------------------------------------------------
+// Lecture des saisies : vide → null ; illisible → NaN (la validation du core le refuse)
+// -----------------------------------------------------------------------------
+const vide = (v) => v === null || v === undefined || String(v).trim() === '';
+export function saisieDzd(texte) {
+  if (vide(texte)) return null;
+  const v = lireDzd(String(texte));
+  return v === null ? NaN : v;
+}
+export function saisieUsd(texte) {
+  if (vide(texte)) return null;
+  const v = lireUsdCents(String(texte));
+  return v === null ? NaN : v;
+}
+export function saisieTaux(texte) {
+  if (vide(texte)) return null;
+  const v = lireTaux(String(texte));
+  return v === null ? NaN : v;
+}
+export function saisieEntier(texte) {
+  if (vide(texte)) return null;
+  const s = String(texte).replace(/[\s\u00A0]/g, '');
+  return /^\d{1,9}$/.test(s) ? Number(s) : NaN;
+}
+
+// -----------------------------------------------------------------------------
+// Fenêtre de saisie : champs + validation visible, la fenêtre reste ouverte tant que ça échoue
+// -----------------------------------------------------------------------------
+export function modaleSaisie({ titre, champs, ok = t('bouton.enregistrer'), contenu = [], valider, onValider, danger = false }) {
+  const resume = C.el('div', { class: 'form-resume', hidden: true, tabIndex: -1, attrs: { role: 'alert' } });
+  const valeurs = () => Object.fromEntries(champs.map((c) => [c.nom, c.lire()]));
+  return C.ouvrirModale({
+    titre,
+    contenu: [resume, ...contenu, ...champs.map((c) => c.el)],
+    boutons: [
+      {
+        libelle: ok, variante: danger ? 'danger' : 'principal', valeur: true,
+        avant: async () => {
+          const v = valeurs();
+          const manquants = champs
+            .filter((c) => c.requis && !c.el.hidden && (v[c.nom] === null || v[c.nom] === '' || v[c.nom] === false))
+            .map((c) => ({ champ: c.nom, code: c.nom === 'executePar' ? 'executant_requis' : 'requis' }));
+          const deja = new Set(manquants.map((e) => e.champ));
+          const erreurs = [...manquants];
+          if (valider) for (const e of valider(v) ?? []) if (!deja.has(e.champ)) erreurs.push(e);
+          if (C.afficherErreurs(champs, erreurs, resume)) return false;
+          try {
+            // onValider peut renvoyer false (« l'utilisateur a renoncé ») : la fenêtre reste ouverte.
+            return (await onValider(v)) !== false;
+          } catch (e) {
+            C.afficherErreurs(champs, [{ champ: e?.details?.champ ?? '_', code: e?.code ?? 'inconnue', message: C.messageErreur(e) }], resume);
+            return false;
+          }
+        },
+      },
+      { libelle: t('bouton.annuler'), variante: 'discret', valeur: false },
+    ],
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Paiement : montant + caisse (+ montant en USDT si la caisse est USDT)
+// -----------------------------------------------------------------------------
+export function groupePaiement({ nom = 'paiement', libelleMontant = t('fiche.montant'), aideMontant, valeurMontant = '',
+  tauxUsdt = 250, requis = true } = {}) {
+  const montant = C.champ({ nom: `${nom}Montant`, libelle: libelleMontant, inputmode: 'decimal', valeur: valeurMontant,
+    requis, placeholder: t('fiche.montant_exemple'), aide: aideMontant });
+  const caisse = C.champ({ nom: `${nom}Caisse`, libelle: t('fiche.caisse'), type: 'select', valeur: 'liquide', requis,
+    options: CAISSES.map((c) => ({ valeur: c, libelle: t(`caisse.${c}`) })) });
+  const usdt = C.champ({ nom: `${nom}Usdt`, libelle: t('fiche.montant_usdt'), inputmode: 'decimal', aide: t('fiche.montant_usdt_aide'), requis: false });
+  let visible = true;
+  const maj = () => { usdt.el.hidden = !visible || caisse.lire() !== 'usdt'; };
+  maj();
+  caisse.input.addEventListener('change', maj);
+  usdt.input.addEventListener('input', () => {
+    const cents = saisieUsd(usdt.lire());
+    if (Number.isSafeInteger(cents) && cents > 0) { try { montant.ecrire(String(usdCentsVersDzd(cents, tauxUsdt))); } catch { /* taux illisible */ } }
+  });
+  const champs = [montant, caisse, usdt];
+  return {
+    champs, montant, caisse, usdt, maj,
+    /** Montre ou cache tout le groupe (ex. « pas de paiement maintenant »). */
+    montrer(oui) { visible = !!oui; montant.el.hidden = !oui; caisse.el.hidden = !oui; montant.requis = !!oui && requis; caisse.requis = !!oui && requis; maj(); },
+    /** {caisse, montantDzd, montantUsdCents} typé (NaN si illisible). */
+    lire() {
+      const c = caisse.lire();
+      return { caisse: c, montantDzd: saisieDzd(montant.lire()), montantUsdCents: c === 'usdt' ? saisieUsd(usdt.lire()) : 0 };
+    },
+    /** Résultat d'un valider…() du core → erreurs rattachées aux champs de ce groupe. */
+    erreurs(res, prefixe = '') {
+      const carte = { [`${prefixe}montantDzd`]: montant.nom, [`${prefixe}caisse`]: caisse.nom, [`${prefixe}montantUsdCents`]: usdt.nom };
+      return (res?.erreurs ?? []).filter((e) => e.champ in carte).map((e) => ({ ...e, champ: carte[e.champ] }));
+    },
+  };
+}
+
+// -----------------------------------------------------------------------------
+// Solde
+// -----------------------------------------------------------------------------
+export function badgeSolde(client) {
+  const s = entier(client?.soldeDzd);
+  if (s > 0) return C.badge(t('clients.doit', { montant: C.isoler(formatDzd(s)) }), 'danger');
+  if (s < 0) return C.badge(t('clients.avance', { montant: C.isoler(formatDzd(-s)) }), 'bon');
+  return C.badge(t('clients.a_jour'), 'neutre');
+}
+
+export function libelleTranche(tr) { return t(`clients.tranche.${tr}`); }
+export function tonTranche(tr) { return tr === 'urgente' ? 'danger' : tr === 'ferme' ? 'alerte' : 'info'; }
+
+// -----------------------------------------------------------------------------
+// Relance WhatsApp
+// -----------------------------------------------------------------------------
+function gabarits() {
+  // t() remplace les {variables} absentes par '' : on les repasse telles quelles pour garder le gabarit.
+  const garder = { client: '{client}', montant: '{montant}', jours: '{jours}', agence: '{agence}' };
+  return {
+    douce: t('clients.relance.douce', garder),
+    ferme: t('clients.relance.ferme', garder),
+    urgente: t('clients.relance.urgente', garder),
+  };
+}
+
+/**
+ * Ouvre la fenêtre de relance : message prêt, WhatsApp si le numéro est lisible, et « noté relancé »
+ * (derniereRelance = aujourd'hui) pour ne pas relancer deux fois de suite.
+ * Renvoie true si la relance a été notée.
+ */
+export async function relancerClient(ctx, client, metier) {
+  const today = ctx.today();
+  const message = messageRelance(client, { today, nomEntreprise: ctx.reglages?.nomEntreprise ?? t('app.nom'), gabarits: gabarits() });
+  const lien = lienWhatsApp(client.telephone ?? '', message);
+  const jours = ancienneteJours(client, today);
+  const tr = tranche(jours ?? 0);
+  const noter = () => metier.noterRelance(client.id, today);
+  const boutons = [];
+  if (lien) {
+    boutons.push({
+      libelle: t('clients.relance_whatsapp'), variante: 'principal', valeur: 'wa',
+      avant: async () => {
+        window.open(lien, '_blank', 'noopener');
+        try { await noter(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); return false; }
+        return true;
+      },
+    });
+  }
+  boutons.push({
+    libelle: t('clients.relance_noter'), variante: lien ? 'secondaire' : 'principal', valeur: 'noter',
+    avant: async () => { try { await noter(); return true; } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); return false; } },
+  });
+  boutons.push({ libelle: t('bouton.annuler'), variante: 'discret', valeur: null });
+  const r = await C.ouvrirModale({
+    titre: t('clients.relance_titre', { client: client.nom }),
+    contenu: [
+      C.el('p', { class: 'modale-texte' }, C.badge(libelleTranche(tr), tonTranche(tr)),
+        ' ', t('clients.relance_dette', { montant: C.isoler(formatDzd(entier(client.soldeDzd))), jours: jours ?? 0 })),
+      C.el('p', { class: 'modale-texte message-relance', text: message }),
+      lien ? null : C.el('p', { class: 'texte-discret', text: t('clients.relance_sans_numero') }),
+    ],
+    boutons,
+  });
+  if (r === 'wa' || r === 'noter') { ctx.toast(t('clients.relance_ok'), 'succes'); return true; }
+  return false;
+}

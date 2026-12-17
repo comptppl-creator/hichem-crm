@@ -1,17 +1,227 @@
 // =============================================================================
-// src/ui/clients.js — EN ATTENTE (squelette posé par UI-A pour que le routeur fonctionne).
-// Écran 2 « Clients » : recherche, filtres Tous | Dettes | Studio, liste, bouton « + Client » (route #/clients, ctx.route.params.filtre).
+// src/ui/clients.js — Écran 2 « Clients ».
 //
-// Contrat (voir src/ui/app.js) :
-//   export async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void
-//   (`rendre` est un alias accepté par le routeur.)
-// Briques : src/ui/composants.js. Textes : ajoutez vos clés dans src/i18n/fr.js (bloc préfixé).
+// Route #/clients (ctx.route.params.filtre = 'dettes' | 'studio' | 'tous', params.vue = 'offres').
+//   - gros bouton « + Client » : ajout rapide (nom, téléphone, studio) → ouvre la fiche ;
+//   - recherche (nom, téléphone, Instagram), filtres Tous | Dettes | Studio, tri, archivés ;
+//   - filtre Dettes : « À relancer » (core/debts.clientsARelancer) avec tranche, message WhatsApp
+//     et « noté relancé » ; le reste de la dette dessous ;
+//   - archivage : un client archivé disparaît de la liste (case « Archivés » pour le retrouver ;
+//     bouton « Réactiver ») ;
+//   - « Offres » (catalogue) : sous-écran #/clients?vue=offres (clients-offres.js).
+// Données : data/chargements.chargerClients ; écritures : data/metier (creerClient, modifierClient, noterRelance).
 // =============================================================================
-import { ecranBientot } from './composants.js';
+import * as C from './composants.js';
 import { t } from '../i18n/index.js';
+import { entier, formatDzd } from '../core/money.js';
+import { normaliser, chiffres } from '../core/text.js';
+import { clientsARelancer, resteAEncaisser } from '../core/debts.js';
+import { validerClient } from '../core/validation.js';
+import {
+  modaleSaisie, badgeSolde, libelleTranche, tonTranche, relancerClient, lienFiche,
+} from './clients-commun.js';
+
+const FILTRES = ['tous', 'dettes', 'studio'];
+const TRIS = ['nom', 'solde', 'anciennete'];
 
 export async function afficher(conteneur, ctx) {
-  ecranBientot(conteneur, t('ecran.clients'));
+  if (ctx.route?.params?.vue === 'offres') {
+    const m = await import('./clients-offres.js');
+    return m.afficher(conteneur, ctx);
+  }
+  let actif = true;
+  const etat = {
+    clients: [], metier: null,
+    filtre: FILTRES.includes(ctx.route?.params?.filtre) ? ctx.route.params.filtre : 'tous',
+    tri: null, recherche: '', archives: false,
+  };
+
+  const charger = async () => {
+    if (!actif) return;
+    C.vider(conteneur).append(entete(), C.chargement());
+    try {
+      const [{ chargerClients }, metier] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
+      etat.metier = metier;
+      etat.clients = (await chargerClients()).clients;
+      if (!actif) return;
+      monter();
+    } catch (e) {
+      if (!actif) return;
+      C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: charger }));
+    }
+  };
+
+  function entete() {
+    return C.titreEcran(t('ecran.clients'), {
+      actions: [C.lienBouton({ libelle: t('clients.offres'), lien: '#/clients?vue=offres', variante: 'discret', id: 'btn-offres' })],
+    });
+  }
+
+  // -- Ajout rapide -----------------------------------------------------------
+  async function ajouterClient() {
+    const nom = C.champ({ nom: 'nom', libelle: t('clients.champ_nom'), requis: true, autocomplete: 'off', longueurMax: 80 });
+    const tel = C.champ({ nom: 'telephone', libelle: t('clients.champ_tel'), type: 'tel', inputmode: 'tel', aide: t('clients.champ_tel_aide'), longueurMax: 30 });
+    const type = C.champ({ nom: 'type', libelle: t('clients.champ_type'), type: 'select', valeur: 'normal',
+      options: [{ valeur: 'normal', libelle: t('clients.type_normal') }, { valeur: 'studio', libelle: t('clients.type_studio') }] });
+    let id = null;
+    const ok = await modaleSaisie({
+      titre: t('clients.ajouter_titre'), champs: [nom, tel, type], ok: t('clients.ajouter_ok'),
+      valider: (v) => validerClient({ nom: v.nom, telephone: v.telephone ?? '' }).erreurs,
+      onValider: async (v) => {
+        id = await etat.metier.creerClient({ nom: v.nom, telephone: v.telephone ?? '', studio: v.type === 'studio' });
+      },
+    });
+    if (ok === true && id) {
+      ctx.toast(t('clients.ajoute_ok', { nom: nom.lire() }), 'succes');
+      ctx.aller(lienFiche(id));
+    }
+  }
+
+  async function reactiver(c) {
+    try {
+      await etat.metier.modifierClient(c.id, { archive: false });
+      c.archive = false;
+      ctx.toast(t('clients.reactive_ok'), 'succes');
+      rendreListe();
+    } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+  }
+
+  async function relancer(c) {
+    if (await relancerClient(ctx, c, etat.metier)) {
+      c.derniereRelance = ctx.today();
+      rendreListe();
+    }
+  }
+
+  // -- Filtrage / tri ---------------------------------------------------------
+  function correspond(c) {
+    if (etat.recherche) {
+      const q = normaliser(etat.recherche);
+      const num = chiffres(etat.recherche).replace(/^0+/, '');
+      const dansTexte = normaliser(`${c.nom ?? ''} ${c.instagram ?? ''}`).includes(q);
+      const dansTel = num.length >= 3 && String(c.telKey ?? '').includes(num);
+      if (!dansTexte && !dansTel) return false;
+    }
+    return true;
+  }
+  function visibles() {
+    let l = etat.clients.filter((c) => (etat.archives ? true : !c.archive));
+    if (etat.filtre === 'dettes') l = l.filter((c) => !c.archive && entier(c.soldeDzd) > 0);
+    if (etat.filtre === 'studio') l = l.filter((c) => c.studio === true);
+    l = l.filter(correspond);
+    const tri = etat.tri ?? (etat.filtre === 'dettes' ? 'solde' : 'nom');
+    const nom = (a, b) => String(a.nomRecherche ?? a.nom ?? '').localeCompare(String(b.nomRecherche ?? b.nom ?? ''));
+    if (tri === 'solde') l.sort((a, b) => entier(b.soldeDzd) - entier(a.soldeDzd) || nom(a, b));
+    else if (tri === 'anciennete') {
+      l.sort((a, b) => {
+        const da = entier(a.soldeDzd) > 0 ? a.detteDepuis : null;
+        const db = entier(b.soldeDzd) > 0 ? b.detteDepuis : null;
+        if (da && db) return da < db ? -1 : da > db ? 1 : nom(a, b);
+        if (da) return -1;
+        if (db) return 1;
+        return nom(a, b);
+      });
+    } else l.sort(nom);
+    return l;
+  }
+
+  // -- Affichage --------------------------------------------------------------
+  const zoneControles = C.el('div', { class: 'pile' });
+  const zoneListe = C.el('div', { class: 'pile', id: 'zone-clients' });
+  let champRecherche;
+
+  function monter() {
+    champRecherche = C.champ({ nom: 'recherche', libelle: t('clients.recherche'), type: 'search', inputmode: 'search',
+      placeholder: t('clients.recherche_aide'), valeur: etat.recherche, autocomplete: 'off' });
+    champRecherche.input.id = 'recherche-client';
+    champRecherche.input.addEventListener('input', () => { etat.recherche = champRecherche.input.value; rendreListe(); });
+    C.vider(conteneur).append(
+      entete(),
+      C.bouton({ libelle: t('clients.ajouter'), icone: 'plus', taille: 'geant', plein: true, id: 'btn-client-nouveau', onClick: ajouterClient }),
+      champRecherche.el, zoneControles, zoneListe);
+    rendreControles();
+    rendreListe();
+  }
+
+  function rendreControles() {
+    const filtres = C.el('div', { class: 'filtres', attrs: { role: 'group', 'aria-label': t('clients.filtres') } },
+      FILTRES.map((f) => {
+        const b = C.bouton({ libelle: t(`clients.filtre.${f}`), variante: etat.filtre === f ? 'principal' : 'secondaire', plein: true, id: `filtre-${f}`,
+          onClick: () => { etat.filtre = f; etat.tri = null; rendreControles(); rendreListe(); } });
+        b.setAttribute('aria-pressed', String(etat.filtre === f));
+        return b;
+      }));
+    const tri = C.champ({ nom: 'tri', libelle: t('clients.tri'), type: 'select', valeur: etat.tri ?? (etat.filtre === 'dettes' ? 'solde' : 'nom'),
+      options: TRIS.map((x) => ({ valeur: x, libelle: t(`clients.tri.${x}`) })) });
+    tri.input.id = 'tri-clients';
+    tri.input.addEventListener('change', () => { etat.tri = tri.input.value || null; rendreListe(); });
+    const arch = C.champ({ nom: 'archives', libelle: t('clients.archives'), type: 'select', valeur: etat.archives ? 'oui' : 'non',
+      options: [{ valeur: 'non', libelle: t('clients.archives_non') }, { valeur: 'oui', libelle: t('clients.archives_oui') }] });
+    arch.input.id = 'archives-clients';
+    arch.input.addEventListener('change', () => { etat.archives = arch.input.value === 'oui'; rendreListe(); });
+    C.vider(zoneControles).append(filtres, C.el('div', { class: 'filtres-deux' }, tri.el, arch.el));
+  }
+
+  function ligne(c) {
+    const s = entier(c.soldeDzd);
+    const detail = [
+      c.archive ? t('clients.archive_badge') : null,
+      c.studio ? t('clients.studio') : null,
+      c.telephone || null,
+      c.promesse && c.promesse.date ? t('clients.promesse_court', { montant: C.isoler(formatDzd(entier(c.promesse.montantDzd))), date: C.varsLisibles({ date: c.promesse.date }).date }) : null,
+    ].filter(Boolean).join(' · ');
+    return C.ligneCliquable({
+      id: `client-${c.id}`, titre: c.nom, detail: detail || undefined, ton: s > 0 ? 'danger' : s < 0 ? 'bon' : undefined,
+      lien: lienFiche(c.id), badge: badgeSolde(c),
+      action: c.archive ? { libelle: t('clients.reactiver'), onClick: () => reactiver(c) } : undefined,
+    });
+  }
+
+  function sectionARelancer() {
+    const ecart = ctx.reglages?.relanceEcartJours;
+    const dettes = etat.clients.filter((c) => !c.archive && correspond(c));
+    const liste = clientsARelancer(dettes, ctx.today(), ecart);
+    if (liste.length === 0) return null;
+    const lignes = liste.map((r) => {
+      const c = r.client;
+      const avert = [];
+      if (r.promesseDepassee) avert.push(t('clients.promesse_non_tenue'));
+      if (r.plafondDepasse) avert.push(t('clients.plafond_depasse'));
+      const detail = [
+        t('clients.relancer_detail', { montant: C.isoler(formatDzd(r.soldeDzd)), jours: r.jours ?? 0 }),
+        ...avert,
+      ].join(' · ');
+      return C.ligneCliquable({
+        id: `relancer-${c.id}`, titre: c.nom, detail, ton: tonTranche(r.tranche) === 'danger' ? 'danger' : 'alerte',
+        lien: lienFiche(c.id), badge: C.badge(libelleTranche(r.tranche), tonTranche(r.tranche)),
+        action: { libelle: t('bouton.relancer'), onClick: () => relancer(c) },
+      });
+    });
+    return C.carte({
+      id: 'a-relancer', titre: t('clients.a_relancer_titre', { n: liste.length }), sousTitre: t('clients.a_relancer_aide'), ton: 'alerte',
+      enfants: [C.liste(lignes, { etiquette: t('clients.a_relancer_titre', { n: liste.length }) })],
+    });
+  }
+
+  function rendreListe() {
+    const l = visibles();
+    const total = resteAEncaisser(l);
+    const resume = C.el('p', { class: 'texte-discret', id: 'resume-clients',
+      text: etat.filtre === 'dettes'
+        ? t('clients.resume_dettes', { n: l.length, montant: C.isoler(formatDzd(total)) })
+        : t('clients.resume', { n: l.length }) });
+    const vide = etat.clients.length === 0
+      ? C.etatVide({ titre: t('clients.vide_titre'), texte: t('clients.vide_texte'), icone: 'clients' })
+      : C.etatVide({ titre: etat.filtre === 'dettes' && !etat.recherche ? t('clients.vide_dettes') : t('clients.vide_filtre'), icone: etat.filtre === 'dettes' && !etat.recherche ? 'check' : 'vide' });
+    C.vider(zoneListe).append(...[
+      etat.filtre === 'dettes' ? sectionARelancer() : null,
+      resume,
+      C.liste(l.map(ligne), { vide, etiquette: t('ecran.clients') }),
+    ].filter(Boolean));
+  }
+
+  await charger();
+  return () => { actif = false; };
 }
 
 export const rendre = afficher;
