@@ -21,8 +21,22 @@
 //     (clients., fiche., sponso., argent., pub., equipe., reglages.…). ar.js peut rester partiel.
 //   - Ce module n'importe rien hors de src/i18n.
 // =============================================================================
-import fr from './fr.js';
-import ar from './ar.js';
+import frBase from './fr.js';
+import arBase from './ar.js';
+import frClients from './fr.clients.js';
+import frArgent from './fr.argent.js';
+import frPub from './fr.pub.js';
+import frEquipe from './fr.equipe.js';
+import frReglages from './fr.reglages.js';
+import arClients from './ar.clients.js';
+import arArgent from './ar.argent.js';
+import arPub from './ar.pub.js';
+import arEquipe from './ar.equipe.js';
+import arReglages from './ar.reglages.js';
+
+// Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';
