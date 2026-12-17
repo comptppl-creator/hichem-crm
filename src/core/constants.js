@@ -18,7 +18,7 @@ export const MODES_PRIMES = ['equipe', 'classique'];
 export const MAX_DZD = 1_000_000_000;      // plafond de saisie d'un montant DZD
 export const MAX_USD_CENTS = 100_000_000;  // 1 000 000 $
 export const TAUX_LIMITES = { min: 100, max: 1000 };       // hors limites : impossible
-export const TAUX_PLAUSIBLE = { min: 200, max: 400 };      // hors plage : avertissement
+export const TAUX_PLAUSIBLE = { min: 240, max: 265 };      // plage habituelle (ancien CRM) du taux d'achat : hors plage = confirmation demandée
 export const DEFAUTS_REGLAGES = {
   tauxAchat: 255, tauxUsdt: 250, tauxVente: 357, margeMinDzdParUsd: 40, seuilAlertePub: 0.8,
   relanceEcartJours: 3, doublonMinutes: 15,

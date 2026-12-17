@@ -114,14 +114,14 @@ describe('Réglages (navigateur + émulateurs)', { skip: SAUTER, timeout: 900_00
     await page.locator('#form-taux').getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Taux impossible.').waitFor();
     await capture(page, 'reglages-04-taux-erreur');
-    await page.locator('[name="tauxAchat"]').fill('260,5');
-    await page.locator('[name="tauxVente"]').fill('900'); // hors de la plage habituelle : confirmation
+    await page.locator('[name="tauxAchat"]').fill('300'); // hors de la plage habituelle 240–265 : confirmation
+    await page.locator('[name="tauxVente"]').fill('380');
     await page.locator('[name="seuilAlertePub"]').fill('90');
     await page.locator('#form-taux').getByRole('button', { name: 'Enregistrer' }).click();
     await page.locator('dialog.modale').getByText('en dehors de la plage habituelle').waitFor();
     await page.locator('dialog.modale').getByRole('button', { name: 'Annuler' }).click();
     assert.equal((await adminGet('settings/general')).tauxAchat, 255, 'rien n’est enregistré après refus');
-    await page.locator('[name="tauxVente"]').fill('380');
+    await page.locator('[name="tauxAchat"]').fill('260,5');
     await page.evaluate(() => document.getElementById('toasts')?.replaceChildren());
     await page.locator('#form-taux').getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Réglages enregistrés.').waitFor();

@@ -441,6 +441,17 @@ export function afficherErreurs(champs, erreurs, resume) {
   return (erreurs ?? []).length > 0;
 }
 
+/** Champ masqué (hidden / display:none, lui-même ou un ancêtre) : il n'est pas exigé à l'envoi. */
+function estMasque(c) {
+  const e = c.el;
+  if (!(e instanceof Element) || !e.isConnected) return false;
+  for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+    if (n.hidden) return true;
+    if (typeof getComputedStyle === 'function' && getComputedStyle(n).display === 'none') return true;
+  }
+  return false;
+}
+
 /**
  * Formulaire avec validation visible. Les champs requis vides sont signalés avant `valider`.
  */
@@ -460,11 +471,18 @@ export function formulaire({ champs, libelleEnvoyer = t('bouton.enregistrer'), o
     afficherErreurs: (erreurs) => afficherErreurs(champs, erreurs, resume),
     effacerErreurs: () => afficherErreurs(champs, [], resume),
   };
+  // Le résumé disparaît dès qu'aucun champ n'est plus signalé (et qu'il ne reste aucune erreur « orpheline »).
+  const majResume = () => {
+    if (resume.hidden) return;
+    if (!form.querySelector('.champ-invalide') && !resume.querySelector('.resume-ligne')) resume.hidden = true;
+  };
+  form.addEventListener('input', () => setTimeout(majResume, 0));
+  form.addEventListener('change', () => setTimeout(majResume, 0));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (envoyer.dataset.occupe) return;
     const v = valeurs();
-    const erreurs = champs.filter((c) => c.requis && (v[c.nom] === null || v[c.nom] === '' || v[c.nom] === false))
+    const erreurs = champs.filter((c) => c.requis && !estMasque(c) && (v[c.nom] === null || v[c.nom] === '' || v[c.nom] === false))
       .map((c) => ({ champ: c.nom, code: c.nom === 'executePar' ? 'executant_requis' : 'requis' }));
     const deja = new Set(erreurs.map((e) => e.champ));
     if (valider) for (const e of valider(v) ?? []) if (!deja.has(e.champ)) erreurs.push(e);

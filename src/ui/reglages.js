@@ -208,7 +208,7 @@ async function ecranTaux(conteneur, ctx) {
         valider: (v) => { const { patch, erreurs } = lire(v); return erreurs.length ? erreurs : validerReglages(patch).erreurs; },
         onEnvoyer: async (v) => {
           const { patch } = lire(v);
-          const hors = ['tauxAchat', 'tauxUsdt', 'tauxVente'].filter((k) => patch[k] < TAUX_PLAUSIBLE.min || patch[k] > TAUX_PLAUSIBLE.max);
+          const hors = ['tauxAchat', 'tauxUsdt'].filter((k) => patch[k] < TAUX_PLAUSIBLE.min || patch[k] > TAUX_PLAUSIBLE.max);
           if (hors.length && !(await ctx.confirmer(t('reglages.taux.invraisemblable', { min: TAUX_PLAUSIBLE.min, max: TAUX_PLAUSIBLE.max }), { ok: t('bouton.confirmer') }))) return;
           await d.reglages.ecrireReglages(patch);
           ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;

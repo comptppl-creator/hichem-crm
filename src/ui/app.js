@@ -59,8 +59,9 @@ export const ROUTES = {
 /** Sous-routes réservées à l'admin (« entrée/sous »). À compléter par chaque écran. */
 export const SOUS_ROUTES_ADMIN = new Set([
   'equipe/paie', 'equipe/primes',
-  'reglages/taux', 'reglages/utilisateurs', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle',
-  'argent/dollars-achat', 'argent/ajustement',
+  'reglages/taux', 'reglages/passation', 'reglages/caisses', 'reglages/primes', 'reglages/utilisateurs',
+  'reglages/membres', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle',
+  'argent/dollars', 'argent/caisses', 'argent/resultat', 'argent/dollars-achat', 'argent/ajustement',
 ]);
 
 export const ROUTE_DEFAUT = 'aujourdhui';
@@ -116,9 +117,13 @@ function aller(route) {
 
 function ctxDeBase() {
   return {
-    session: etat.session, reglages: etat.reglages, t, aller, now, today,
+    session: etat.session, t, aller, now, today,
     toast: C.toast, confirmer: C.confirmer,
     estAdmin: !!etat.session?.estAdmin, langue: langue(),
+    // Toujours à jour après rafraichirReglages(). Le setter garde compatibles les écrans qui écrivent
+    // `ctx.reglages = …` (strict mode : un accesseur sans setter lèverait une erreur).
+    get reglages() { return etat.reglages; },
+    set reglages(v) { etat.reglages = v; },
     rafraichirReglages: async () => {
       etat.reglages = await etat.data.reglages.lireReglages();
       return etat.reglages;
@@ -307,7 +312,7 @@ async function afficherRoute() {
     if (ma !== generation) return;
     C.vider(conteneur);
     const fn = mod.afficher ?? mod.rendre;
-    const nettoyage = await fn(conteneur, { ...ctxDeBase(), route });
+    const nettoyage = await fn(conteneur, Object.assign(ctxDeBase(), { route }));
     if (ma !== generation) { if (typeof nettoyage === 'function') nettoyage(); return; }
     etat.nettoyage = nettoyage ?? null;
     focaliserTitre(conteneur);

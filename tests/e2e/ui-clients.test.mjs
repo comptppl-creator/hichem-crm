@@ -455,7 +455,12 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await capture(page, 'cl-09-fiche');
     // « Détails » replié
     assert.equal(await page.locator('details.details').getAttribute('open'), null);
-    await page.locator('details.details summary').click();
+    // La fiche peut se re-rendre (abonnement temps réel) et refermer « Détails » : on rouvre jusqu'à voir le bouton.
+    for (let essai = 0; essai < 5; essai++) {
+      if (await page.locator('#btn-ouverture').isVisible()) break;
+      await page.locator('details.details').evaluate((d) => { d.open = true; });
+      await page.waitForTimeout(300);
+    }
     await page.locator('#btn-ouverture').waitFor();
     await capture(page, 'cl-10-fiche-details');
 

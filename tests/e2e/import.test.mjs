@@ -138,6 +138,8 @@ function verifierPlanEcrit(plan, lu) {
 
 before(async () => {
   await viderFirestore();
+  // Les comptes Auth survivent d'un fichier e2e à l'autre : on les vide aussi (sinon EMAIL_EXISTS).
+  await fetch(`http://${AU}/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE' });
   for (const cle of Object.keys(PROFILS)) UIDS[cle] = await creerCompte(`${cle}@test.dz`);
   UIDS.sansprofil = await creerCompte('sansprofil@test.dz');
   await semerProfils();

@@ -84,10 +84,12 @@ test('tauxMoyen : arrondi à 2 décimales et bornes de TAUX_LIMITES incluses', (
 
 test('controleTaux : bornes', () => {
   assert.equal(controleTaux(255), 'ok');
-  assert.equal(controleTaux(200), 'ok');
-  assert.equal(controleTaux(400), 'ok');
-  assert.equal(controleTaux(199.99), 'inhabituel');
-  assert.equal(controleTaux(400.01), 'inhabituel');
+  assert.equal(controleTaux(240), 'ok');
+  assert.equal(controleTaux(265), 'ok');
+  assert.equal(controleTaux(239.99), 'inhabituel');
+  assert.equal(controleTaux(265.01), 'inhabituel');
+  assert.equal(controleTaux(200), 'inhabituel');
+  assert.equal(controleTaux(400), 'inhabituel');
   assert.equal(controleTaux(100), 'inhabituel');
   assert.equal(controleTaux(1000), 'inhabituel');
   assert.equal(controleTaux(99.99), 'impossible');

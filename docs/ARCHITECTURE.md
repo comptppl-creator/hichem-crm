@@ -24,7 +24,7 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 ├── index.html                  Page unique (coquille + <script type="module" src="src/ui/app.js">)
 ├── assets/
 │   ├── app.css                 Styles (variables CSS, gros boutons, RTL)
-│   └── icones/                 Icônes SVG du menu (6)
+│   └── icones/                 (réservé) les icônes de l'interface sont des tracés SVG statiques dans `ui/composants.js` (`ICONES`, `icone(nom)`)
 ├── config/
 │   └── firebase-config.js      Config web Firebase (existe déjà, ne pas modifier)
 ├── src/
@@ -66,8 +66,9 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │   │   └── ecrire.js           Écriture par lots dans Firestore (utilise src/data)
 │   ├── i18n/
 │   │   ├── index.js            t(), langue courante, sens d'écriture
-│   │   ├── fr.js               Dictionnaire français (complet, référence)
-│   │   └── ar.js               Dictionnaire arabe (partiel, repli sur fr)
+│   │   ├── fr.js, ar.js        Dictionnaires de base (commun, menu, erreurs, accueil, connexion)
+│   │   ├── fr.clients.js, fr.argent.js, fr.pub.js, fr.equipe.js, fr.reglages.js   Un dictionnaire français par écran (référence, complet)
+│   │   └── ar.clients.js, ar.argent.js, ar.pub.js, ar.equipe.js, ar.reglages.js   Leurs équivalents arabes (mêmes clés : vérifié par `tests/unit/i18n.test.js`)
 │   └── ui/
 │       ├── app.js              Démarrage, session, routeur (#/…), menu des 6 entrées
 │       ├── composants.js       Briques d'affichage (bouton, carte, chiffre, liste, formulaire, toast, modale)
@@ -75,6 +76,8 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │       ├── aujourdhui.js       1 Aujourd'hui
 │       ├── clients.js          2 Clients (liste + filtres)
 │       ├── client-fiche.js     2 Fiche client
+│       ├── clients-commun.js   Briques partagées par la liste et la fiche client (formulaire client, libellés, lignes)
+│       ├── clients-offres.js   Catalogue d'offres (liste, ajout, modification, désactivation) ouvert depuis Clients
 │       ├── operation-form.js   Formulaire « Nouveau sponsoring » (ouvert depuis Aujourd'hui et la fiche client)
 │       ├── argent.js           3 Argent
 │       ├── pub.js              4 Pub
@@ -83,7 +86,9 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 ├── tests/
 │   ├── unit/                   node --test : un fichier *.test.js par module de src/core et src/import
 │   ├── rules/                  node --test sur l'émulateur Firestore (@firebase/rules-unit-testing)
-│   └── e2e/run.mjs             Scénarios de bout en bout (émulateurs firestore + auth)
+│   ├── e2e/*.test.mjs          Scénarios de bout en bout (émulateurs firestore + auth, navigateur Playwright pour les écrans)
+│   ├── e2e/lancer.mjs          Lance tous les e2e un par un (`node --test --test-concurrency=1`)
+│   └── fixtures/               Sauvegardes d'ancien CRM SYNTHÉTIQUES (formats A, B, E, F, N + fichiers corrompus)
 ├── firestore.rules
 ├── firestore.indexes.json
 ├── firebase.json
@@ -226,7 +231,7 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 | **executePar** | slug | **Obligatoire, aucune valeur par défaut** (`'inconnu'` admis seulement si `source='import'`) |
 | **enregistrePar** | uid | **Automatique** : uid connecté à la création, immuable |
 | dateExecution | ms? | Date et heure réelles du lancement, obligatoires dès que `statut ∉ {en_attente, probleme}` |
-| jourExecution | jour? | `jourDe(dateExecution)` (requêtes, CA, stock) |
+| jourExecution | jour? | **Toujours `jourDe(dateExecution)`** (vérifié par les règles, sauf historique importé) ; sert aux requêtes, au CA, au stock et au verrou de date |
 | **verifiePar** | slug? | Qui a vérifié, toujours **différent de `executePar`** |
 | verifieParUid | uid? | Compte connecté lors de la vérification (automatique) |
 | verifieLe | ms? | Moment de la vérification (automatique) |
@@ -265,8 +270,8 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 | montantUsdCents | int | `> 0` si `caisse='usdt'`, sinon `0` |
 | employeId | str? | Obligatoire pour les catégories de paie |
 | periode | mois? | Mois de paie concerné, obligatoire pour les catégories de paie |
-| chargeFixeId | str? | Dépense générée par une charge fixe |
-| avanceId | str? | Versement d'une avance sur salaire |
+| chargeFixeId | str? | Dépense générée par une charge fixe (**admin seulement** : l'équipe doit mettre `null`) |
+| avanceId | str? | Versement d'une avance sur salaire (**admin seulement** : l'équipe doit mettre `null`) |
 | note | str(300) | |
 | source + métadonnées | | |
 
@@ -284,7 +289,7 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 `libelle` str(80), `categorie` (catégorie hors paie), `caisse` (`'liquide'`\|`'baridimob'`), `montantDzd` int>0, `jour` int 1–28 (jour du mois où la dépense est datée), `actif` bool, métadonnées.
 
 ### 3.12 `comptesPub/{id}`
-`nom` str(80), `plateforme` (`'meta'`\|`'tiktok'`), `idExterne` str(40) (ex. `act_…`), `seuilUsdCents` int≥0? (seuil de facturation), `soldeDuUsdCents` int≥0? (montant dû actuel, saisi ou lu sur Meta), `soldeMisAJourLe` ms?, `actif` bool, métadonnées. L'équipe ne peut modifier que `soldeDuUsdCents` et `soldeMisAJourLe`.
+`nom` str(80), `plateforme` (`'meta'`\|`'tiktok'`), `idExterne` str(40) (ex. `act_…`), `seuilUsdCents` int≥0? (seuil de facturation), `soldeDuUsdCents` int≥0? (montant dû actuel, saisi ou lu sur Meta), `soldeMisAJourLe` ms?, `actif` bool, métadonnées. L'équipe ne peut modifier que `soldeDuUsdCents` et `soldeMisAJourLe` (les deux ensemble : `soldeMisAJourLe` est alors obligatoire et doit être un instant plausible).
 
 ### 3.13 `pubPaiements/{id}` — trace d'un paiement de facture pub
 `comptePubId`, `date`, `usdCents` int>0, `note`, métadonnées. Il n'a **aucun effet sur les caisses** : les dollars ont déjà été comptés au lancement de chaque sponsoring (§13, décision D10). `metier.payerComptePub` remet `soldeDuUsdCents` à `max(0, dû − payé)`.
@@ -312,7 +317,7 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 | createdAt… | | |
 
 ### 3.16 `reclamations/{id}`
-`clientId`, `date`, `operationId` str?, `executePar` slug? (copié depuis l'opération), `motif` str(300), `statut` (`'ouverte'`\|`'resolue'`), `resolution` str(500), `resolueLe` ms?, `resolueParUid` uid?, métadonnées.
+`clientId`, `date`, `operationId` str?, `executePar` slug? (copié depuis l'opération), `motif` str(300), `statut` (`'ouverte'`\|`'resolue'`), `resolution` str(500), `resolueLe` ms?, `resolueParUid` uid? (le compte connecté qui résout : `== request.auth.uid`, posé en même temps que `resolueLe`), métadonnées.
 
 ### 3.17 Équipe et paie
 - `employes/{id}` (lecture : équipe ; écriture : admin) : `nom`, `actif` bool, `chefId` str? (responsable direct), `objectifMensuel` int≥0 (tâches), `sansPrime` bool (`true` pour `dirigeant`), métadonnées.
@@ -351,13 +356,13 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 | operations | équipe | équipe (statut `en_attente`/`lance`) | équipe (sans montants, client ni exécutant ; pas une fois `termine`) ; admin | admin |
 | encaissements | équipe | équipe | admin | admin |
 | ventes | équipe | équipe | admin | admin |
-| depenses | équipe | équipe hors paie ; admin | admin | admin |
+| depenses | équipe | équipe hors paie, sans `avanceId` ni `chargeFixeId` ; admin | admin | admin |
 | achatsUsd, mouvementsCaisse | équipe | admin | admin / — | admin |
 | chargesFixes | admin | admin | admin | admin |
 | comptesPub | équipe | admin | équipe (solde dû) ; admin | admin |
 | pubPaiements | équipe | équipe | — | admin |
 | pixels | équipe | équipe | équipe | admin |
-| services | équipe | équipe (pour son propre membre) | auteur ; autre membre : confirmation de passation ; admin | admin |
+| services | équipe | équipe (pour son propre membre ; une passation ne naît jamais confirmée) | auteur (sans confirmer lui-même sa passation) ; un AUTRE compte : confirmation de passation, **une seule fois** (`confirmeeParUid == uid`, jamais réécrite) ; admin | admin |
 | reclamations | équipe | équipe | équipe | admin |
 | employes, tachesPerf, absences | équipe | admin | admin | admin |
 | contratsPaie, avancesSalaire, paieMois | **admin** | admin | admin | admin |
@@ -366,7 +371,7 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 
 Validations critiques dans les règles :
 - `operations` : `executePar` obligatoire et pris dans la liste ; `enregistrePar == request.auth.uid` à la création, puis immuable ; `verifiePar ≠ executePar`. À chaque changement de vérificateur, `verifieParUid == request.auth.uid`, et un compte rattaché à un membre ne vérifie qu'en son propre nom. `dateExecution` est obligatoire dès le lancement, `erreur.motif` dès le statut `probleme`, et un statut `verifie`/`termine` exige un vérificateur (sauf pour l'historique importé).
-- Argent : montants entiers > 0. La caisse est prise dans la liste. Les centimes USD sont obligatoires si et seulement si la caisse est `usdt`. Aucune date antérieure à `settings.caisses.depuis` (verrou), sauf pour un import admin.
+- Argent : montants entiers > 0. La caisse est prise dans la liste. Les centimes USD sont obligatoires si et seulement si la caisse est `usdt`. Aucune date antérieure à `settings.caisses.depuis` (verrou), **admin compris** (seul un import admin y échappe). Le verrou s'applique aussi au `jourExecution` d'une opération (sortie USDT) à la création et à chaque modification de `dateExecution`/`jourExecution`. `jourExecution` doit valoir `jourDe(dateExecution)`.
 - Métadonnées : `createdBy == updatedBy == request.auth.uid` ; `createdAt` et `updatedAt` plausibles.
 - Rien d'autre n'est accessible (règle finale `match /{document=**}` qui refuse tout).
 
@@ -501,7 +506,7 @@ export const MODES_PRIMES = ['equipe', 'classique'];
 export const MAX_DZD = 1_000_000_000;      // plafond de saisie d'un montant DZD
 export const MAX_USD_CENTS = 100_000_000;  // 1 000 000 $
 export const TAUX_LIMITES = { min: 100, max: 1000 };       // hors limites : impossible
-export const TAUX_PLAUSIBLE = { min: 200, max: 400 };      // hors plage : avertissement
+export const TAUX_PLAUSIBLE = { min: 240, max: 265 };      // plage habituelle (garde-fou de l'ancien CRM) : hors plage = confirmation demandée, pas un refus
 export const DEFAUTS_REGLAGES = {
   tauxAchat: 255, tauxUsdt: 250, tauxVente: 357, margeMinDzdParUsd: 40, seuilAlertePub: 0.8,
   relanceEcartJours: 3, doublonMinutes: 15,
@@ -647,7 +652,7 @@ Exemple : opération 30 000 DA, 10 000 c, taux 250 ; vente studio 5 000 ; dépen
 | `totalDzdAchat(usdCents, taux) → int` | `usdCentsVersDzd`. `(50000, 255)=127500` |
 | `tauxActuel(achatsUsd, tauxParDefaut) → number` | Taux du dernier achat (tri `date` décroissante, puis `createdAt` décroissant) avec `taux > 0`, sinon `tauxParDefaut` |
 | `tauxMoyen(achatsUsd, du, au) → number\|null` | `round2(Σ totalDzd * 100 / Σ usdCents)` sur les achats de la période dont le taux est dans `TAUX_LIMITES` |
-| `controleTaux(taux) → 'ok'\|'inhabituel'\|'impossible'` | hors `TAUX_LIMITES` → impossible ; hors `TAUX_PLAUSIBLE` → inhabituel |
+| `controleTaux(taux) → 'ok'\|'inhabituel'\|'impossible'` | hors `TAUX_LIMITES` → impossible ; hors `TAUX_PLAUSIBLE` (240–265) → inhabituel (l'écran demande confirmation) ; hors `TAUX_LIMITES` (100–1000) → impossible (refusé) |
 | `avertissementsAchat(saisie) → string[]` | `'taux_inhabituel'` ; `'gros_montant'` si `usdCents > 500000` (5 000 $) |
 
 ### 7.11 `ad-accounts.js`
@@ -858,16 +863,18 @@ Chaque fonction renvoie un objet nommé, par exemple `{clients, operations, enca
 ## 9. Interface et i18n (résumé du contrat)
 
 - **Routeur** (`ui/app.js`) : `#/aujourdhui` (accueil), `#/clients`, `#/clients/{id}`, `#/argent`, `#/pub`, `#/equipe`, `#/reglages`, et `#/nouveau-sponsoring?client={id}` (formulaire). Si la session est absente, l'application affiche `connexion.js`.
-- **Écran** : chaque module exporte `async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void`, qui renvoie une fonction de nettoyage (désabonnements). `Ctx = {session, reglages, t, aller(route), toast(message, type?), confirmer(message) → Promise<bool>, now() → Ms, today() → Jour}`.
+- **Écran** : chaque module exporte `async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void`, qui renvoie une fonction de nettoyage (désabonnements). `Ctx = {session, reglages, t, aller(route), toast(message, type?), confirmer(message, opts?) → Promise<bool>, now() → Ms, today() → Jour, estAdmin, langue, route: {chemin, segments, params, id, sous}, rafraichirReglages() → Promise<Reglages|null>}`. `ctx.reglages` est un accesseur (lecture/écriture) : il renvoie toujours les réglages courants, y compris après `rafraichirReglages()`. Le module peut aussi exporter `rendre`, **alias** accepté de `afficher`.
+- **Sous-routes admin** : `SOUS_ROUTES_ADMIN` (dans `app.js`) liste `equipe/paie|primes`, `argent/dollars|caisses|resultat` (+ alias `dollars-achat`, `ajustement`) et `reglages/taux|passation|caisses|primes|utilisateurs|membres|sauvegarde|import|controle` : l'équipe voit « Réservé au responsable ». Chaque écran refait la même garde (défense en profondeur) ; le vrai contrôle reste `firestore.rules`.
+- **Formulaires** (`composants.formulaire`) : les champs `requis` vides sont signalés avant `valider`, sauf s'ils sont masqués (`hidden` ou `display:none`, eux-mêmes ou un parent) ; le résumé « Corrigez les champs signalés » disparaît dès que plus aucun champ n'est signalé.
 - **Menu** : barre fixe en bas sur mobile, avec 6 boutons (icône + mot). L'équipe voit aussi « Réglages », réduit à la langue et à la déconnexion.
 - **Contenu de chaque entrée** :
   1. *Aujourd'hui* : 5 tuiles-chiffres (§6.4), un très gros bouton « + Nouveau sponsoring », puis la liste « À faire » (chaque élément porte un bouton d'action directe : Lancer, Vérifier, Relancer…).
   2. *Clients* : recherche, filtres `Tous | Dettes | Studio`, liste (nom, solde coloré), bouton « + Client ». La fiche montre le solde en gros, les boutons « Reçu de l'argent », « Nouveau sponsoring », « Relancer (WhatsApp) », puis l'historique (`historiqueClient`), les offres achetées et les réclamations.
-  3. *Argent* : onglets `Reçus | Dépenses | Dollars | Caisses`. Caisses : 3 soldes, livre par caisse, flux et résultat du mois.
+  3. *Argent* : onglets `Reçu | Dépensé` (équipe et admin), puis pour l'admin `Dollars | Caisses | Résultat`. Caisses : 3 soldes, comptage et écart, ajustement, transfert, verrou, livre par caisse (« Détails »).
   4. *Pub* : comptes pub avec jauge (vert / orange à 80 % / rouge à 100 %), bouton « J'ai payé », solde dû modifiable ; pixels (liste, copier, coller une liste).
   5. *Équipe* : `Fin de service` (formulaire + passation), `Indicateurs` (§7.12), `Performance`, puis pour l'admin `Paie` et `Primes`.
   6. *Réglages* : taux, utilisateurs et rôles, sauvegarde (export), import de l'ancien CRM (aperçu → importer → rapport), langue.
-- **i18n** : `src/i18n/index.js` exporte `t(cle, vars?) → string` (repli : arabe → français → la clé elle-même), `langue() → 'fr'|'ar'`, `definirLangue(l)` (pose `document.documentElement.lang` et `dir = 'rtl'` pour l'arabe) et `formatDate(jour) → 'JJ/MM/AAAA'`. Les dictionnaires sont plats (`{'menu.aujourdhui': 'Aujourd\'hui', …}`), avec des clés en `domaine.sujet`. Préfixes réservés : `menu.`, `bouton.`, `statut.`, `caisse.`, `categorie.`, `erreur.`, `avert.`, `afaire.`, `decider.`, `relance.`, `indic.`. **Aucun texte visible ne s'écrit en dur dans `src/ui`.**
+- **i18n** : `src/i18n/index.js` exporte `t(cle, vars?) → string` (repli : arabe → français → la clé elle-même), `langue() → 'fr'|'ar'`, `definirLangue(l)` (pose `document.documentElement.lang` et `dir = 'rtl'` pour l'arabe) et `formatDate(jour) → 'JJ/MM/AAAA'`. Les dictionnaires sont plats (`{'menu.aujourdhui': 'Aujourd\'hui', …}`), avec des clés en `domaine.sujet`. Préfixes réservés : `menu.`, `bouton.`, `statut.`, `caisse.`, `categorie.`, `erreur.`, `avert.`, `afaire.`, `decider.`, `relance.`, `indic.`. Un dictionnaire par écran (`fr.<écran>.js` / `ar.<écran>.js`), fusionnés dans `index.js`. **Aucun texte visible ne s'écrit en dur dans `src/ui`.** `tests/unit/i18n.test.js` vérifie que toute clé `t('…')` de `src/ui` existe en français et que l'arabe a exactement les mêmes clés.
 
 ---
 
@@ -917,7 +924,7 @@ Pour F, `donnees._ext` tient lieu de `globalConfig.ext`.
 `ouvertureCaisses = {depuis: jourDe(now), liquideDzd: arrondi(liquide), baridimobDzd: arrondi(baridimob), usdtCents: arrondi(usdt*100)}`.
 
 ### 10.4 Correspondance des données (`convertir.js`) : `convertir(base, {now, uid, reglagesAnciens}) → {collections, reglages, rapport}`
-Tous les documents produits portent `source: 'import'`, `createdBy = updatedBy = uid`, `updatedAt = now`, et `createdAt` = ancien `createdAt`, sinon `msDe(date, '12:00')`, sinon `now`.
+Tous les documents produits portent `source: 'import'`, `createdBy = updatedBy = uid`, `updatedAt = now`, et `createdAt` = ancien `createdAt`, sinon `msDe(date, '12:00')`, sinon la constante `CREE_LE_INCONNU` (1er janv. 2020, 12:00 UTC : constante et non `now`, pour que relancer l'import réécrive le même `createdAt`, que les règles refusent de modifier).
 
 | Ancien | Nouveau | Règles |
 |---|---|---|
@@ -931,7 +938,7 @@ Tous les documents produits portent `source: 'import'`, `createdBy = updatedBy =
 | `expenses` | `depenses` (même id) | **ignorés** si `id` commence par `exp_pay_` ou si `payrollPaymentId` est renseigné (la paie est reprise depuis `employeePayments`). `categorie = categorieAncienne(category)` : regex insensibles à la casse `/loyer/` → loyer, `/internet\|t[ée]l[ée]phone/` → internet_telephone, `/transport\|taxi\|carburant/` → transport, `/mat[ée]riel/` → materiel, `/pub/` → pub_interne, sinon autre ; `libelle = label \|\| category` ; `caisse = caisseDepuisMoyen(account)` ; une caisse usdt sans dollars connus est reprise en `liquide`, avec l'avertissement `frais_usdt_converti` |
 | `usdtExpenses` | `depenses` caisse usdt | `montantUsdCents = arrondi(amount*100)` ; `montantDzd = arrondi(costDzd > 0 ? costDzd : amount × (buyRate > 0 ? buyRate : legacyBuyRate \|\| 255))` ; `date = month valide ? month + '-01' : date` ; `categorie = 'pub_interne'` si la note contient « pub », sinon autre |
 | `recurringExpenses` | `chargesFixes` | `libelle = label \|\| note \|\| category` ; `caisse` (usdt → liquide) ; `jour = 1` ; `actif = true` |
-| `usdPurchases` | `achatsUsd` | `usdCents = arrondi(amount*100)` ; `taux = round2(rate)` ; `totalDzd = |amount×rate − totalDzd| ≤ 1 ? arrondi(totalDzd) : arrondi(amount×rate)` (sinon avertissement `achat_total_corrige`) ; un taux hors `TAUX_LIMITES` est repris tel quel avec l'avertissement `taux_impossible` ; `caisseDzd = dzdAccount === 'baridimob' ? 'baridimob' : 'liquide'` ; `fournisseur = source` |
+| `usdPurchases` | `achatsUsd` | `usdCents = arrondi(amount*100)` ; `taux = round2(rate)` ; `totalDzd = |amount×rate − totalDzd| ≤ 1 ? arrondi(totalDzd) : arrondi(amount×rate)` (sinon avertissement `achat_total_corrige`) ; un taux hors `TAUX_LIMITES` (> 1000 ou ≤ 0) est **remplacé** (taux déduit de `totalDzd/amount`, sinon `legacyBuyRate`/`rates.buy`, sinon 255) avec l'avertissement `taux_impossible` ; un taux entre 0 et 100 est repris tel quel avec ce même avertissement ; `caisseDzd = dzdAccount === 'baridimob' ? 'baridimob' : 'liquide'` ; `fournisseur = source` |
 | `employees` | `employes` + `contratsPaie` | id = `executantDepuisNom(name \|\| login)` s'il est reconnu, sinon l'ancien id ; `chefId = employeAncien(managerId)` ; `objectifMensuel = ext.goals[id] \|\| 0` ; `actif = active !== false` ; `contratsPaie.salaireBaseDzd = arrondi(salary)`. Un document `employes/dirigeant` (`sansPrime: true`) est toujours créé |
 | `employeePayments` payés | `depenses` (même id) | type `salaire`/`acompte`/`prime` → catégorie identique ; `frais`/`autre` → `autre` (avec `employeId`) ; `periode = period \|\| date[0:7]` ; `caisse = caisseDepuisMoyen(method)` (usdt → cents via `redotpay.rate`). Les paiements **non payés** sont ignorés (`paie_planifiee`). Une note `avance adv-…` → catégorie `avance_salaire`, `avanceId` |
 | `ext.advances` | `avancesSalaire` (même id) | `mois = months`, `debut = startMonth`, `actif = true` |
@@ -973,6 +980,13 @@ RapportImport = {
 ```
 `apercu(plan) → Array<{cle, nombre}>` donne les lignes lisibles de l'écran d'aperçu (« 412 clients », « 3 120 sponsorings »…). L'utilisateur voit l'aperçu, puis appuie sur « Importer » ou « Annuler ».
 
+### 10.6bis Écarts entre ce contrat et l'implémentation
+- **Fixtures** : les sauvegardes d'essai (synthétiques, noms et numéros fictifs) sont dans `tests/fixtures/` (et non `tests/unit/fixtures/`) : formats A, B, E, F, N, deux sauvegardes complètes et six fichiers corrompus.
+- **Format N** : notre propre sauvegarde (`{collections: {…}}`) est reconnue par `detecterFormat` et réimportée telle quelle.
+- **`createdAt` inconnu** : voir §10.4 (`CREE_LE_INCONNU`).
+- **Taux hors `TAUX_LIMITES`** (achats USD) : un taux > 1000 (ou ≤ 0) est remplacé par un taux déduit ou par défaut, avec l'avertissement `taux_impossible` (§10.4, `usdPurchases`).
+- **`clientRequests`** (demandes de sponsoring en ligne de l'ancien CRM) : non repris et non affichés ; ils ne figurent pas dans la liste « non repris » de l'écran.
+
 ### 10.7 Écriture (`ecrire.js`)
 Écriture par lots `writeBatch` de 400 documents (`set` complet, idempotent : relancer l'import réécrit les mêmes ids). Ordre : `settings` (fusion des taux, de `caisses` si `remplacerCaisses`), `employes`, `contratsPaie`, `clients`, `offres`, `comptesPub`, `pixels`, `operations`, `encaissements`, `ventes`, `depenses`, `achatsUsd`, `chargesFixes`, `absences`, `avancesSalaire`, `tachesPerf`, puis `imports/{id}` (rapport tronqué), puis `recalculerSoldesClients()`. En cas d'échec d'un lot, l'écriture s'arrête et `imports/{id}.etat = 'erreur'` (relancer est sans risque).
 
@@ -982,12 +996,13 @@ RapportImport = {
 
 | Niveau | Où | Commande | Contenu minimal |
 |---|---|---|---|
-| Unitaires | `tests/unit/<module>.test.js` | `npm test` | **Chaque exemple chiffré de ce document** (§7 et §10.3) devient un test, plus les cas limites : `arrondi` des valeurs négatives, `lireDzd`/`lireUsdCents` (tableau du §7.2), `joursEntre` sur un changement d'année, février, `telKey`, campagne J−0/J+1, toutes les transitions (autorisées et interdites, avec le code d'erreur exact), `executant_requis` sans valeur par défaut, `verificateur_identique`, `motif_requis`, `retenueAvance` 10000/3, barème aux bornes (129/130 en mode Équipe ; 88/89 tâches en mode classique), choix du mode par `primes.mode`, prime d'encadrement, cycles hiérarchiques, `comptesEnAlerte` à 0,79/0,8/1, `lirePixels`, doublons dans et hors de la fenêtre, `historiqueClient` (dernier solde = `soldeClient`), `ledger` avec verrou `depuis` et docs importés exclus. Import : un fichier de chaque format A-F et N (fixtures synthétiques dans `tests/unit/fixtures/`, **aucune donnée réelle**), exclusions, `todo_validee`, alignement des soldes (le solde recalculé égale `unpaid`), `ancien-calcul` (exemple du §10.3), `caisseDepuisMoyen('CCP ')='baridimob'` |
-| Règles | `tests/rules/*.test.js` | `npm run test:rules` | Pour chaque collection : anonyme refusé ; connecté sans profil refusé ; équipe autorisée et refusée selon la matrice du §4.2 ; opérations : sans `executePar`, `executePar` hors liste, `enregistrePar` ≠ uid, lancement sans date, vérificateur = exécutant, vérification au nom d'un autre membre, problème sans motif, changement de prix par l'équipe, modification après `termine` ; argent : date avant `depuis`, usdt sans centimes, montant flottant, import par l'équipe ; users : auto-promotion, création de son propre profil, admin qui se rétrograde, changement de langue de soi ; services : rapport pour un autre membre, confirmation de passation seule autorisée ; paie illisible par l'équipe |
-| Bout en bout | `tests/e2e/run.mjs` | `npm run test:e2e` | Avec les émulateurs firestore + auth : amorçage de l'admin → réglages → création d'un compte équipe → client → sponsoring avec paiement immédiat (le solde reste 0) → lancement → vérification par un autre membre → problème → relance → encaissement → caisses attendues → rapport de fin de service et passation → indicateurs → import d'un fichier format B synthétique → soldes alignés |
+| Unitaires | `tests/unit/*.test.js` | `npm test` | Un fichier par module de `src/core` et `src/import`, plus `i18n.test.js` (clés `t('…')` de `src/ui` présentes en français ; arabe = mêmes clés que le français). Chaque exemple chiffré de ce document y est un test, avec les cas limites (arrondis négatifs, `lireDzd`/`lireUsdCents`, changements d'année, transitions autorisées/interdites, barèmes aux bornes, `controleTaux` aux bornes 240/265 et 100/1000, import des formats A-F et N sur `tests/fixtures/`, **aucune donnée réelle**) |
+| Règles | `tests/rules/*.test.mjs` | `npm run test:rules` | Émulateur Firestore seul. Par collection : anonyme et sans profil refusés, matrice du §4.2 (équipe/admin), opérations (exécutant, vérificateur, `jourExecution`, verrou de date admin compris), argent, users, services (passation confirmée une fois par un autre compte), réclamations (`resolueParUid`), `depenses.avanceId/chargeFixeId` admin-only, `comptesPub.soldeMisAJourLe`, paie illisible par l'équipe |
+| Bout en bout | `tests/e2e/*.test.mjs` | `npm run test:e2e` | Émulateurs firestore + auth ; `tests/e2e/lancer.mjs` exécute TOUS les fichiers l'un après l'autre (`--test-concurrency=1` : chacun vide les données de l'émulateur). `data.test.mjs` (couche données et scénario métier complet), `import.test.mjs` (import réel de fixtures), `ui-*.test.mjs` (écrans dans un vrai navigateur, mobile 360 px, français et arabe, captures) |
+| Tout | — | `npm run test:all` | `npm test`, puis `test:rules`, puis `test:e2e` |
 | Manuel mobile | navigateur 360 px | — | Les 6 écrans en français et en arabe (RTL), boutons ≥ 48 px, aucun défilement horizontal |
 
-Fixtures : objets construits dans les tests. **Aucune** copie de sauvegarde réelle dans le dépôt.
+Fixtures : `tests/fixtures/` (fichiers synthétiques) ou objets construits dans les tests. **Aucune** copie de sauvegarde réelle dans le dépôt.
 
 ---
 

@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/unit/*.test.js",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-crm \"node --test tests/rules/\"",
-    "test:e2e": "firebase emulators:exec --only firestore,auth --project demo-crm \"node tests/e2e/run.mjs\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-crm \"node --test --test-concurrency=1 tests/rules/*.test.mjs\"",
+    "test:e2e": "firebase emulators:exec --only firestore,auth --project demo-crm \"node tests/e2e/lancer.mjs\"",
     "test:all": "npm test && npm run test:rules && npm run test:e2e"
   },
   "devDependencies": {

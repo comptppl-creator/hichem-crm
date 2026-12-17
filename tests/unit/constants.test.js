@@ -32,7 +32,7 @@ test('plafonds et taux', () => {
   assert.equal(C.MAX_DZD, 1_000_000_000);
   assert.equal(C.MAX_USD_CENTS, 100_000_000);
   assert.deepEqual(C.TAUX_LIMITES, { min: 100, max: 1000 });
-  assert.deepEqual(C.TAUX_PLAUSIBLE, { min: 200, max: 400 });
+  assert.deepEqual(C.TAUX_PLAUSIBLE, { min: 240, max: 265 });
 });
 
 test('DEFAUTS_REGLAGES', () => {
