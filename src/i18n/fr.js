@@ -43,6 +43,7 @@ export default {
   'bouton.enregistrer': 'Enregistrer',
   'bouton.annuler': 'Annuler',
   'bouton.fermer': 'Fermer',
+  'avert.doublon_encaissement': 'Doublon possible : le même montant a été reçu de ce client dans la même caisse il y a {minutes} min. L’enregistrer quand même ?',
   'bouton.confirmer': 'Confirmer',
   'bouton.oui': 'Oui',
   'bouton.non': 'Non',

@@ -26,7 +26,8 @@ import {
   lignesCaisse, ouvertureDepuisReglages, soldes as calculerSoldes, livre, ecartComptage, alertesCaisses, valeurTotaleDzd,
 } from '../core/ledger.js';
 import { totalParCategorie, valeurDepenseUsdt } from '../core/expenses.js';
-import { resultatPeriode } from '../core/resultat.js';
+import { doublonEncaissement } from '../core/debts.js';
+import { resultatPeriode, rentabiliteParGroupe } from '../core/resultat.js';
 import { tauxActuel, tauxMoyen, controleTaux, avertissementsAchat, totalDzdAchat } from '../core/usd-purchases.js';
 import { moisDe, bornesMois, decalerMois, estJour, jourDe, ajouterJours } from '../core/dates.js';
 import { nouvelId } from '../core/ids.js';
@@ -178,6 +179,7 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
   if (sous === 'resultat') {
     const r = bornesMois(moisResultat);
     taches.push(M.chargerPeriode(r.du, r.au).then((x) => { d.periode = x; }));
+    taches.push(M.repos.comptesPub.list().then((x) => { d.comptesPub = x; }, () => { d.comptesPub = []; }));
   }
   if (sous === 'caisses') {
     taches.push(M.repos.journal.list({ orderBy: [['ts', 'desc']], limit: 25 }).then((x) => { d.journal = x; }));
@@ -300,6 +302,10 @@ function formulaireRecu(R) {
       return e;
     },
     onEnvoyer: async (v) => {
+      // Doublon possible (décision D4) : même client, même montant, même caisse depuis peu.
+      const dbl = doublonEncaissement({ clientId: v.clientId, montantDzd: lu.dzd, caisse: v.caisse }, d.periode?.encaissements ?? [],
+        { now: ctx.now(), doublonMinutes: R.reglages?.doublonMinutes });
+      if (dbl && !(await ctx.confirmer(t('avert.doublon_encaissement', { minutes: dbl.minutes }), { titre: t('argent.dollars.avert_titre'), ok: t('bouton.confirmer') }))) return;
       await m.enregistrerEncaissement({ id: idDoc, clientId: v.clientId, date: lu.date, caisse: v.caisse, montantDzd: lu.dzd,
         montantUsdCents: lu.usd, note: v.note ?? '' });
       ctx.toast(t('argent.recus.ok'), 'succes');
@@ -837,5 +843,32 @@ function ongletResultat(R, actions) {
       C.grosChiffre({ id: 'res-marge', libelle: t('argent.resultat.marge'), valeur: formatDzd(r.margeBruteDzd), large: true, ton: r.margeBruteDzd < 0 ? 'danger' : 'neutre' }),
       C.grosChiffre({ id: 'res-depenses', libelle: t('argent.resultat.depenses'), valeur: formatDzd(r.depensesDzd), large: true, ton: 'alerte' }),
     ]),
-    C.el('p', { class: 'texte-discret', text: t('argent.resultat.aide') }));
+    C.el('p', { class: 'texte-discret', text: t('argent.resultat.aide') }),
+    blocRentabilite(R.d.periode?.operations ?? [], R.d.comptesPub ?? [], du, au));
+}
+
+/** Rentabilité du mois par offre, client, compte pub et exécutant (core/resultat.rentabiliteParGroupe). */
+function blocRentabilite(operations, comptesPub, du, au) {
+  const nomCompte = new Map(comptesPub.map((c) => [c.id, c.nom]));
+  const nomOffre = new Map();
+  const nomClient = new Map();
+  for (const o of operations) {
+    if (o.offreId && !nomOffre.has(o.offreId)) nomOffre.set(o.offreId, o.libelle);
+    if (o.clientId && !nomClient.has(o.clientId)) nomClient.set(o.clientId, o.clientNom);
+  }
+  const libelles = {
+    offreId: (k) => nomOffre.get(k) ?? t('argent.rentab.perso'),
+    clientId: (k) => nomClient.get(k) ?? k,
+    comptePubId: (k) => (k ? (nomCompte.get(k) ?? k) : t('argent.rentab.sans_compte')),
+    executePar: (k) => C.libelleExecutant(k) || t('executant.inconnu'),
+  };
+  const blocs = Object.keys(libelles).map((cle) => {
+    const lignes = rentabiliteParGroupe(operations, du, au, cle).slice(0, 15).map((g) => C.ligneCliquable({
+      titre: libelles[cle](g.cle),
+      detail: t('argent.rentab.detail', { n: g.n, ca: iso(formatDzd(g.caDzd)), pct: g.pct === null ? '—' : String(g.pct).replace('.', ',') }),
+      badge: C.badge(formatDzd(g.margeDzd), g.margeDzd < 0 ? 'danger' : 'bon'),
+    }));
+    return C.blocDetails(t(`argent.rentab.par.${cle}`), [C.liste(lignes, { vide: t('argent.rentab.vide') })]);
+  });
+  return C.carte({ id: 'res-rentabilite', titre: t('argent.rentab.titre'), sousTitre: t('argent.rentab.aide'), enfants: blocs });
 }

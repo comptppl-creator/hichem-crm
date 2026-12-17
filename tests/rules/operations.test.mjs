@@ -246,3 +246,27 @@ test('profil désactivé : modifier une opération : refusé', async () => {
   const p = await seedOp(operation(U.douaa));
   await ko(modifier(U.inactif, p, { note: 'x', ...maj(U.inactif) }));
 });
+
+// ---------------------------------------------------------------- audit : graphe des statuts imposé à l'équipe
+for (const [de, vers, extra] of [
+  ['lance', 'en_attente', { dateExecution: null, jourExecution: null }],
+  ['probleme', 'verifie', { verifiePar: 'ryma', verifieParUid: 'RYMA', verifieLe: 'NOW' }],
+  ['en_attente', 'termine', { termineLe: 'NOW', verifiePar: 'ryma', verifieParUid: 'RYMA', verifieLe: 'NOW' }],
+]) {
+  test(`audit : équipe, transition ${de} → ${vers} hors graphe refusée`, async () => {
+    const erreur = { motif: 'x', le: NOW, parUid: U.douaa };
+    const base = de === 'en_attente' ? operation(U.douaa) : operationLancee(U.douaa, de === 'probleme' ? { statut: 'probleme', erreur, nbErreurs: 1 } : {});
+    const p = await seedOp(base);
+    const patch = Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, v === 'RYMA' ? U.ryma : v === 'NOW' ? Date.now() : v]));
+    await ko(modifier(U.ryma, p, { statut: vers, ...patch, ...maj(U.ryma) }));
+  });
+}
+test('audit : équipe, passer en problème sans incrémenter nbErreurs : refusé', async () => {
+  const p = await seedOp(operationLancee(U.douaa, { nbErreurs: 1, erreur: { motif: 'ancien', le: NOW, parUid: U.douaa } }));
+  await ko(modifier(U.douaa, p, { statut: 'probleme', erreur: { motif: 'Nouveau', le: Date.now(), parUid: U.douaa }, ...maj(U.douaa) }));
+  await ok(modifier(U.douaa, p, { statut: 'probleme', nbErreurs: 2, erreur: { motif: 'Nouveau', le: Date.now(), parUid: U.douaa }, ...maj(U.douaa) }));
+});
+test('audit : équipe, relance probleme → en_attente autorisée', async () => {
+  const p = await seedOp(operationLancee(U.douaa, { statut: 'probleme', nbErreurs: 1, erreur: { motif: 'x', le: NOW, parUid: U.douaa } }));
+  await ok(modifier(U.douaa, p, { statut: 'en_attente', dateExecution: null, jourExecution: null, ...maj(U.douaa) }));
+});

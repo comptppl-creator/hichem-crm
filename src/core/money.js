@@ -33,13 +33,38 @@ function verifierTaux(taux) {
   }
 }
 
+/** Taux en centièmes entiers s'il a 2 décimales au plus (cas normal), sinon null. */
+function tauxCentiemes(taux) {
+  const tc = Math.round(taux * 100);
+  return Number.isSafeInteger(tc) && tc > 0 && Math.abs(tc - taux * 100) < 1e-6 ? tc : null;
+}
+
+/** num / den arrondi demi s'éloignant de zéro, en arithmétique entière exacte (den > 0). */
+function divArrondie(num, den) {
+  const abs = Math.abs(num);
+  const q = Math.floor(abs / den);
+  const r = abs - q * den;
+  const res = 2 * r >= den ? q + 1 : q;
+  return (num < 0 ? -res : res) + 0;
+}
+
+// Les flottants faussent les demis (1250 c × 101,32 = 1266,5 donnait 1266) :
+// on calcule en entiers dès que les opérandes le permettent.
 export function usdCentsVersDzd(cents, taux) {
   verifierTaux(taux);
+  const tc = tauxCentiemes(taux);
+  if (tc !== null && Number.isSafeInteger(cents) && Number.isSafeInteger(cents * tc)) {
+    return divArrondie(cents * tc, 10_000);
+  }
   return arrondi(cents * taux / 100);
 }
 
 export function dzdVersUsdCents(dzd, taux) {
   verifierTaux(taux);
+  const tc = tauxCentiemes(taux);
+  if (tc !== null && Number.isSafeInteger(dzd) && Number.isSafeInteger(dzd * 10_000)) {
+    return divArrondie(dzd * 10_000, tc);
+  }
   return arrondi(dzd * 100 / taux);
 }
 

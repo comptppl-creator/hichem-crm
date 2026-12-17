@@ -200,7 +200,15 @@ function preparerN(donnees, { now, uid }) {
       const createdAt = msValide(d.createdAt) ?? CREE_LE_INCONNU;
       Object.assign(c, { createdAt, createdBy: uid, updatedAt: now, updatedBy: uid });
       if (!SANS_SOURCE_N.has(nom)) c.source = 'import';
-      if (nom === 'operations') c.enregistrePar = uid;
+      if (nom === 'operations') {
+        // Les règles imposent enregistrePar == compte qui restaure : on garde l'auteur d'origine
+        // (et la source d'origine) dans `ancien` pour ne pas perdre la traçabilité.
+        const anc = estObjet(d.ancien) ? d.ancien : {};
+        if (typeof d.enregistrePar === 'string' && d.enregistrePar !== uid) {
+          c.ancien = { ...anc, enregistrePar: anc.enregistrePar ?? d.enregistrePar, source: anc.source ?? d.source ?? null };
+        }
+        c.enregistrePar = uid;
+      }
       return assainir(c);
     });
   }

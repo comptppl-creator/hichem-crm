@@ -180,6 +180,29 @@ export function controleEncaissement(client, montantDzd) {
 }
 
 /**
+ * Doublon d'encaissement (décision D4) : même client, même montant, même caisse, enregistré
+ * il y a moins de `doublonMinutes`. Avertissement à confirmer, jamais un blocage.
+ * Renvoie `{encaissementId, minutes, n}` (le plus récent) ou null.
+ */
+export function doublonEncaissement(saisie, encaissements, { now, doublonMinutes } = {}) {
+  const s = saisie ?? {};
+  if (!Number.isSafeInteger(now) || s.clientId === undefined || s.clientId === null) return null;
+  const fen = Number.isFinite(doublonMinutes) ? doublonMinutes : DEFAUTS_REGLAGES.doublonMinutes;
+  const limite = now - fen * 60_000;
+  const montant = entier(s.montantDzd);
+  const trouves = liste(encaissements).filter((e) => e && e.clientId === s.clientId
+    && Number.isSafeInteger(e.montantDzd) && e.montantDzd === montant && e.caisse === s.caisse
+    && Number.isSafeInteger(e.createdAt) && e.createdAt >= limite);
+  if (trouves.length === 0) return null;
+  const recent = trouves.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
+  return {
+    encaissementId: recent.id ?? null,
+    minutes: Math.max(0, Math.round((now - recent.createdAt) / 60_000)),
+    n: trouves.length,
+  };
+}
+
+/**
  * Relevé du client : ouverture, opérations (débit, 0 si probleme), ventes (débit),
  * encaissements (crédit). Tri date, ts (createdAt), id ; solde cumulé.
  */

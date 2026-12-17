@@ -261,6 +261,14 @@ service cloud.firestore {
                       && msOuNull(d.dateExecution)
                       && (d.jourExecution == null || d.jourExecution >= depuis())));
     }
+    // Graphe des statuts (core/operations.TRANSITIONS) : imposé à l'équipe (l'admin corrige librement).
+    function transitionPermise(de, vers) {
+      return de == vers
+          || (de == 'en_attente' && vers in ['lance', 'probleme'])
+          || (de == 'lance' && vers in ['verifie', 'probleme'])
+          || (de == 'verifie' && vers in ['termine', 'probleme'])
+          || (de == 'probleme' && vers in ['en_attente', 'lance']);
+    }
     function opMaj(role, d, a) {
       let admin = role == 'admin';
       let df = d.diff(a);
@@ -277,6 +285,9 @@ service cloud.firestore {
                         && !ch.hasAny(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
                                        'executePar', 'stockUsd', 'commandeLe', 'ancien'])
                         && (!ch.hasAny(['nbErreurs']) || d.nbErreurs >= a.nbErreurs)
+                        && (!ch.hasAny(['statut']) || transitionPermise(a.statut, d.statut))
+                        // Entrée en problème : l'historique des erreurs est incrémenté (traçabilité)
+                        && (!ch.hasAny(['statut']) || d.statut != 'probleme' || d.nbErreurs == a.nbErreurs + 1)
                         && (!ch.hasAny(['dateExecution']) || msOuNull(d.dateExecution))))
           && opChampsValides(ch, d)
           && (!ch.hasAny(CHAMPS_ETAT_OPERATION()) || opEtatValide(d))
@@ -329,8 +340,12 @@ service cloud.firestore {
                     && texteRequis(nouv().clientId, 128) && estJour(nouv().date)
                     && nouv().type in ['studio', 'shooting', 'autre']
                     && texteRequis(nouv().libelle, 80) && entierStrict(nouv().prixDzd)
+                    && texte(nouv().get('clientNom', ''), 80) && texte(nouv().get('note', ''), 300)
+                    // Verrou de date : une vente entre dans le CA et la dette (comme l'argent)
+                    && dateOuverte(nouv().date)
                     && nouv().keys().size() <= 15;
-      allow update: if estAdmin() && metaMaj() && entierStrict(nouv().prixDzd) && estJour(nouv().date);
+      allow update: if estAdmin() && metaMaj() && entierStrict(nouv().prixDzd) && estJour(nouv().date)
+                    && dateMajOuverte('date');
       allow delete: if estAdmin();
     }
 

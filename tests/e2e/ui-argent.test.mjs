@@ -185,6 +185,17 @@ describe('Écran Argent (navigateur + émulateurs)', { skip: SAUTER, timeout: 60
     await page.locator('#recu-jour .chiffre-valeur', { hasText: formatDzd(18000).replace(/\s/g, '\u00A0') }).waitFor();
     await capture(page, 'argent-04-recu-ajoute');
 
+    // audit D4 : le même reçu (client, montant, caisse) ressaisi tout de suite → « Doublon possible », renoncer
+    await ouvrirPanneau(page, 'btn-recu-ajouter');
+    await remplir(page, '#form-recu', { clientId: 'cli_a', montantDzd: '5000', caisse: 'liquide' });
+    await envoyer(page, '#form-recu');
+    await page.locator('dialog.modale').getByText('Doublon possible').waitFor();
+    await page.locator('dialog.modale').getByRole('button', { name: 'Annuler' }).click();
+    assert.equal((await adminList('encaissements')).filter((e) => e.montantDzd === 5000).length, 1, 'doublon non enregistré');
+    await remplir(page, '#form-recu', { montantDzd: '', note: '' });
+    await ouvrirPanneau(page, 'btn-recu-ajouter');   // referme le panneau (bascule)
+    await page.locator('#btn-recu-ajouter-zone').waitFor({ state: 'hidden' });
+
     // Reçu en USDT sans montant en dinars : valeur calculée au taux USDT (250)
     await ouvrirPanneau(page, 'btn-recu-ajouter');
     await viderToasts(page);

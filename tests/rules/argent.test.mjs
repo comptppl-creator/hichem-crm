@@ -73,6 +73,8 @@ for (const [nom, fab] of [
   ['createdBy ≠ auth.uid', (u) => vente(u, { createdBy: U.ryma })],
   ['import par l\'équipe', (u) => vente(u, { source: 'import' })],
   ['trop de champs', (u) => vente(u, { a: 1, b: 2, c: 3, d: 4 })],
+  ['date avant le verrou (audit)', (u) => vente(u, { date: AVANT_VERROU })],
+  ['note trop longue (audit)', (u) => vente(u, { note: 'x'.repeat(301) })],
 ]) {
   test(`vente : équipe, refusée — ${nom}`, async () => { await ko(creer(U.douaa, P('ventes'), fab(U.douaa))); });
 }
@@ -184,4 +186,10 @@ test('settings : admin, nouveaux sous-champs de primes (mode, classique, encadre
 });
 test('settings : l\'équipe ne peut pas modifier les primes', async () => {
   await ko(modifier(U.douaa, 'settings/general', { 'primes.mode': 'equipe', ...maj(U.douaa) }));
+});
+
+test('vente (audit) : admin ne déplace pas une vente avant le verrou ; import admin autorisé', async () => {
+  const p = P('ventes'); await seed(p, vente(U.douaa));
+  await ko(modifier(U.admin, p, { date: AVANT_VERROU, ...maj(U.admin) }));
+  await ok(creer(U.admin, P('ventes'), vente(U.admin, { date: AVANT_VERROU, source: 'import', createdAt: 1_600_000_000_000 })));
 });

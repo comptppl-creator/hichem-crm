@@ -31,15 +31,18 @@ export async function afficher(conteneur, ctx) {
   try {
     const [{ chargerClients, chargerFicheClient }, { repos }, metier] = await Promise.all([
       import('../data/chargements.js'), import('../data/repo.js'), import('../data/metier.js')]);
-    const [{ clients }, offres, achats] = await Promise.all([
-      chargerClients(), repos.offres.list(), repos.achatsUsd.list({ orderBy: [['date', 'desc']], limit: 5 })]);
-    donnees = { clients, offres, achats, chargerFicheClient, metier };
+    const [{ clients }, offres, achats, comptesPub] = await Promise.all([
+      chargerClients(), repos.offres.list(), repos.achatsUsd.list({ orderBy: [['date', 'desc']], limit: 5 }),
+      repos.comptesPub.list().catch(() => [])]);
+    donnees = { clients, offres, achats, comptesPub, chargerFicheClient, metier };
   } catch (e) {
     if (actif) C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: () => ctx.aller(`#/nouveau-sponsoring${idClient ? `?client=${encodeURIComponent(idClient)}` : ''}`) }));
     return () => { actif = false; };
   }
   if (!actif) return () => {};
   const { clients, achats, chargerFicheClient, metier } = donnees;
+  const comptes = (donnees.comptesPub ?? []).filter((c) => c.actif !== false)
+    .sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
   const offres = donnees.offres.filter((o) => o.actif !== false).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
   const clientsOk = clients.filter((c) => !c.archive || c.id === idClient)
     .sort((a, b) => String(a.nomRecherche ?? a.nom).localeCompare(String(b.nomRecherche ?? b.nom)));
@@ -60,6 +63,9 @@ export async function afficher(conteneur, ctx) {
   libelle.el.hidden = true;
   const plateforme = C.champ({ nom: 'plateforme', libelle: t('sponso.plateforme'), type: 'select', requis: true, valeur: 'meta',
     options: PLATEFORMES.map((p) => ({ valeur: p, libelle: t(`sponso.plateforme.${p}`) })) });
+  // Compte pub utilisé (facultatif : vide = organique / inconnu) — rentabilité par compte, suivi du seuil.
+  const comptePub = comptes.length ? C.champ({ nom: 'comptePub', libelle: t('sponso.compte_pub'), type: 'select', valeur: '',
+    aide: t('sponso.compte_pub_aide'), options: comptes.map((c) => ({ valeur: c.id, libelle: `${c.nom} (${t(`sponso.plateforme.${c.plateforme}`)})` })) }) : null;
   const prix = C.champ({ nom: 'prix', libelle: t('sponso.prix'), requis: true, inputmode: 'decimal', placeholder: t('fiche.montant_exemple') });
   const budget = C.champ({ nom: 'budget', libelle: t('sponso.budget'), requis: true, inputmode: 'decimal', aide: t('sponso.budget_aide'), placeholder: t('sponso.budget_exemple') });
   const taux = C.champ({ nom: 'taux', libelle: t('sponso.taux'), requis: true, inputmode: 'decimal', aide: t('sponso.taux_aide'),
@@ -76,7 +82,7 @@ export async function afficher(conteneur, ctx) {
   enregistrePar.input.id = 'enregistre-par';
   const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
 
-  const champs = [client, offre, libelle, plateforme, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
+  const champs = [client, offre, libelle, plateforme, comptePub, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
     mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
 
   // -- Comportements ----------------------------------------------------------
@@ -114,7 +120,7 @@ export async function afficher(conteneur, ctx) {
       clientId: v.client, clientNom: nomClient ?? clientsOk.find((c) => c.id === v.client)?.nom ?? null,
       offreId: perso ? null : (o?.id ?? v.offre),
       libelle: perso ? v.libelle : (o?.nom ?? null),
-      plateforme: v.plateforme, comptePubId: null,
+      plateforme: v.plateforme, comptePubId: comptes.some((c) => c.id === v.comptePub) ? v.comptePub : null,
       prixDzd: saisieDzd(v.prix), budgetUsdCents: saisieUsd(v.budget), tauxAchat: saisieTaux(v.taux), dureeJours: saisieEntier(v.duree),
       executePar: v.executePar, note: v.note ?? '', lanceMaintenant: false,
       paiement: m === 'aucun' ? undefined : g.lire(),

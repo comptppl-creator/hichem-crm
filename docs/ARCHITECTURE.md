@@ -355,7 +355,7 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 | offres | équipe | admin | admin | admin |
 | operations | équipe | équipe (statut `en_attente`/`lance`) | équipe (sans montants, client ni exécutant ; pas une fois `termine`) ; admin | admin |
 | encaissements | équipe | équipe | admin | admin |
-| ventes | équipe | équipe | admin | admin |
+| ventes | équipe | équipe (date ≥ verrou) | admin (date ≥ verrou) | admin |
 | depenses | équipe | équipe hors paie, sans `avanceId` ni `chargeFixeId` ; admin | admin | admin |
 | achatsUsd, mouvementsCaisse | équipe | admin | admin / — | admin |
 | chargesFixes | admin | admin | admin | admin |
@@ -529,8 +529,8 @@ export const DEFAUTS_REGLAGES = {
 | `entier(v) → int` | `v` si `Number.isSafeInteger(v)`, sinon `0` | `entier(12.5)=0`, `entier('3')=0` |
 | `arrondi(x: number) → int` | Demi s'éloignant de zéro | `arrondi(2.5)=3`, `arrondi(-2.5)=-3`, `arrondi(2666.67)=2667` |
 | `somme(valeurs: number[]) → int` | Σ `entier(v)` | |
-| `usdCentsVersDzd(cents: int, taux: number) → int` | `arrondi(cents*taux/100)`. Lève `ErreurMetier('taux_invalide')` si le taux n'est pas fini ou ≤ 0 | `(10000, 250)=25000`, `(1006, 255)=2565` |
-| `dzdVersUsdCents(dzd: int, taux: number) → int` | `arrondi(dzd*100/taux)`, même erreur | `(25000, 250)=10000`, `(25000, 260)=9615` |
+| `usdCentsVersDzd(cents: int, taux: number) → int` | `arrondi(cents*taux/100)`, calculé **en entiers exacts** (taux en centièmes) pour qu'un demi ne soit jamais faussé par les flottants (`(7500, 256.02)=19202`). Lève `ErreurMetier('taux_invalide')` si le taux n'est pas fini ou ≤ 0 | `(10000, 250)=25000`, `(1006, 255)=2565` |
+| `dzdVersUsdCents(dzd: int, taux: number) → int` | `arrondi(dzd*100/taux)`, même erreur, même calcul entier exact (`(161, 257.6)=63`) | `(25000, 250)=10000`, `(25000, 260)=9615` |
 | `lireDzd(texte: string, {negatif=false}={}) → int\|null` | Retire espaces, espaces insécables, `DA`, `DZD`, `د.ج` (insensible à la casse). Puis : `^-?\d+([.,]\d{1,2})?$` → `arrondi(nombre)` ; sinon `^-?\d{1,3}([.,]\d{3})+$` → séparateurs de milliers retirés. Sinon `null`. Un nombre négatif sans `negatif:true` → `null`. `''` → `null` | `'12 000'→12000`, `'12.000'→12000`, `'12,5'→13`, `'1.5'→2`, `'12 000 DA'→12000`, `'abc'→null`, `'-500'→null`, `('-500',{negatif:true})→-500` |
 | `lireUsdCents(texte: string) → int\|null` | Retire espaces et `$`/`USD`/`USDT`. Puis `^\d+([.,]\d{1,2})?$` → centimes exacts (calcul sur la chaîne, pas en flottant). Sinon `null` | `'10.06'→1006`, `'10,5'→1050`, `'1 000'→100000`, `'1,000.50'→null`, `'0'→0` |
 | `lireTaux(texte: string) → number\|null` | `^\d+([.,]\d{1,2})?$` → nombre (2 décimales au plus), `null` si ≤ 0 | `'252,5'→252.5` |
@@ -600,6 +600,7 @@ Forme commune : `valider…(saisie, ctx?) → { ok: bool, erreurs: Array<{champ:
 | `tranche(jours: int) → 'douce'\|'ferme'\|'urgente'` | 0–7 douce, 8–30 ferme, > 30 urgente. |
 | `estARelancer(client, today, ecartJours) → bool` | `soldeDzd > 0` et `!archive`, et pas de promesse en cours (`promesse` null, ou `promesse.date < today`), et (`derniereRelance` null ou `joursEntre(derniereRelance, today) ≥ ecartJours`). |
 | `clientsARelancer(clients, today, ecartJours) → Array<{client, soldeDzd, jours: int\|null, tranche, promesseDepassee: bool, plafondDepasse: bool}>` | Clients `estARelancer`, triés par `soldeDzd` décroissant puis `nom`. `promesseDepassee = promesse && promesse.date < today`. `plafondDepasse = creditMaxDzd > 0 && soldeDzd > creditMaxDzd`. |
+| `doublonEncaissement(saisie, encaissements, {now, doublonMinutes}) → {encaissementId, minutes, n}\|null` | Décision D4 : même `clientId`, même `montantDzd`, même `caisse`, `createdAt ≥ now − doublonMinutes*60000`. Avertissement confirmé à l'écran (fiche client et Argent › Reçu), jamais un blocage. |
 | `controleEncaissement(client, montantDzd) → {confirmations: string[], avanceDzd: int}` | `client.soldeDzd ≤ 0` → `['avance']` ; `montantDzd > soldeDzd > 0` → `['depasse_dette']`. `avanceDzd = max(0, montantDzd − max(0, soldeDzd))`. |
 | `historiqueClient(client, operations, ventes, encaissements) → Array<Ligne>` | `Ligne = {date, ts, type: 'ouverture'\|'operation'\|'vente'\|'encaissement', ref: {col, id}\|null, libelle, debitDzd: int, creditDzd: int, soldeDzd: int, statut?: string}`. Ligne d'ouverture si `soldeOuvertureDzd ≠ 0` (date `''`, débit si > 0, crédit si < 0). Les opérations en `probleme` apparaissent avec débit 0. Tri : `date`, puis `ts` (`createdAt`), puis `id`. Le solde se cumule ; le dernier solde vaut `soldeClient`. |
 | `messageRelance(client, {today, nomEntreprise, gabarits}) → string` | Gabarit `gabarits[tranche]` (clés i18n `relance.douce/ferme/urgente`), variables `{client} {montant} {jours} {agence}`. |
@@ -866,11 +867,13 @@ Chaque fonction renvoie un objet nommé, par exemple `{clients, operations, enca
 - **Écran** : chaque module exporte `async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void`, qui renvoie une fonction de nettoyage (désabonnements). `Ctx = {session, reglages, t, aller(route), toast(message, type?), confirmer(message, opts?) → Promise<bool>, now() → Ms, today() → Jour, estAdmin, langue, route: {chemin, segments, params, id, sous}, rafraichirReglages() → Promise<Reglages|null>}`. `ctx.reglages` est un accesseur (lecture/écriture) : il renvoie toujours les réglages courants, y compris après `rafraichirReglages()`. Le module peut aussi exporter `rendre`, **alias** accepté de `afficher`.
 - **Sous-routes admin** : `SOUS_ROUTES_ADMIN` (dans `app.js`) liste `equipe/paie|primes`, `argent/dollars|caisses|resultat` (+ alias `dollars-achat`, `ajustement`) et `reglages/taux|passation|caisses|primes|utilisateurs|membres|sauvegarde|import|controle` : l'équipe voit « Réservé au responsable ». Chaque écran refait la même garde (défense en profondeur) ; le vrai contrôle reste `firestore.rules`.
 - **Formulaires** (`composants.formulaire`) : les champs `requis` vides sont signalés avant `valider`, sauf s'ils sont masqués (`hidden` ou `display:none`, eux-mêmes ou un parent) ; le résumé « Corrigez les champs signalés » disparaît dès que plus aucun champ n'est signalé.
+- **Sponsoring** : le formulaire propose le compte pub utilisé (facultatif, vide = organique → `comptePubId: null`). Sur la fiche client, l'admin « Gère » un sponsoring : *Corriger* (prix, budget, durée, note via `metier.modifierOperation`, solde ajusté) ou *Supprimer*.
+- **Sécurité navigateur** : `index.html` porte une CSP en balise meta (GitHub Pages n'envoie pas d'en-têtes) : scripts `'self'` + `www.gstatic.com` (SDK figé 10.14.1) + `apis.google.com`, réseau limité aux API Google (Firestore, Auth) et aux émulateurs locaux, aucun script en ligne. `composants.el()` refuse les liens dont le schéma contient un caractère de contrôle (« java\tscript: »).
 - **Menu** : barre fixe en bas sur mobile, avec 6 boutons (icône + mot). L'équipe voit aussi « Réglages », réduit à la langue et à la déconnexion.
 - **Contenu de chaque entrée** :
   1. *Aujourd'hui* : 5 tuiles-chiffres (§6.4), un très gros bouton « + Nouveau sponsoring », puis la liste « À faire » (chaque élément porte un bouton d'action directe : Lancer, Vérifier, Relancer…).
   2. *Clients* : recherche, filtres `Tous | Dettes | Studio`, liste (nom, solde coloré), bouton « + Client ». La fiche montre le solde en gros, les boutons « Reçu de l'argent », « Nouveau sponsoring », « Relancer (WhatsApp) », puis l'historique (`historiqueClient`), les offres achetées et les réclamations.
-  3. *Argent* : onglets `Reçu | Dépensé` (équipe et admin), puis pour l'admin `Dollars | Caisses | Résultat`. Caisses : 3 soldes, comptage et écart, ajustement, transfert, verrou, livre par caisse (« Détails »).
+  3. *Argent* : onglets `Reçu | Dépensé` (équipe et admin), puis pour l'admin `Dollars | Caisses | Résultat`. Caisses : 3 soldes, comptage et écart, ajustement, transfert, verrou, livre par caisse (« Détails »). Résultat : chiffres du mois + rentabilité par offre / client / compte pub / exécutant (`rentabiliteParGroupe`).
   4. *Pub* : comptes pub avec jauge (vert / orange à 80 % / rouge à 100 %), bouton « J'ai payé », solde dû modifiable ; pixels (liste, copier, coller une liste).
   5. *Équipe* : `Fin de service` (formulaire + passation), `Indicateurs` (§7.12), `Performance`, puis pour l'admin `Paie` et `Primes`.
   6. *Réglages* : taux, utilisateurs et rôles, sauvegarde (export), import de l'ancien CRM (aperçu → importer → rapport), langue.
@@ -985,6 +988,7 @@ RapportImport = {
 - **Format N** : notre propre sauvegarde (`{collections: {…}}`) est reconnue par `detecterFormat` et réimportée telle quelle.
 - **`createdAt` inconnu** : voir §10.4 (`CREE_LE_INCONNU`).
 - **Taux hors `TAUX_LIMITES`** (achats USD) : un taux > 1000 (ou ≤ 0) est remplacé par un taux déduit ou par défaut, avec l'avertissement `taux_impossible` (§10.4, `usdPurchases`).
+- **Restauration (format N)** : les règles imposent `enregistrePar == compte qui restaure` ; l'auteur d'origine est conservé dans `operations.ancien.enregistrePar` (et `ancien.source`).
 - **`clientRequests`** (demandes de sponsoring en ligne de l'ancien CRM) : non repris et non affichés ; ils ne figurent pas dans la liste « non repris » de l'écran.
 
 ### 10.7 Écriture (`ecrire.js`)

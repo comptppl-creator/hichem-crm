@@ -16,13 +16,13 @@ import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { entier, formatDzd, lireDzd } from '../core/money.js';
 import { estJour } from '../core/dates.js';
-import { MAX_DZD, TYPES_VENTE } from '../core/constants.js';
+import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE } from '../core/constants.js';
 import {
-  ancienneteJours, tranche, historiqueClient, controleEncaissement, soldeClient,
+  ancienneteJours, tranche, historiqueClient, controleEncaissement, soldeClient, doublonEncaissement,
 } from '../core/debts.js';
 import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
 import {
-  modaleSaisie, groupePaiement, saisieDzd, relancerClient, libelleTranche, lienSponsoring,
+  modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring,
 } from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
@@ -77,6 +77,9 @@ export async function afficher(conteneur, ctx) {
       },
       onValider: async (v) => {
         const p = g.lire();
+        const dbl = doublonEncaissement({ clientId: client.id, montantDzd: p.montantDzd, caisse: p.caisse }, d.encaissements ?? [],
+          { now: ctx.now(), doublonMinutes: ctx.reglages?.doublonMinutes });
+        if (dbl && !(await ctx.confirmer(t('avert.doublon_encaissement', { minutes: dbl.minutes }), { titre: t('fiche.enc_titre_confirm'), ok: t('bouton.confirmer') }))) return false;
         const ctrl = controleEncaissement(client, p.montantDzd);
         if (ctrl.confirmations.includes('avance')) {
           if (!(await ctx.confirmer(t('fiche.enc_confirm_avance', { montant: montant(p.montantDzd) }), { titre: t('fiche.enc_titre_confirm'), ok: t('bouton.confirmer') }))) return false;
@@ -210,6 +213,43 @@ export async function afficher(conteneur, ctx) {
     try { await metier.supprimerVente(v.id); await apres(t('fiche.annuler_ok')); } catch (e) { erreur(e); }
   }
 
+  /** Admin : corriger (prix, budget, durée, note) ou supprimer un sponsoring. */
+  async function gererOperation(op) {
+    const choix = await C.ouvrirModale({
+      titre: op.libelle,
+      contenu: [C.el('p', { class: 'modale-texte', text: t('fiche.gerer_op_texte', { montant: montant(op.prixDzd), statut: t(`statut.${op.statut}`) }) })],
+      boutons: [
+        { libelle: t('fiche.corriger_op'), variante: 'principal', valeur: 'corriger' },
+        { libelle: t('fiche.annuler_op'), variante: 'danger', valeur: 'supprimer' },
+        { libelle: t('bouton.annuler'), variante: 'discret', valeur: null },
+      ],
+    });
+    if (choix === 'corriger') await corrigerOperation(op);
+    else if (choix === 'supprimer') await annulerOperation(op);
+  }
+
+  async function corrigerOperation(op) {
+    const cPrix = C.champ({ nom: 'prix', libelle: t('sponso.prix'), requis: true, inputmode: 'decimal', valeur: String(entier(op.prixDzd)) });
+    const cBudget = C.champ({ nom: 'budget', libelle: t('sponso.budget'), requis: true, inputmode: 'decimal', valeur: String(entier(op.budgetUsdCents) / 100).replace('.', ',') });
+    const cDuree = C.champ({ nom: 'duree', libelle: t('sponso.duree'), requis: true, inputmode: 'numeric', valeur: String(entier(op.dureeJours) || 7) });
+    const cNote = C.champ({ nom: 'note', libelle: t('fiche.note'), longueurMax: 500, valeur: op.note ?? '' });
+    const lire = (v) => ({ prixDzd: saisieDzd(v.prix), budgetUsdCents: saisieUsd(v.budget), dureeJours: saisieEntier(v.duree) });
+    const ok = await modaleSaisie({
+      titre: t('fiche.corriger_op'), champs: [cPrix, cBudget, cDuree, cNote],
+      contenu: [C.el('p', { class: 'modale-texte', text: t('fiche.corriger_op_aide') })],
+      valider: (v) => {
+        const x = lire(v);
+        const e = [];
+        if (!Number.isSafeInteger(x.prixDzd) || x.prixDzd < 0 || x.prixDzd > MAX_DZD) e.push({ champ: 'prix', code: 'montant_invalide' });
+        if (!Number.isSafeInteger(x.budgetUsdCents) || x.budgetUsdCents < 0 || x.budgetUsdCents > MAX_USD_CENTS) e.push({ champ: 'budget', code: 'montant_invalide' });
+        if (!Number.isSafeInteger(x.dureeJours) || x.dureeJours < 1 || x.dureeJours > 365) e.push({ champ: 'duree', code: 'valeur_inconnue' });
+        return e;
+      },
+      onValider: async (v) => { await metier.modifierOperation(op.id, { ...lire(v), note: v.note ?? '' }); },
+    });
+    if (ok === true) await apres(t('commun.enregistre'));
+  }
+
   async function annulerOperation(op) {
     if (ctx.estAdmin) {
       const oui = await ctx.confirmer(t('fiche.annuler_op_confirmer', { libelle: op.libelle, montant: montant(op.prixDzd) }),
@@ -337,7 +377,9 @@ export async function afficher(conteneur, ctx) {
           id: `h-${l.ref.id}`, titre: l.libelle, ton: op?.statut === 'probleme' ? 'danger' : undefined,
           detail: [date, t(`statut.${l.statut}`), op?.executePar ? t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }) : null, detailSolde].filter(Boolean).join(' · '),
           badge: C.badge(`+${montant(l.debitDzd)}`, l.debitDzd ? 'alerte' : 'neutre'),
-          action: peutAnnuler ? { libelle: t('fiche.annuler'), onClick: () => annulerOperation(op) } : undefined,
+          action: !peutAnnuler ? undefined : ctx.estAdmin
+            ? { libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }
+            : { libelle: t('fiche.annuler'), onClick: () => annulerOperation(op) },
         });
       }
       if (l.type === 'vente') {

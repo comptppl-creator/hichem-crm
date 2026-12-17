@@ -33,6 +33,7 @@ export default {
   'bouton.enregistrer': 'حفظ',
   'bouton.annuler': 'إلغاء',
   'bouton.fermer': 'إغلاق',
+  'avert.doublon_encaissement': 'احتمال تكرار: استُلم نفس المبلغ من هذا الزبون في نفس الصندوق منذ {minutes} دقيقة. تسجيله رغم ذلك؟',
   'bouton.confirmer': 'تأكيد',
   'bouton.oui': 'نعم',
   'bouton.non': 'لا',

@@ -67,6 +67,9 @@ const nouvelIdDom = (p) => `${p}-${++compteurId}`;
 // -----------------------------------------------------------------------------
 function lienSur(url) {
   const u = String(url ?? '').trim();
+  // Le navigateur ignore tabulations, retours à la ligne et caractères de contrôle dans le schéma
+  // (« java\tscript: » = « javascript: ») : on les refuse purement et simplement.
+  if (/[\u0000-\u001F\u007F]/.test(u)) return '#';
   if (u === '' || u.startsWith('#') || u.startsWith('./') || u.startsWith('?')) return u;
   if (/^(https?:|mailto:|tel:)/i.test(u)) return u;
   if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) return u; // chemin relatif

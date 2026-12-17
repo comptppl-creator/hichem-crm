@@ -413,6 +413,9 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await dlg(page).locator('input[name="encMontant"]').fill('20000');
     await dlg(page).locator('input[name="note"]').fill('trop perçu');
     await dlg(page).getByRole('button', { name: 'Enregistrer le paiement' }).click();
+    // audit D4 : 20 000 DA en liquide déjà reçus de ce client il y a moins de 15 min → doublon possible, confirmé
+    await page.locator('dialog.modale').nth(1).getByText('Doublon possible').waitFor();
+    await page.locator('dialog.modale').nth(1).getByRole('button', { name: 'Confirmer' }).click();
     await page.locator('dialog.modale').nth(1).getByText('dépasse sa dette').waitFor();
     await page.locator('dialog.modale').nth(1).getByRole('button', { name: 'Confirmer' }).click();
     await page.getByText(rx('Il a maintenant 5 000 DA d’avance.')).waitFor();
@@ -431,7 +434,18 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     assert.equal((await lireCol('encaissements')).length, 3);
     // annuler le troisième sponsoring (le dernier créé, Wissem)
     const opWissem = (await lireCol('operations')).find((o) => o.executePar === 'wissem');
-    await page.locator(`#h-${opWissem.id}`).getByRole('button', { name: 'Annuler' }).click();
+    // audit : l'admin corrige d'abord le prix (30 000 → 35 000) : le solde suit la différence
+    await page.locator(`#h-${opWissem.id}`).getByRole('button', { name: 'Gérer' }).click();
+    await dlg(page).getByRole('button', { name: 'Corriger' }).click();
+    await dlg(page).locator('input[name="prix"]').fill('35000');
+    await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
+    await page.getByText('C’est enregistré.').waitFor();
+    await solde(page).getByText('Il doit').waitFor();
+    assert.match(await solde(page).textContent(), argent('20000'));
+    assert.equal((await lireCol('operations')).find((o) => o.id === opWissem.id).prixDzd, 35000);
+    // puis le supprime
+    await page.locator(`#h-${opWissem.id}`).getByRole('button', { name: 'Gérer' }).click();
+    await dlg(page).getByRole('button', { name: 'Annuler ce sponsoring' }).click();
     await dlg(page).getByText('Supprimer le sponsoring « Pack 7 jours »', { exact: false }).waitFor();
     await dlg(page).getByRole('button', { name: 'Annuler ce sponsoring' }).click();
     await page.getByText('C’est annulé.').waitFor();
