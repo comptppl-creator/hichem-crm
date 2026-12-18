@@ -33,6 +33,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Réglages complétés : infos légales, paiements (CCP/BaridiMob/RedotPay), messages de relance, seuils d'alerte (accueil en 5 groupes courts ; rules inchangées)
 - [x] Studio (Clients › Studio) : rendez-vous sans chevauchement, shooting produits, versements = encaissements, alerte « À faire » (⚠ `firestore.rules` modifié : à republier)
 - [x] Champ « Client » unique (taper et choisir dans la même zone, 7 noms puis « Voir plus ») ; Argent : chaque compte équipe ne voit que ce qu'il a encaissé (« Mon encaissé », D21 ; `firestore.rules` et `firestore.indexes.json` inchangés, masquage d'écran)
+- [x] Pagination à curseur (lot 15) : listes de 7, la page suivante n'est LUE qu'au clic (fiche client, Clients, Historique, Argent › Reçu, À vérifier ; totaux par `count()`/`sum()`) (⚠ `firestore.indexes.json` modifié : à republier ; `firestore.rules` inchangé)
 - [ ] Rapport final
 
 ## Périmètre

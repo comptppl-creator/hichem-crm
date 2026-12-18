@@ -215,46 +215,49 @@ export function doublonEncaissement(saisie, encaissements, { now, doublonMinutes
  * jour facturé, type 'sponsor_ouvert', champs du/au/n/nbEstimes/usdCents pour l'affichage). Tri date, ts (createdAt), id ;
  * solde cumulé. `lignesOuvertes` : déjà filtré par lignesEnDette.
  */
+/**
+ * Une ligne d'historique pour un document d'une des trois collections (« operations », « ventes », « encaissements ») :
+ * {date, ts, type, ref, libelle, debitDzd, creditDzd, statut?}. Même forme que les lignes de historiqueClient (sans solde).
+ */
+export function ligneHistorique(x, col) {
+  if (!x || typeof x !== 'object') return null;
+  const base = { date: typeof x.date === 'string' ? x.date : '', ts: entier(x.createdAt) };
+  if (col === 'operations') {
+    return { ...base, type: 'operation', ref: { col, id: x.id }, libelle: x.libelle ?? '',
+      debitDzd: compteDansDette(x) ? entier(x.prixDzd) : 0, creditDzd: 0, statut: x.statut };
+  }
+  if (col === 'ventes') {
+    return { ...base, type: 'vente', ref: { col, id: x.id }, libelle: x.libelle ?? '', debitDzd: entier(x.prixDzd), creditDzd: 0 };
+  }
+  if (col === 'encaissements') {
+    return { ...base, type: 'encaissement', ref: { col, id: x.id }, libelle: x.note ?? '', debitDzd: 0, creditDzd: entier(x.montantDzd) };
+  }
+  return null;
+}
+
+/**
+ * Lignes du plus récent au plus ancien (pages déjà ouvertes) → même lignes avec `soldeDzd` = solde juste APRÈS la ligne,
+ * calculé en remontant depuis le solde actuel du client (cache `soldeDzd`). Ainsi on n'a pas besoin de lire tout
+ * l'historique pour afficher le solde cumulé des 7 premières lignes.
+ */
+export function soldesDepuisFin(lignesRecentes, soldeActuelDzd) {
+  let solde = entier(soldeActuelDzd);
+  return (Array.isArray(lignesRecentes) ? lignesRecentes : []).map((l) => {
+    const r = { ...l, soldeDzd: solde };
+    solde -= entier(l?.debitDzd) - entier(l?.creditDzd);
+    return r;
+  });
+}
+
 export function historiqueClient(client, operations, ventes, encaissements, lignesOuvertes = []) {
   if (!client) return [];
   const id = client.id;
   const lignes = [];
-  for (const o of liste(operations)) {
-    if (!o || o.clientId !== id) continue;
-    lignes.push({
-      date: typeof o.date === 'string' ? o.date : '',
-      ts: entier(o.createdAt),
-      type: 'operation',
-      ref: { col: 'operations', id: o.id },
-      libelle: o.libelle ?? '',
-      debitDzd: compteDansDette(o) ? entier(o.prixDzd) : 0,
-      creditDzd: 0,
-      statut: o.statut,
-    });
-  }
-  for (const v of liste(ventes)) {
-    if (!v || v.clientId !== id) continue;
-    lignes.push({
-      date: typeof v.date === 'string' ? v.date : '',
-      ts: entier(v.createdAt),
-      type: 'vente',
-      ref: { col: 'ventes', id: v.id },
-      libelle: v.libelle ?? '',
-      debitDzd: entier(v.prixDzd),
-      creditDzd: 0,
-    });
-  }
-  for (const e of liste(encaissements)) {
-    if (!e || e.clientId !== id) continue;
-    lignes.push({
-      date: typeof e.date === 'string' ? e.date : '',
-      ts: entier(e.createdAt),
-      type: 'encaissement',
-      ref: { col: 'encaissements', id: e.id },
-      libelle: e.note ?? '',
-      debitDzd: 0,
-      creditDzd: entier(e.montantDzd),
-    });
+  for (const [col, docs] of [['operations', operations], ['ventes', ventes], ['encaissements', encaissements]]) {
+    for (const x of liste(docs)) {
+      if (!x || x.clientId !== id) continue;
+      lignes.push(ligneHistorique(x, col));
+    }
   }
   const parSponsor = new Map();
   for (const l of liste(lignesOuvertes)) {

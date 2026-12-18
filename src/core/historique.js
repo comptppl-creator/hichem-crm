@@ -60,3 +60,23 @@ export function totauxHistorique(operations, encaissements = []) {
   for (const e of encaissements ?? []) if (e && clientsListe.has(e.clientId)) encaisseDzd += entier(e.montantDzd);
   return { nombre: ops.length, caDzd, problemes, encaisseDzd };
 }
+
+/**
+ * Clients retenus par les filtres « recherche » (nom) et « dette » ('avec' | 'sans'), pour filtrer la requête
+ * (`clientId in …`). null quand aucun de ces deux filtres n'est actif (tous les clients).
+ */
+export function clientsFiltres(clients, { recherche = '', dette = '' } = {}) {
+  const mots = normaliser(recherche).split(' ').filter(Boolean);
+  if (!mots.length && !dette) return null;
+  return (clients ?? []).filter(Boolean).filter((c) => {
+    if (mots.length) {
+      const nom = normaliser(`${c.nomRecherche ?? ''} ${c.nom ?? ''}`);
+      if (!mots.every((m) => nom.includes(m))) return false;
+    }
+    if (dette) {
+      const doit = entier(c.soldeDzd) > 0;
+      if (dette === 'avec' ? !doit : doit) return false;
+    }
+    return true;
+  }).map((c) => c.id);
+}

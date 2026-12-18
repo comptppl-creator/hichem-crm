@@ -31,6 +31,9 @@ import { validerReclamation } from '../core/validation.js';
 import { signalement } from './signalement.js';
 import { ecranEvaluation } from './equipe-evaluation.js';
 import { ecranRh } from './equipe-rh.js';
+import { listePaginee } from './pagination.js';
+import { TAILLE_PAGE } from '../core/pagination.js';
+import { lireAvecRepli } from '../data/outils.js';
 import { primesPourPaie, reglageEvaluation } from '../core/evaluation-primes.js';
 
 const SOUS_ADMIN = new Set(['paie', 'primes', 'evaluation', 'rh']);
@@ -444,13 +447,18 @@ async function ecranVerifier(conteneur, ctx) {
     titre: t('equipe.verif.titre'), sousTitre: t('equipe.verif.sous_titre'),
     actions: (recharger) => [C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', id: 'btn-actualiser', onClick: recharger })],
     charger: async (d) => {
+      // Lancées : petite liste par nature (en attente de vérification), lue entière (sélection « Tout ») et
+      // affichée 7 par 7. Déjà vérifiées : seulement les 7 plus récentes (lot 15 : la liste grossit sans limite) ;
+      // repli si l'index (statut, verifieLe ↓) n'est pas publié : lecture simple puis tri ici.
+      const parVerif = (l) => [...l].sort((a, b) => (b.verifieLe ?? 0) - (a.verifieLe ?? 0));
       const [lancees, verifiees] = await Promise.all([
         d.repos.operations.list({ where: [['statut', '==', 'lance']] }),
-        d.repos.operations.list({ where: [['statut', '==', 'verifie']] }),
+        lireAvecRepli(() => d.repos.operations.list({ where: [['statut', '==', 'verifie']], orderBy: [['verifieLe', 'desc']], limit: TAILLE_PAGE }),
+          () => d.repos.operations.list({ where: [['statut', '==', 'verifie']] }), parVerif),
       ]);
       return {
         lancees: lancees.sort((a, b) => (a.dateExecution ?? 0) - (b.dateExecution ?? 0)),
-        verifiees: verifiees.sort((a, b) => (b.verifieLe ?? 0) - (a.verifieLe ?? 0)).slice(0, 10),
+        verifiees: parVerif(verifiees).slice(0, TAILLE_PAGE),
       };
     },
     rendre: ({ lancees, verifiees }, d, recharger) => {
@@ -501,7 +509,7 @@ async function ecranVerifier(conteneur, ctx) {
         for (const [id, c] of cases) { c.hidden = !modeSelection; c.querySelector('input').checked = choisies.has(id); }
       };
       barre.append(btnMode, btnTout, btnLot);
-      const lignes = lancees.map((o) => {
+      const ligneLancee = (o) => {
         const sonPropre = membre !== null && membre === o.executePar;
         const detail = t('equipe.verif.detail', { libelle: o.libelle, executant: C.libelleExecutant(o.executePar) || t('executant.inconnu'), heure: formatHeure(o.dateExecution) });
         const ligne = C.ligneCliquable({
@@ -520,11 +528,14 @@ async function ecranVerifier(conteneur, ctx) {
         const etiquette = C.el('label', { class: 'ver-select', attrs: { for: `sel-${o.id}` }, hidden: true }, entree, C.el('span', { text: t('equipe.verif.choisir_ligne') }));
         cases.set(o.id, etiquette);
         return C.el('div', { class: 'pile' }, etiquette, ligne);
-      });
+      };
+      // 7 lignes à la fois ; « Tout sélectionner » porte sur TOUTES les lancées (même celles pas encore affichées).
+      const listeLancees = listePaginee({ id: 'verif', items: lancees, rendreLigne: ligneLancee, etiquette: t('equipe.verif.a_verifier'),
+        vide: C.etatVide({ titre: t('equipe.verif.vide'), icone: 'check' }), apresDessin: () => maj() });
       maj();
       return [
         C.carte({ id: 'carte-a-verifier', titre: t('equipe.verif.a_verifier'), sousTitre: t('equipe.verif.regle'),
-          enfants: [lancees.length ? barre : '', C.liste(lignes, { vide: C.etatVide({ titre: t('equipe.verif.vide'), icone: 'check' }), etiquette: t('equipe.verif.a_verifier') })] }),
+          enfants: [lancees.length ? barre : '', listeLancees.el] }),
         verifiees.length ? C.carte({ id: 'carte-verifiees', titre: t('equipe.verif.deja'),
           enfants: [C.liste(verifiees.map((o) => C.ligneCliquable({
             id: `verifiee-${o.id}`, titre: o.clientNom, ton: 'bon',

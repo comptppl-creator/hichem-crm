@@ -12,7 +12,11 @@
 //   - archivage : un client archivé disparaît de la liste (case « Archivés » pour le retrouver ;
 //     bouton « Réactiver ») ;
 //   - « Offres » (catalogue) : sous-écran #/clients?vue=offres (clients-offres.js).
-// Données : data/chargements.chargerClients ; écritures : data/metier (creerClient, modifierClient, noterRelance).
+// Données (lot 15) : filtres Tous / Studio sans recherche → lecture PAGE PAR PAGE (data/chargements.fluxClients,
+// 8 fiches lues à l'ouverture, 7 de plus au clic ; nombre compté par le serveur). Filtre Dettes → seulement les
+// clients qui doivent (chargerClientsNonSoldes). Recherche, « À renouveler », « Ouverts » → liste complète des
+// clients lue une fois au premier besoin (la recherche par nom se fait en mémoire). Affichage toujours 7 par 7.
+// Écritures : data/metier (creerClient, modifierClient, noterRelance).
 // =============================================================================
 import * as C from './composants.js';
 import { t } from '../i18n/index.js';
@@ -21,6 +25,8 @@ import { normaliser, chiffres } from '../core/text.js';
 import { clientsARelancer, resteAEncaisser } from '../core/debts.js';
 import { campagnesARenouveler } from '../core/operations.js';
 import { validerClient } from '../core/validation.js';
+import { creerPaginateur, creerFlux, pagesMemoire } from '../core/pagination-curseur.js';
+import { listeCurseur } from './pagination.js';
 import {
   modaleSaisie, badgeSolde, libelleTranche, tonTranche, relancerClient, lienFiche, lienRenouveler,
 } from './clients-commun.js';
@@ -48,7 +54,7 @@ export async function afficher(conteneur, ctx) {
   if (ctx.route?.params?.vue === 'studio') return (await import('./clients-studio.js')).afficher(conteneur, ctx);
   let actif = true;
   const etat = {
-    clients: [], metier: null,
+    clients: null, dettes: null, ch: null, metier: null, liste: null, numero: 0,
     filtre: FILTRES.includes(ctx.route?.params?.filtre) ? ctx.route.params.filtre : 'tous',
     tri: null, recherche: '', archives: false, operations: null, ouverts: null, vueOuverts: null,
   };
@@ -57,9 +63,9 @@ export async function afficher(conteneur, ctx) {
     if (!actif) return;
     C.vider(conteneur).append(entete(), C.chargement());
     try {
-      const [{ chargerClients }, metier] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
+      const [ch, metier] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
       etat.metier = metier;
-      etat.clients = (await chargerClients()).clients;
+      etat.ch = ch;
       if (!actif) return;
       monter();
     } catch (e) {
@@ -67,6 +73,18 @@ export async function afficher(conteneur, ctx) {
       C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: charger }));
     }
   };
+
+  /** Liste complète des clients (recherche, À renouveler, Ouverts) : lue une seule fois, au premier besoin. */
+  async function chargerTousClients() {
+    if (!etat.clients) etat.clients = (await etat.ch.chargerClients()).clients;
+    return etat.clients;
+  }
+  /** Clients qui doivent (filtre Dettes, « À relancer ») : lus une fois au premier besoin. */
+  async function chargerDettes() {
+    if (etat.clients) return etat.clients;
+    if (!etat.dettes) etat.dettes = (await etat.ch.chargerClientsNonSoldes()).clients;
+    return etat.dettes;
+  }
 
   /** Les sponsorings du filtre « À renouveler » ne sont lus qu'au premier besoin. */
   async function chargerRenouvellements() {
@@ -89,7 +107,7 @@ export async function afficher(conteneur, ctx) {
       etat.ouverts = await chargerSponsorsOuverts();
     } catch (e) {
       ctx.toast(C.messageErreur(e), 'erreur');
-      etat.ouverts = { sponsorsOuverts: [], lignesSo: [], clients: etat.clients };
+      etat.ouverts = { sponsorsOuverts: [], lignesSo: [], clients: etat.clients ?? [] };
     }
   }
 
@@ -129,15 +147,21 @@ export async function afficher(conteneur, ctx) {
       await etat.metier.modifierClient(c.id, { archive: false });
       c.archive = false;
       ctx.toast(t('clients.reactive_ok'), 'succes');
-      rendreListe();
+      redessiner();
     } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
   }
 
   async function relancer(c) {
     if (await relancerClient(ctx, c, etat.metier)) {
       c.derniereRelance = ctx.today();
-      rendreListe();
+      redessiner();
     }
+  }
+
+  /** Après une petite modification d'un client déjà affiché : on redessine sans relire (sauf listes en mémoire). */
+  function redessiner() {
+    if (etat.recherche || etat.filtre === 'dettes' || !etat.liste) rendreListe();
+    else etat.liste.redessiner();
   }
 
   // -- Filtrage / tri ---------------------------------------------------------
@@ -151,8 +175,8 @@ export async function afficher(conteneur, ctx) {
     }
     return true;
   }
-  function visibles() {
-    let l = etat.clients.filter((c) => (etat.archives ? true : !c.archive));
+  function visibles(source) {
+    let l = source.filter((c) => (etat.archives ? true : !c.archive));
     if (etat.filtre === 'dettes') l = l.filter((c) => !c.archive && entier(c.soldeDzd) > 0);
     if (etat.filtre === 'studio') l = l.filter((c) => c.studio === true);
     l = l.filter(correspond);
@@ -181,7 +205,12 @@ export async function afficher(conteneur, ctx) {
     champRecherche = C.champ({ nom: 'recherche', libelle: t('clients.recherche'), type: 'search', inputmode: 'search',
       placeholder: t('clients.recherche_aide'), valeur: etat.recherche, autocomplete: 'off' });
     champRecherche.input.id = 'recherche-client';
-    champRecherche.input.addEventListener('input', () => { etat.recherche = champRecherche.input.value; rendreListe(); });
+    let attente = null;
+    champRecherche.input.addEventListener('input', () => {
+      etat.recherche = champRecherche.input.value;
+      clearTimeout(attente);
+      attente = setTimeout(rendreListe, 200);
+    });
     C.vider(conteneur).append(
       entete(),
       C.bouton({ libelle: t('clients.ajouter'), icone: 'plus', taille: 'geant', plein: true, id: 'btn-client-nouveau', onClick: ajouterClient }),
@@ -196,11 +225,13 @@ export async function afficher(conteneur, ctx) {
     rendreControles();
     if (f === 'renouveler' && !etat.operations) {
       C.vider(zoneListe).append(C.chargement());
+      try { await chargerTousClients(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); etat.clients = etat.clients ?? []; }
       await chargerRenouvellements();
       if (!actif || etat.filtre !== 'renouveler') return;
     }
     if (f === 'ouverts' && !etat.ouverts) {
       C.vider(zoneListe).append(C.chargement());
+      try { await chargerTousClients(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); etat.clients = etat.clients ?? []; }
       await chargerOuverts();
       if (!actif || etat.filtre !== 'ouverts') return;
     }
@@ -241,9 +272,9 @@ export async function afficher(conteneur, ctx) {
     });
   }
 
-  function sectionARelancer() {
+  function sectionARelancer(source) {
     const ecart = ctx.reglages?.relanceEcartJours;
-    const dettes = etat.clients.filter((c) => !c.archive && correspond(c));
+    const dettes = source.filter((c) => !c.archive && correspond(c));
     const liste = clientsARelancer(dettes, ctx.today(), ecart);
     if (liste.length === 0) return null;
     const lignes = liste.map((r) => {
@@ -296,20 +327,44 @@ export async function afficher(conteneur, ctx) {
         : C.chargement());
       return;
     }
-    const l = visibles();
-    const total = resteAEncaisser(l);
-    const resume = C.el('p', { class: 'texte-discret', id: 'resume-clients',
-      text: etat.filtre === 'dettes'
-        ? t('clients.resume_dettes', { n: l.length, montant: C.isoler(formatDzd(total)) })
-        : t('clients.resume', { n: l.length }) });
-    const vide = etat.clients.length === 0
-      ? C.etatVide({ titre: t('clients.vide_titre'), texte: t('clients.vide_texte'), icone: 'clients' })
-      : C.etatVide({ titre: etat.filtre === 'dettes' && !etat.recherche ? t('clients.vide_dettes') : t('clients.vide_filtre'), icone: etat.filtre === 'dettes' && !etat.recherche ? 'check' : 'vide' });
-    C.vider(zoneListe).append(...[
-      etat.filtre === 'dettes' ? sectionARelancer() : null,
-      resume,
-      C.liste(l.map(ligne), { vide, etiquette: t('ecran.clients') }),
-    ].filter(Boolean));
+    rendreClients();
+  }
+
+  /** Liste principale : en mémoire (recherche, Dettes) ou page par page (Tous, Studio). 7 lignes à la fois. */
+  async function rendreClients() {
+    const n = ++etat.numero;
+    const filtre = etat.filtre;
+    C.vider(zoneListe).append(C.chargement());
+    try {
+      const enMemoire = !!etat.recherche || filtre === 'dettes';
+      let paginateur; let total; let resume; let relance = null;
+      if (enMemoire) {
+        const source = etat.recherche ? await chargerTousClients() : await chargerDettes();
+        const l = visibles(source);
+        paginateur = creerPaginateur({ flux: creerFlux(pagesMemoire(l)) });
+        total = l.length;
+        resume = filtre === 'dettes'
+          ? t('clients.resume_dettes', { n: l.length, montant: C.isoler(formatDzd(resteAEncaisser(l))) })
+          : t('clients.resume', { n: l.length });
+        if (filtre === 'dettes') relance = sectionARelancer(source);
+      } else {
+        const tri = etat.tri ?? 'nom';
+        paginateur = creerPaginateur({ flux: etat.ch.fluxClients({ studio: filtre === 'studio', tri, archives: etat.archives }) });
+        total = await etat.ch.compterClients({ studio: filtre === 'studio', archives: etat.archives });
+        resume = t('clients.resume', { n: total });
+      }
+      await paginateur.suivante();
+      if (paginateur.erreur && paginateur.items.length === 0) throw paginateur.erreur;
+      if (n !== etat.numero || !actif) return;
+      const vide = total === 0 && !etat.recherche && filtre === 'tous' && !etat.archives
+        ? C.etatVide({ titre: t('clients.vide_titre'), texte: t('clients.vide_texte'), icone: 'clients' })
+        : C.etatVide({ titre: filtre === 'dettes' && !etat.recherche ? t('clients.vide_dettes') : t('clients.vide_filtre'), icone: filtre === 'dettes' && !etat.recherche ? 'check' : 'vide' });
+      etat.liste = listeCurseur({ id: 'clients', paginateur, rendreLigne: ligne, total, vide, etiquette: t('ecran.clients') });
+      C.vider(zoneListe).append(...[relance, C.el('p', { class: 'texte-discret', id: 'resume-clients', text: resume }), etat.liste.el].filter(Boolean));
+    } catch (e) {
+      if (n !== etat.numero || !actif) return;
+      C.vider(zoneListe).append(C.erreurLisible(e, { reessayer: rendreClients }));
+    }
   }
 
   await charger();

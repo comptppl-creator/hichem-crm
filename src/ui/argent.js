@@ -36,7 +36,8 @@ import { tauxActuel, tauxMoyen, controleTaux, avertissementsAchat, totalDzdAchat
 import { moisDe, bornesMois, decalerMois, estJour, jourDe, ajouterJours } from '../core/dates.js';
 import { nouvelId } from '../core/ids.js';
 import { PERIODES_ENCAISSE, bornesPeriodeEncaisse, debutChargementEncaisse, encaissementsDe, monEncaisse } from '../core/mon-encaisse.js';
-import { listePaginee } from './pagination.js';
+import { listePaginee, listeCurseur } from './pagination.js';
+import { creerPaginateur, comparerRecentsDabord } from '../core/pagination-curseur.js';
 
 const ONGLETS_ADMIN = ['recus', 'depenses', 'dollars', 'caisses', 'resultat'];
 const ONGLETS_EQUIPE = ['recus', 'depenses'];
@@ -140,8 +141,9 @@ export async function afficher(conteneur, ctx) {
     C.vider(conteneur).append(entete(charger), navOnglets(onglets, sous), C.chargement());
     try {
       if (!modules) {
-        const [chargements, metier, repo] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js'), import('../data/repo.js')]);
-        modules = { ...chargements, metier, repos: repo.repos };
+        const [chargements, metier, repo, pc] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js'), import('../data/repo.js'),
+          import('../data/pagination-curseur.js')]);
+        modules = { ...chargements, metier, repos: repo.repos, fluxFirestore: pc.fluxFirestore, totaux: pc.totaux };
       }
       const uid = ctx.session?.uid ?? null;
       const d = await lireDonnees(modules, { admin, sous, reglages, moisCourant, moisResultat, uid, today: ctx.today() });
@@ -180,7 +182,19 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
   const taches = [];
   const bm = bornesMois(moisCourant);
   if (admin) taches.push(M.chargerCaisses(reglages).then((x) => { d.caisses = x; }));
-  if (sous === 'recus' && admin) taches.push(M.chargerPeriode(bm.du, bm.au).then((x) => { d.periode = x; }));
+  if (sous === 'recus' && admin) {
+    // Lot 15 : la liste des reçus du mois se lit 8 par 8 (curseur) ; les totaux du jour et du mois sont calculés
+    // par le serveur (sum/count), sans télécharger les reçus.
+    const entre = [['date', '>=', bm.du], ['date', '<=', bm.au]];
+    const p = creerPaginateur({ comparer: null, flux: M.fluxFirestore('encaissements',
+      { where: entre, orderBy: [['date', 'desc'], ['createdAt', 'desc']], repli: { where: entre, trier: (l) => [...l].sort(comparerRecentsDabord) } }) });
+    d.recus = p;
+    taches.push(p.suivante().then(() => { if (p.erreur) throw p.erreur; }));
+    taches.push(Promise.all([
+      M.totaux('encaissements', [['date', '==', today]], { sommes: ['montantDzd'] }),
+      M.totaux('encaissements', entre, { sommes: ['montantDzd'] }),
+    ]).then(([jour, mois]) => { d.totauxRecus = { jour, mois }; }));
+  }
   if (sous === 'recus' && !admin) {
     // Équipe : seulement SES encaissements (createdBy), depuis le début de semaine ou de mois (requête par date
     // existante, sans nouvel index) ; ceux des autres ne sont jamais gardés en mémoire de l'écran.
@@ -189,8 +203,9 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
   }
   if (sous === 'recus') taches.push(M.chargerClients().then((x) => { d.clients = x.clients; }));
   if (sous === 'depenses') {
-    taches.push(M.chargerPeriode(bm.du, bm.au).then((x) => {
-      d.periode = admin ? x : { ...x, depenses: (x.depenses ?? []).filter((dep) => dep && dep.createdBy === uid) };
+    // Dépenses du mois seulement (catégories, budgets et paie ont besoin du mois entier ; affichage 7 par 7).
+    taches.push(M.repos.depenses.list({ where: [['date', '>=', bm.du], ['date', '<=', bm.au]] }).then((x) => {
+      d.periode = { depenses: admin ? x : x.filter((dep) => dep && dep.createdBy === uid) };
     }));
     if (admin) taches.push(M.repos.chargesFixes.list().then((x) => { d.chargesFixes = x; }));
   }
@@ -262,32 +277,31 @@ const parDateDesc = (a, b) => (b.date ?? '').localeCompare(a.date ?? '') || (b.c
 
 function ongletRecus(R) {
   if (!R.admin) return ongletMonEncaisse(R);
-  const { d, today } = R;
-  const enc = (d.periode?.encaissements ?? []).slice().sort(parDateDesc);
-  const jourDzd = enc.filter((e) => e.date === today).reduce((s, e) => s + (Number.isSafeInteger(e.montantDzd) ? e.montantDzd : 0), 0);
-  const moisDzd = enc.reduce((s, e) => s + (Number.isSafeInteger(e.montantDzd) ? e.montantDzd : 0), 0);
+  const { d } = R;
+  const jourDzd = d.totauxRecus?.jour?.montantDzd ?? 0;
+  const moisDzd = d.totauxRecus?.mois?.montantDzd ?? 0;
+  const nMois = d.totauxRecus?.mois?.n ?? 0;
   const formulaire = formulaireRecu(R);
 
-  const lignes = enc.map((e) => C.ligneCliquable({
+  const ligne = (e) => C.ligneCliquable({
     id: `enc-${e.id}`,
     titre: e.clientNom || t('commun.aucun'),
     detail: [formatDate(e.date), libCaisse(e.caisse), e.caisse === 'usdt' ? iso(formatUsd(e.montantUsdCents)) : null,
       e.operationId ? t('argent.recus.avec_sponsoring') : null, e.note || null].filter(Boolean).join(' · '),
     badge: C.badge(formatDzd(e.montantDzd), 'bon'),
     action: R.admin ? { libelle: t('argent.annuler'), variante: 'discret', onClick: () => annulerEncaissement(R, e) } : null,
-  }));
+  });
+  const liste = listeCurseur({ id: 'recus', paginateur: d.recus, rendreLigne: ligne, total: nMois, etiquette: t('argent.recus.liste_titre'),
+    vide: C.etatVide({ titre: t('argent.recus.vide'), texte: t('argent.recus.vide_texte'), icone: 'vide' }) });
 
   return C.el('div', { class: 'pile', id: 'onglet-recus-contenu' },
     C.grilleChiffres([
       C.grosChiffre({ id: 'recu-jour', libelle: t('argent.recus.jour'), valeur: formatDzd(jourDzd), ton: 'bon', large: true }),
       C.grosChiffre({ id: 'recu-mois', libelle: t('argent.recus.mois'), valeur: formatDzd(moisDzd), ton: 'bon', large: true,
-        detail: t('argent.recus.nombre', { n: enc.length }) }),
+        detail: t('argent.recus.nombre', { n: nMois }) }),
     ]),
     formulaire.el,
-    C.carte({ titre: t('argent.recus.liste_titre'), enfants: [C.liste(lignes, {
-      etiquette: t('argent.recus.liste_titre'),
-      vide: C.etatVide({ titre: t('argent.recus.vide'), texte: t('argent.recus.vide_texte'), icone: 'vide' }),
-    })] }));
+    C.carte({ titre: t('argent.recus.liste_titre'), enfants: [liste.el] }));
 }
 
 /** Équipe : « Mon encaissé » — seulement l'argent encaissé par ce compte, par période et par mode, 7 par 7. */
@@ -364,7 +378,11 @@ function formulaireRecu(R) {
     },
     onEnvoyer: async (v) => {
       // Doublon possible (décision D4) : même client, même montant, même caisse depuis peu.
-      const dbl = doublonEncaissement({ clientId: v.clientId, montantDzd: lu.dzd, caisse: v.caisse }, d.periode?.encaissements ?? [],
+      // Responsable : la liste du mois n'est plus en mémoire (lot 15) ; on lit les reçus du jour de CE client seulement.
+      const recents = R.admin
+        ? await R.repos.encaissements.list({ where: [['clientId', '==', v.clientId], ['date', '==', R.today]] }).catch(() => [])
+        : d.periode?.encaissements ?? [];
+      const dbl = doublonEncaissement({ clientId: v.clientId, montantDzd: lu.dzd, caisse: v.caisse }, recents,
         { now: ctx.now(), doublonMinutes: R.reglages?.doublonMinutes });
       if (dbl && !(await ctx.confirmer(t('avert.doublon_encaissement', { minutes: dbl.minutes }), { titre: t('argent.dollars.avert_titre'), ok: t('bouton.confirmer') }))) return;
       await m.enregistrerEncaissement({ id: idDoc, clientId: v.clientId, date: lu.date, caisse: v.caisse, montantDzd: lu.dzd,
@@ -404,14 +422,14 @@ function ongletDepenses(R) {
   const paie = visibles.filter((x) => CATEGORIES_PAIE.includes(x.categorie));
   const formulaire = formulaireDepense(R);
 
-  const lignes = visibles.map((x) => C.ligneCliquable({
+  const ligneDep = (x) => C.ligneCliquable({
     id: `dep-${x.id}`,
     titre: x.libelle || libCategorie(x.categorie),
     detail: [formatDate(x.date), libCategorie(x.categorie), libCaisse(x.caisse), x.caisse === 'usdt' ? iso(formatUsd(x.montantUsdCents)) : null,
       x.chargeFixeId ? t('argent.depenses.charge_fixe') : null].filter(Boolean).join(' · '),
     badge: C.badge(formatDzd(x.montantDzd), CATEGORIES_PAIE.includes(x.categorie) ? 'info' : 'alerte'),
     action: admin ? { libelle: t('argent.annuler'), variante: 'discret', onClick: () => annulerDepense(R, x) } : null,
-  }));
+  });
 
   const sections = [
     C.grilleChiffres([
@@ -427,8 +445,9 @@ function ongletDepenses(R) {
       { etiquette: t('argent.depenses.categories_titre'), vide: C.etatVide({ titre: t('argent.depenses.vide'), texte: t('argent.depenses.vide_texte'), icone: 'vide' }) })] }),
   ];
   if (admin) sections.push(carteChargesFixes(R), cartePaie(R, paie));
-  sections.push(C.carte({ titre: t('argent.depenses.liste_titre'), enfants: [C.liste(lignes, { etiquette: t('argent.depenses.liste_titre'),
-    vide: C.etatVide({ titre: t('argent.depenses.vide'), texte: t('argent.depenses.vide_texte'), icone: 'vide' }) })] }));
+  sections.push(C.carte({ titre: t('argent.depenses.liste_titre'), enfants: [listePaginee({ id: 'depenses', items: visibles, rendreLigne: ligneDep,
+    etiquette: t('argent.depenses.liste_titre'),
+    vide: C.etatVide({ titre: t('argent.depenses.vide'), texte: t('argent.depenses.vide_texte'), icone: 'vide' }) }).el] }));
   return C.el('div', { class: 'pile', id: 'onglet-depenses-contenu' }, ...sections);
 }
 

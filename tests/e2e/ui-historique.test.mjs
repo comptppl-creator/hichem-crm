@@ -55,7 +55,8 @@ describe('Historique des sponsors (navigateur + émulateurs)', { skip: SAUTER, t
     assert.match(await page.locator('#histo-nombre').textContent(), /12/, '12 ce mois-ci (le vieux est hors période)');
     assert.equal(await page.locator('#histo-liste .liste-item').first().locator('.ligne-titre').textContent(), 'Client Beta', 'le plus récent d’abord');
     await page.locator('#histo-plus').click();
-    assert.equal(await page.locator('#histo-liste .liste-item').count(), 12);
+    // lot 15 : la page suivante est LUE au clic (curseur) → on attend la fin de la lecture
+    await page.waitForFunction(() => document.querySelectorAll('#histo-liste .liste-item').length === 12);
     assert.equal(await page.locator('#histo-plus').count(), 0);
     await controlesMiseEnPage(page);
     // période élargie

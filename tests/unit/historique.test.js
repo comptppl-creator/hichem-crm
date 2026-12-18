@@ -58,3 +58,13 @@ test('totaux sur l’ensemble filtré : nombre, CA (hors problème), encaissé',
   assert.equal(t.encaisseDzd, 5000); // seulement les clients présents dans la liste
   assert.deepEqual(totauxHistorique([], enc), { nombre: 0, caDzd: 0, problemes: 0, encaisseDzd: 0 });
 });
+
+import { clientsFiltres } from '../../src/core/historique.js';
+test('clientsFiltres : null sans filtre client, ids sinon', () => {
+  const cl = [{ id: 'a', nom: 'Client Alpha', soldeDzd: 500 }, { id: 'b', nom: 'Beta Shop', nomRecherche: 'beta shop', soldeDzd: 0 }];
+  assert.equal(clientsFiltres(cl, {}), null);
+  assert.deepEqual(clientsFiltres(cl, { recherche: 'ALPHA' }), ['a']);
+  assert.deepEqual(clientsFiltres(cl, { dette: 'avec' }), ['a']);
+  assert.deepEqual(clientsFiltres(cl, { dette: 'sans' }), ['b']);
+  assert.deepEqual(clientsFiltres(cl, { recherche: 'zzz' }), []);
+});

@@ -77,6 +77,8 @@ export default {
   'commun.formulaire_erreurs': 'Corrigez les champs signalés en rouge.',
   'commun.voir_plus': 'Voir {n} de plus',
   'commun.affiches': '{n} affiché(s) sur {total}',
+  'commun.affiches_n': '{n} affiché(s)',
+  'commun.suite_erreur': 'La suite n’a pas pu être chargée.',
   'commun.enregistre': 'C’est enregistré.',
   'commun.bonjour': 'Bonjour {nom}',
   'commun.details': 'Détails',

@@ -156,7 +156,7 @@ export default {
   'fiche.promesse_effacer_confirmer': 'حذف وعد الدفع لهذا الزبون؟',
 
   'fiche.historique': 'السجل',
-  'fiche.historique_aide': 'من الأقدم إلى الأحدث، مع الرصيد بعد كل سطر.',
+  'fiche.historique_aide': 'من الأحدث إلى الأقدم، مع الرصيد بعد كل سطر.',
   'fiche.historique_vide': 'لا شيء حتى الآن',
   'fiche.h_ouverture': 'الرصيد الابتدائي',
   'fiche.h_recu': 'مستلم ({caisse})',
@@ -176,6 +176,7 @@ export default {
   'fiche.annuler_motif_aide': 'بضع كلمات تكفي.',
 
   'fiche.offres': 'العروض المشتراة',
+  'fiche.offres_voir': 'عرض عروض هذا الزبون',
   'fiche.offres_vide': 'لا يوجد إشهار بعد',
   'fiche.offre_detail': '{n} مرات · {total} · آخرها يوم {date}',
 

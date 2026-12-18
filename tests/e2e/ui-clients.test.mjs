@@ -452,10 +452,10 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await solde(page).getByText('Il a payé d’avance').waitFor();
     assert.equal((await lireCol('operations')).length, 2);
 
-    // -- Historique chronologique et exact ---------------------------------------------------
+    // -- Historique exact, du plus récent au plus ancien (lot 15 : 7 lignes à la fois, solde après chaque ligne) --
     const lignes = await page.locator('#fiche-historique .ligne').allTextContents();
     assert.equal(lignes.length, 5, `5 lignes d’historique, obtenu ${lignes.length}`);
-    const attendu = [['Pack 7 jours', '30000'], ['Pack 7 jours', '60000'], ['Reçu', '40000'], ['Reçu', '0'], ['Reçu', '-15000']];
+    const attendu = [['Reçu', '-15000'], ['Reçu', '0'], ['Reçu', '40000'], ['Pack 7 jours', '60000'], ['Pack 7 jours', '30000']];
     lignes.forEach((txt, i) => {
       assert.ok(txt.includes(attendu[i][0]), `ligne ${i} : ${txt}`);
       const m = txt.match(/solde\s\u2066?(-?[\d\s\u00A0]+)\sDA/);
@@ -586,7 +586,7 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     const nadiaId = await idClient('Nadia Boutique');
     assert.equal(await page.locator(`#client-${nadiaId}`).count(), 0, 'Nadia a une avance : pas dans Dettes');
     assert.equal(await page.locator('#client-cli_karim').count(), 1);
-    const ordre = await page.locator('#zone-clients > ul .ligne').evaluateAll((n) => n.map((x) => x.id));
+    const ordre = await page.locator('#clients-liste > ul .ligne').evaluateAll((n) => n.map((x) => x.id));
     assert.deepEqual(ordre.filter((i) => i.startsWith('client-')), ['client-cli_karim', 'client-cli_studio'], 'tri : plus grosse dette d’abord');
     await controlesMiseEnPage(page);
     await capture(page, 'cl-12-dettes');
@@ -609,6 +609,8 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await page.locator('#filtre-tous').click();
     await page.locator('#recherche-client').fill('kar');
     await page.locator('#client-cli_karim').waitFor();
+    // lot 15 : la recherche se fait après une courte pause de frappe (liste complète lue une fois) → on attend le filtrage
+    await page.locator('#client-cli_studio').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#client-cli_studio').count(), 0);
     await page.locator('#recherche-client').fill('0555');                    // téléphone de Nadia
     await page.locator(`#client-${nadiaId}`).waitFor();
@@ -618,6 +620,7 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await page.locator('#recherche-client').fill('');
     await page.locator('#filtre-studio').click();
     await page.locator('#client-cli_studio').waitFor();
+    await page.locator('#client-cli_karim').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#client-cli_karim').count(), 0);
     await page.locator('#tri-clients').selectOption('solde');
 

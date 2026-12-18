@@ -940,6 +940,8 @@ Toutes les fonctions : (1) valident avec `core/validation` (une erreur lève `Er
 | `chargerLignesOuvertes(clientId?)` / `chargerSponsorsOuverts()` / `chargerSponsorOuvert(id)` | sponsorsOuverts et lignesSponsorOuvert (`clientId ==`, `statut in` vivants, `statut == 'estime'`, `sponsorId ==` : index simples) ; refus de lecture ⇒ vide (D20). `chargerAccueil` et `chargerFicheClient` y ajoutent `sponsorsOuverts`, `lignesSo` (et `lignesOuvertes` pour la fiche) |
 | `chargerClients()` | clients (tous, triés côté client par `nomRecherche`) |
 | `chargerFicheClient(clientId)` | client ; opérations, ventes, encaissements et réclamations `where clientId ==` triés par `date desc` |
+| `chargerEnteteFiche(clientId)` / `fluxClient(col, clientId, {filtre})` (lot 15) | client + sponsors ouverts ; puis flux à curseur `clientId ==`, `date ↓, createdAt ↓` (réclamations : `date ↓`), documents marqués `__col` (§15). `chargerFicheClient` reste pour reçu, relevé, offres complètes et formulaires |
+| `fluxClients({studio, tri, archives})` / `compterClients({studio, archives})` / `chargerClientsNonSoldes()` (lot 15) | liste Clients à curseur (§15) ; nombre par `count()` ; clients `soldeDzd != 0` (Qui me doit ?, filtre Dettes) |
 | `chargerCaisses(reglages)` | encaissements, dépenses, achatsUsd, mouvementsCaisse `date ≥ depuis` ; opérations `jourExecution ≥ depuis` |
 | `chargerPeriode(du, au)` | opérations `jourExecution` dans la période ; ventes, dépenses, encaissements `date` dans la période |
 | `chargerPub()` | comptesPub, pixels, pubPaiements (les 50 derniers) |
@@ -1248,3 +1250,48 @@ Non repris : réservations du site client (`studio-site-sync.js`, `studio-crm-li
 **Accueil** : une seule ligne « À faire » (`afaire.studio`, priorité 6) résume rendez-vous du jour / demain, rendez-vous proches (≤ J+2) avec solde, remises en retard ou sous 2 jours. Les 5 chiffres ne changent pas. Une panne de lecture du studio ne bloque pas l'accueil.
 
 **Lectures bornées** (aucun index composé) : rendez-vous de la période affichée (`date` entre `du` et `au`, 500 max) ; shootings ouverts + remises du mois ; accueil : rendez-vous de J à J+2 et shootings ouverts.
+
+---
+
+## 15. Pagination à curseur (lot 15) — « on ne lit jamais la page 2 avant de l'ouvrir »
+
+**Décision** : toute liste affiche au plus 7 éléments puis « Voir 7 de plus ». Pour les listes qui grossissent sans limite (catégorie A), on ne lit plus toute la collection : la requête lit **8 documents** (7 affichés + 1 pour savoir s'il en reste), et le lot suivant **seulement au clic**, à partir du dernier document lu (`orderBy` + `startAfter` + `limit`). Les pages déjà lues ne sont jamais relues ; une nouvelle lecture ne repart de zéro que si un filtre change ou après une écriture (rechargement de l'écran). Les totaux portent toujours sur l'ensemble filtré, calculés par le serveur (`count()` / `sum()`, aucun document téléchargé) ou par une lecture bornée séparée.
+
+```
+écran ──► listeCurseur (ui/pagination.js) ── clic « Voir 7 de plus » ──┐
+              │ dessine items, compteur, bouton / « Réessayer »          │
+              ▼                                                          ▼
+          creerPaginateur (core/pagination-curseur.js) : items[], encore, erreur, suivante()
+              │  1 flux  = liste simple        n flux + comparer = fusion triée (fiche client)
+              ▼
+          creerFlux(lirePage, {lot = 8, filtre})  ── tampon : le 8e document attend le prochain clic
+              ▼
+          lecteurFirestore (data/pagination-curseur.js) : where + orderBy + startAfter(dernier) + limit(n)
+              └─ index composé absent (failed-precondition) au 1er lot → lecture simple (where seul) une fois,
+                 triée ici, puis pages servies depuis la mémoire (lecteurAvecRepli)
+          totaux(collection, where, {sommes}) → count()/sum() côté serveur
+```
+
+- **Logique pure** (`src/core/pagination-curseur.js`, testée sans Firestore) : `creerFlux`, `enchainerFlux` (deux sources l'une après l'autre), `creerPaginateur` (une seule lecture en cours ; une erreur réseau garde les lignes déjà là et « Réessayer » reprend au même curseur ; `suivante()` ne rejette jamais), `pagesMemoire` (liste déjà en mémoire), `lecteurAvecRepli`, `comparerRecentsDabord` (date ↓, createdAt ↓, id ↓).
+- **Filtre local** (`creerFlux({filtre})`) : pour ce que la requête ne peut pas filtrer (archivés, studio hors tri par nom). Lots de 20 par défaut, 8 quand le filtre écarte peu. Au pire (filtre très rare) on lit jusqu'à remplir la page : jamais plus que l'ancienne lecture complète.
+- **Instrumentation** : `statsLectures` (`globalThis.__hichemLectures`) compte les documents lus par collection ; le test `tests/e2e/ui-pagination-curseur.test.mjs` prouve 8 lectures à l'ouverture pour une liste de 30, puis 8 de plus au clic (Clients, fiche client, Historique).
+
+**Écrans migrés (lecture à curseur)**
+
+| Écran | Requête | Totaux |
+|---|---|---|
+| Fiche client › historique | fusion de 3 flux `clientId ==`, `date ↓, createdAt ↓` (opérations, ventes, encaissements) + sponsors ouverts et solde d'ouverture (petite liste en mémoire) ; plus récent d'abord ; solde après chaque ligne calculé en remontant depuis `client.soldeDzd` (`core/debts.soldesDepuisFin`) | contrôle « écart de solde » affiché seulement quand tout l'historique est lu |
+| Fiche client › Détails (reçus, réclamations) | mêmes flux, lus **à l'ouverture** de « Détails » | — |
+| Fiche client › reçu, relevé, offres | lecture complète du client (`chargerFicheClient`) **seulement au clic** (offres : immédiat si tous les sponsorings sont déjà lus) | — |
+| Clients (Tous, Studio, sans recherche) | `nomRecherche ↑` (Studio : index existant) ; tri solde `soldeDzd ↓` ; ancienneté : `detteDepuis > ''` ↑ puis les autres par nom | nombre : `count()` (moins les archivés) |
+| Historique des sponsors | `date ≥ du`, `statut`/`plateforme`/`executePar ==`, `clientId in` (≤ 30, depuis la recherche par nom faite sur les clients en mémoire), `date ↓, createdAt ↓` | nombre, CA, problèmes : `count()`/`sum(prixDzd)` ; encaissé : `sum(montantDzd)` des encaissements de la période (des clients filtrés si recherche/dette) |
+| Argent › Reçu (responsable) | encaissements du mois, `date ↓, createdAt ↓` | jour et mois : `sum(montantDzd)`, `count()` |
+| Équipe › À vérifier › déjà vérifiées | `statut == 'verifie'`, `verifieLe ↓`, `limit 7` | — |
+
+**Repli « borné »** (Historique) : si plus de 30 clients correspondent à la recherche / au filtre « dette », ou si un index n'est pas encore publié, on revient à l'ancienne lecture (500 sponsorings de la période au plus, filtres et totaux ici). Changement de sens assumé : « Encaissé » = argent reçu sur la période (des clients cherchés), et non plus « des seuls clients présents dans la liste filtrée » quand un filtre statut / plateforme / exécutant est actif.
+
+**Listes gardées en lecture complète (catégories B et C)** et pourquoi :
+- *Bornées par nature* (B, affichage 7 par 7) : sponsorings « lancés » à vérifier (sélection « Tout »), sponsors ouverts vivants, RH, alertes, studio (période ≤ 500), comptes pub, utilisateurs, équipe.
+- *Besoin de tout l'ensemble* (C) : Qui me doit ? (compteurs dettes / retards / promesses / avances → seulement les clients `soldeDzd ≠ 0`, plus les clients à jour) ; filtre Dettes et « À relancer » (clients qui doivent seulement) ; Argent › Dépensé (dépenses du mois seulement : catégories, budgets, paie) ; Mon encaissé (ses reçus de la semaine / du mois) ; Suivi des frais (période) ; Clients rentables, Résultat (calculs sur la période) ; **caisses** (`chargerCaisses` : tout depuis `caisses.depuis`, nécessaire aux soldes — à remplacer plus tard par des `sum()` par caisse) ; liste complète des clients pour la recherche par nom et le champ « Client » (une lecture par écran qui en a besoin).
+
+**Index ajoutés** (`firestore.indexes.json`, à publier) : operations (clientId, date ↓, createdAt ↓), (date ↓, createdAt ↓), (statut | plateforme | executePar, date ↓, createdAt ↓), (statut | plateforme | executePar | clientId, date ↑) pour les compteurs, (statut, verifieLe ↓) ; ventes (clientId, date ↓, createdAt ↓) ; encaissements (clientId, date ↓, createdAt ↓), (date ↓, createdAt ↓), (clientId, date ↑). Tant qu'ils ne sont pas publiés, les écrans fonctionnent par repli (lecture simple ou bornée) : rien ne casse, seulement plus de lectures.

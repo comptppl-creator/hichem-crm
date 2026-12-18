@@ -8,6 +8,8 @@ import { bornesMois, moisDe, ajouterJours } from '../core/dates.js';
 import { depuisFirestore, traduireErreur, lireAvecRepli } from './outils.js';
 import { lignesEnDette } from '../core/sponsors-ouverts.js';
 import { estErreurMetier } from '../core/erreurs.js';
+import { lecteurFirestore, fluxFirestore, totaux } from './pagination-curseur.js';
+import { comparerRecentsDabord, creerFlux, enchainerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
 
 function sansDoublons(...listes) {
   const m = new Map();
@@ -94,6 +96,50 @@ export async function chargerClients() {
 }
 
 /**
+ * Liste des clients lue page par page (lot 15) — écran Clients sans recherche, filtres « Tous » et « Studio ».
+ * tri 'nom' : nomRecherche ↑ (Studio : index existant studio + nomRecherche) ; 'solde' : soldeDzd ↓ ;
+ * 'anciennete' : d'abord ceux qui doivent, dette la plus ancienne en premier (detteDepuis ↑), puis les autres par nom.
+ * Les archivés (rares) et, hors tri par nom, le filtre Studio sont écartés après lecture (filtre local).
+ */
+export function fluxClients({ studio = false, tri = 'nom', archives = false } = {}) {
+  const garder = (c) => (archives || !c.archive) && (!studio || c.studio === true);
+  const doit = (c) => Number.isSafeInteger(c.soldeDzd) && c.soldeDzd > 0 && !!c.detteDepuis;
+  if (tri === 'solde') return fluxFirestore('clients', { orderBy: [['soldeDzd', 'desc']] }, { filtre: garder, lot: studio ? null : LOT_PAGE });
+  if (tri === 'anciennete') {
+    return enchainerFlux([
+      fluxFirestore('clients', { where: [['detteDepuis', '>', '']], orderBy: [['detteDepuis', 'asc']] }, { filtre: (c) => garder(c) && doit(c) }),
+      fluxFirestore('clients', { orderBy: [['nomRecherche', 'asc']] }, { filtre: (c) => garder(c) && !doit(c) }),
+    ]);
+  }
+  if (studio) {
+    const where = [['studio', '==', true]];
+    return fluxFirestore('clients', { where, orderBy: [['nomRecherche', 'asc']],
+      repli: { where, trier: (l) => [...l].sort((a, b) => String(a.nomRecherche ?? '').localeCompare(String(b.nomRecherche ?? ''))) } },
+    { filtre: archives ? null : (c) => !c.archive, lot: LOT_PAGE });
+  }
+  // Les archivés sont rares : lot normal de 8 (un lot de plus seulement si des archivés tombent dans la page).
+  return fluxFirestore('clients', { orderBy: [['nomRecherche', 'asc']] }, { filtre: archives ? null : (c) => !c.archive, lot: LOT_PAGE });
+}
+
+/** Nombre de clients (Tous ou Studio, avec ou sans archivés) compté par le serveur, sans lire les fiches. */
+export async function compterClients({ studio = false, archives = false } = {}) {
+  const base = studio ? [['studio', '==', true]] : [];
+  const [tous, archives_] = await Promise.all([
+    totaux('clients', base), archives ? { n: 0 } : totaux('clients', [...base, ['archive', '==', true]]),
+  ]);
+  return Math.max(0, tous.n - archives_.n);
+}
+
+/**
+ * Clients qui doivent ou ont une avance (soldeDzd ≠ 0) : « Qui me doit ? » et filtre Dettes (lot 15). Les clients à jour
+ * (souvent la majorité) ne sont pas lus. Index automatique (un seul champ).
+ */
+export async function chargerClientsNonSoldes() {
+  const clients = await repos.clients.list({ where: [['soldeDzd', '!=', 0]] });
+  return { clients: clients.sort((a, b) => String(a.nomRecherche ?? '').localeCompare(String(b.nomRecherche ?? ''))) };
+}
+
+/**
  * Sponsorings utiles au filtre « À renouveler » : ceux commencés depuis 60 jours (campagnes en cours ou récemment
  * finies) + tous ceux qui ne sont pas terminés (dont les commandes déjà passées pour renouveler).
  */
@@ -117,6 +163,32 @@ export async function chargerFicheClient(clientId) {
     chargerLignesOuvertes(clientId),
   ]);
   return { client, operations, ventes, encaissements, reclamations, ...ouverts };
+}
+
+/**
+ * Fiche client paginée (lot 15) : seulement le client et ses sponsors ouverts (petite liste) ; les opérations,
+ * ventes, encaissements et réclamations se lisent par pages avec fluxClient (7 à la fois, curseur).
+ * `chargerFicheClient` (tout lire) reste pour les actions explicites : reçu, relevé, formulaires.
+ */
+export async function chargerEnteteFiche(clientId) {
+  const [client, ouverts] = await Promise.all([repos.clients.get(clientId), chargerLignesOuvertes(clientId)]);
+  return { client, ...ouverts };
+}
+
+/**
+ * Flux d'une collection d'un client, du plus récent au plus ancien (date ↓, createdAt ↓).
+ * Index composé (clientId, date ↓, createdAt ↓) ; s'il n'est pas publié : lecture simple `clientId ==` puis tri ici.
+ * Réclamations : (clientId, date ↓), index existant. Chaque document porte `__col` (nom de sa collection).
+ * `options.filtre` : filtre local (ex. sponsorings en problème écartés).
+ */
+export function fluxClient(col, clientId, options = {}) {
+  const where = [['clientId', '==', clientId]];
+  const orderBy = col === 'reclamations' ? [['date', 'desc']] : [['date', 'desc'], ['createdAt', 'desc']];
+  const lire = lecteurFirestore(col, { where, orderBy, repli: { where, trier: (l) => [...l].sort(comparerRecentsDabord) } });
+  return creerFlux(async (n) => {
+    const r = await lire(n);
+    return { ...r, docs: r.docs.map((x) => ({ ...x, __col: col })) };
+  }, options);
 }
 
 export async function chargerCaisses(reglages) {

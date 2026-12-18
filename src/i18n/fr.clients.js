@@ -166,7 +166,7 @@ export default {
 
   // Historique
   'fiche.historique': 'Historique',
-  'fiche.historique_aide': 'Du plus ancien au plus récent, avec le solde après chaque ligne.',
+  'fiche.historique_aide': 'Du plus récent au plus ancien, avec le solde après chaque ligne.',
   'fiche.historique_vide': 'Rien pour le moment',
   'fiche.h_ouverture': 'Solde de départ',
   'fiche.h_recu': 'Reçu ({caisse})',
@@ -187,6 +187,7 @@ export default {
 
   // Offres du client
   'fiche.offres': 'Offres achetées',
+  'fiche.offres_voir': 'Voir les offres de ce client',
   'fiche.offres_vide': 'Aucun sponsoring pour le moment',
   'fiche.offre_detail': '{n} fois · {total} · dernière le {date}',
 

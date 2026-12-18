@@ -77,7 +77,8 @@ export async function afficher(conteneur, ctx) {
       const entre = { where: [['date', '>=', p.du], ['date', '<=', p.au]] };
       const d = partie === 'paiements'
         // Équipe (D21) : seulement SES encaissements (createdBy) ; les dettes des clients restent visibles (relances).
-        ? { clients: (await ch.chargerClients()).clients,
+        // Lot 15 : seulement les clients qui doivent ou ont une avance (les compteurs et totaux portent sur eux).
+        ? { clients: (await ch.chargerClientsNonSoldes()).clients,
           encaissements: ((l) => (admin ? l : encaissementsDe(l, ctx.session?.uid ?? null)))(await repos.encaissements.list(entre)) }
         : { depenses: await repos.depenses.list(entre) };
       if (!actif) return;

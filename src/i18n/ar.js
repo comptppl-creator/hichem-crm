@@ -66,6 +66,8 @@ export default {
   'commun.formulaire_erreurs': 'صحّح الخانات المعلّمة بالأحمر.',
   'commun.voir_plus': 'عرض {n} إضافية',
   'commun.affiches': 'عرض {n} من {total}',
+  'commun.affiches_n': 'عرض {n}',
+  'commun.suite_erreur': 'تعذر تحميل البقية.',
   'commun.enregistre': 'تم الحفظ.',
   'commun.bonjour': 'مرحبا {nom}',
   'commun.details': 'التفاصيل',
