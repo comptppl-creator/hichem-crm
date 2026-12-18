@@ -64,6 +64,8 @@ export default {
   'commun.envoi': 'جارٍ الحفظ…',
   'commun.erreur_titre': 'حدث خطأ',
   'commun.formulaire_erreurs': 'صحّح الخانات المعلّمة بالأحمر.',
+  'commun.voir_plus': 'عرض {n} إضافية',
+  'commun.affiches': 'عرض {n} من {total}',
   'commun.enregistre': 'تم الحفظ.',
   'commun.bonjour': 'مرحبا {nom}',
   'commun.details': 'التفاصيل',
