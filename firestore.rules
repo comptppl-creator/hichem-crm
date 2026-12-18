@@ -606,6 +606,145 @@ service cloud.firestore {
       allow read, write: if estAdmin();
     }
 
+    // =====================================================================
+    // Section Studio (lot 11, ARCHITECTURE §14) : rendez-vous studio, shooting produits.
+    //  - Équipe : lecture, création, modification ; admin seul : suppression (sans versement ni vente).
+    //  - Les versements sont des ENCAISSEMENTS (collection existante) écrits dans la même transaction ;
+    //    la vente (dette + CA) est créée quand la prestation est rendue (D20).
+    //  - Anti-chevauchement : vérifié par l'application dans une transaction qui relit l'index du jour
+    //    rdvStudioJours/{jour} ; garde-fou ici : tout rendez-vous actif doit figurer dans cet index avec
+    //    les mêmes minutes (écrit dans le même lot), un annulé ne doit pas y figurer, et l'option
+    //    « un seul rendez-vous par jour » limite l'index à une entrée.
+    // =====================================================================
+    function STATUTS_RDV() { return ['confirme', 'termine', 'annule']; }
+    function STATUTS_SHOOTING() { return ['a_faire', 'shooting_fait', 'retouche', 'livre']; }
+    function cheminStudioReglages() { return /databases/$(database)/documents/studioReglages/general; }
+    function cheminJourStudio(j) { return /databases/$(database)/documents/rdvStudioJours/$(j); }
+    function studioUnParJour() {
+      return exists(cheminStudioReglages()) && get(cheminStudioReglages()).data.get('unParJour', false) == true;
+    }
+    // Un versement = trace d'un encaissement du même client et du même montant, écrit dans le même lot.
+    function versementStudio(v, clientId) {
+      let chemin = /databases/$(database)/documents/encaissements/$(v.encaissementId);
+      return v.keys().hasOnly(['encaissementId', 'montantDzd', 'date', 'caisse'])
+          && v.encaissementId is string && entierStrict(v.montantDzd) && estJour(v.date) && v.caisse in CAISSES()
+          && existsAfter(chemin) && getAfter(chemin).data.clientId == clientId
+          && getAfter(chemin).data.montantDzd == v.montantDzd;
+    }
+    function versementsCreation(d) {
+      return d.versements.size() == 0 || (d.versements.size() == 1 && versementStudio(d.versements[0], d.clientId));
+    }
+    // Modification : liste inchangée, ou UN versement ajouté à la fin (l'admin peut corriger librement).
+    function versementsMaj(admin, n, a) {
+      let na = a.versements.size();
+      return admin || n.versements == a.versements
+          || (n.versements.size() == na + 1 && (na == 0 || n.versements[0:na] == a.versements)
+              && versementStudio(n.versements[na], n.clientId));
+    }
+    // La vente est posée une fois (prestation rendue), pour ce client et ce prix ; ensuite prix et client figés.
+    function venteStudioMaj(admin, n, a) {
+      return admin || n.venteId == a.venteId && (a.venteId == null || (n.prixDzd == a.prixDzd && n.clientId == a.clientId))
+          || (a.venteId == null && venteStudioPosee(n));
+    }
+    function venteStudioPosee(n) {
+      let chemin = /databases/$(database)/documents/ventes/$(n.venteId);
+      return n.venteId is string && existsAfter(chemin)
+          && getAfter(chemin).data.clientId == n.clientId && getAfter(chemin).data.prixDzd == n.prixDzd;
+    }
+    // Champs communs (rendez-vous et shooting).
+    function studioCommunValide(d) {
+      return d.clientId is string && d.clientId.size() > 0 && d.clientId.size() <= 128
+          && texte(d.clientNom, 80) && texte(d.telephone, 30) && entierPos(d.prixDzd)
+          && d.versements is list && d.versements.size() <= 50 && idOuNull(d.venteId) && texte(d.note, 300);
+    }
+    function studioMaj(admin, n, a) {
+      return versementsMaj(admin, n, a) && venteStudioMaj(admin, n, a)
+          && (admin || n.clientId == a.clientId || a.versements.size() == 0);
+    }
+    function rdvValide(d) {
+      let champs = ['clientId', 'clientNom', 'telephone', 'date', 'heure', 'dureeMin', 'debut', 'fin', 'type', 'prixDzd',
+                    'versements', 'statut', 'venteId', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs) && studioCommunValide(d)
+          && estJour(d.date) && estHeure(d.heure)
+          && d.debut is int && d.debut == int(d.heure[0:2]) * 60 + int(d.heure[3:5]) && d.debut < 1440
+          && d.dureeMin is int && d.dureeMin >= 15 && d.dureeMin <= 720
+          && d.fin == d.debut + d.dureeMin && d.fin <= 1440
+          && texte(d.type, 60) && d.statut in STATUTS_RDV();
+    }
+    // L'index du jour (après écriture) reflète le rendez-vous : présent avec les mêmes minutes, ou absent s'il est annulé.
+    function rdvIndexe(id, d) {
+      let chemin = cheminJourStudio(d.date);
+      return d.statut == 'annule'
+        ? (!existsAfter(chemin) || !(id in getAfter(chemin).data.creneaux))
+        : (existsAfter(chemin) && getAfter(chemin).data.creneaux.get(id, null) == {'debut': d.debut, 'fin': d.fin});
+    }
+    function rdvRetireDe(id, jour) {
+      let chemin = cheminJourStudio(jour);
+      return !existsAfter(chemin) || !(id in getAfter(chemin).data.creneaux);
+    }
+    function rdvCreation(role, id, d) {
+      return role in ['admin', 'equipe'] && sourceValide() && metaCreationSelonSource() && rdvValide(d)
+          && d.statut == 'confirme' && d.venteId == null && versementsCreation(d) && rdvIndexe(id, d);
+    }
+    function rdvMaj(role, id, n, a) {
+      let admin = role == 'admin';
+      return role in ['admin', 'equipe'] && rdvValide(n) && metaMaj()
+          && (a.statut != 'termine' || n.statut == 'termine' || admin)
+          && studioMaj(admin, n, a) && rdvIndexe(id, n)
+          && (n.date == a.date || a.statut == 'annule' || rdvRetireDe(id, a.date));
+    }
+    match /rdvStudio/{id} {
+      allow read: if estEquipe();
+      allow create: if rdvCreation(roleActif(), id, nouv());
+      allow update: if rdvMaj(roleActif(), id, nouv(), anc());
+      allow delete: if estAdmin() && anc().versements.size() == 0 && anc().venteId == null
+                    && (anc().statut == 'annule' || rdvRetireDe(id, anc().date));
+    }
+
+    // Index des créneaux d'un jour : {creneaux: {rdvId: {debut, fin}}}. Une entrée changée à la fois.
+    function jourStudioValide(d) {
+      return d.keys().hasOnly(['creneaux', 'updatedAt', 'updatedBy']) && d.creneaux is map
+          && d.updatedBy == request.auth.uid && ms(d.updatedAt);
+    }
+    match /rdvStudioJours/{jour} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && estJour(jour) && jourStudioValide(nouv()) && nouv().creneaux.size() <= 1;
+      allow update: if estEquipe() && jourStudioValide(nouv()) && nouv().creneaux.size() <= 48
+                    && nouv().creneaux.diff(anc().creneaux).affectedKeys().size() <= 1
+                    && (nouv().creneaux.size() <= 1 || nouv().creneaux.size() < anc().creneaux.size() || !studioUnParJour());
+      allow delete: if estAdmin();
+    }
+
+    function shootingValide(d) {
+      let champs = ['clientId', 'clientNom', 'telephone', 'produit', 'dateShooting', 'dateRemise', 'prixDzd', 'versements',
+                    'statut', 'livreLe', 'venteId', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs) && studioCommunValide(d)
+          && texteRequis(d.produit, 80) && estJour(d.dateRemise)
+          && (d.dateShooting == null || (estJour(d.dateShooting) && d.dateShooting <= d.dateRemise))
+          && d.statut in STATUTS_SHOOTING() && (d.livreLe == null || estJour(d.livreLe));
+    }
+    function shootingMaj(role, n, a) {
+      return role in ['admin', 'equipe'] && shootingValide(n) && metaMaj() && studioMaj(role == 'admin', n, a);
+    }
+    match /shootingsStudio/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && sourceValide() && metaCreationSelonSource() && shootingValide(nouv())
+                    && nouv().venteId == null && versementsCreation(nouv());
+      allow update: if shootingMaj(roleActif(), nouv(), anc());
+      allow delete: if estAdmin() && anc().versements.size() == 0 && anc().venteId == null;
+    }
+
+    // Réglages du studio (heures d'ouverture, durée par défaut, un seul rendez-vous par jour).
+    match /studioReglages/{docId} {
+      allow read: if estEquipe();
+      allow write: if estAdmin() && docId == 'general'
+                   && nouv().keys().hasOnly(['ouverture', 'fermeture', 'dureeDefautMin', 'unParJour', 'updatedAt', 'updatedBy'])
+                   && estHeure(nouv().ouverture) && estHeure(nouv().fermeture) && nouv().fermeture > nouv().ouverture
+                   && nouv().dureeDefautMin is int && nouv().dureeDefautMin >= 15 && nouv().dureeDefautMin <= 720
+                   && nouv().unParJour is bool
+                   && nouv().updatedBy == request.auth.uid && ms(nouv().updatedAt);
+    }
+
     // Tout le reste est interdit.
     match /{document=**} {
       allow read, write: if false;
