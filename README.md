@@ -16,6 +16,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Inventaire de l'ancien CRM
 - [x] Architecture (`docs/ARCHITECTURE.md`) + règles Firestore
 - [x] Logique métier (dettes, caisses, dépenses, achats USD, comptes pub, sponsoring, paie, primes, accueil) + tests unitaires
+- [x] Section RH (Équipe › RH, admin) : dossiers, congés, alertes
 - [x] Couche Firestore + tests sur émulateur
 - [x] Règles de sécurité + tests de règles (autorisé ET refusé) + revue de failles
 - [x] Import de l'ancien CRM (module, tests unitaires, test sur émulateur, script de contrôle)

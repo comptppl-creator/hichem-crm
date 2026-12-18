@@ -28,15 +28,17 @@ import frArgent from './fr.argent.js';
 import frPub from './fr.pub.js';
 import frEquipe from './fr.equipe.js';
 import frReglages from './fr.reglages.js';
+import frRh from './fr.rh.js';
 import arClients from './ar.clients.js';
 import arArgent from './ar.argent.js';
 import arPub from './ar.pub.js';
 import arEquipe from './ar.equipe.js';
 import arReglages from './ar.reglages.js';
+import arRh from './ar.rh.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frRh };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arRh };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

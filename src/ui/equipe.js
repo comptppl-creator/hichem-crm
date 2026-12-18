@@ -30,9 +30,10 @@ import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance } from '../
 import { validerReclamation } from '../core/validation.js';
 import { signalement } from './signalement.js';
 import { ecranEvaluation } from './equipe-evaluation.js';
+import { ecranRh } from './equipe-rh.js';
 import { primesPourPaie, reglageEvaluation } from '../core/evaluation-primes.js';
 
-const SOUS_ADMIN = new Set(['paie', 'primes', 'evaluation']);
+const SOUS_ADMIN = new Set(['paie', 'primes', 'evaluation', 'rh']);
 
 // -----------------------------------------------------------------------------
 // Chargement paresseux de la couche data
@@ -127,6 +128,7 @@ const ECRANS = {
   paie: ecranPaie,
   primes: ecranPrimes,
   evaluation: ecranEvaluation,
+  rh: ecranRh,
 };
 
 export async function afficher(conteneur, ctx) {
@@ -160,7 +162,7 @@ async function ecranAccueil(conteneur, ctx) {
     ['reclamations', 'equipe.recl.titre', 'equipe.recl.resume'],
     ['performance', 'equipe.perf.titre', 'equipe.perf.resume'],
   ];
-  if (ctx.estAdmin) entrees.push(['paie', 'equipe.paie.titre', 'equipe.paie.resume'], ['primes', 'equipe.primes.titre', 'equipe.primes.resume']);
+  if (ctx.estAdmin) entrees.push(['paie', 'equipe.paie.titre', 'equipe.paie.resume'], ['primes', 'equipe.primes.titre', 'equipe.primes.resume'], ['rh', 'rh.titre', 'rh.resume']);
   return monter(conteneur, ctx, {
     titre: t('menu.equipe'), sousTitre: t('equipe.sous_titre'), retour: null,
     charger: (d) => d.repos.services.list({ where: [['jour', '==', ctx.today()]] }),
