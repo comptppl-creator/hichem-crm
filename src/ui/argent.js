@@ -105,6 +105,8 @@ function panneau({ libelle, id, enfants }) {
 // Écran
 // -----------------------------------------------------------------------------
 export async function afficher(conteneur, ctx) {
+  // Suivi des paiements et des frais (lecture seule) : sous-écrans dans src/ui/suivi-argent.js.
+  if (ctx.route?.sous === 'paiements' || ctx.route?.sous === 'frais') return (await import('./suivi-argent.js')).afficher(conteneur, ctx);
   let actif = true;
   let reglages = ctx.reglages;
   const admin = !!ctx.estAdmin;
@@ -117,7 +119,10 @@ export async function afficher(conteneur, ctx) {
 
   const entete = (recharger) => C.titreEcran(t('menu.argent'), {
     sousTitre: t('argent.question'),
-    actions: [C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: recharger, id: 'btn-actualiser' })],
+    actions: [
+      C.lienBouton({ libelle: t('suivi.bouton_paiements'), lien: '#/argent/paiements', variante: 'secondaire', id: 'lien-suivi-paiements' }),
+      C.lienBouton({ libelle: t('suivi.bouton_frais'), lien: '#/argent/frais', variante: 'secondaire', id: 'lien-suivi-frais' }),
+      C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: recharger, id: 'btn-actualiser' })],
   });
 
   const charger = async () => {
