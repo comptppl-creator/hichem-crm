@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0E5E52">
+  <meta name="theme-color" content="#4F46E5">
   <meta name="color-scheme" content="light">
   <meta name="description" content="CRM Hichem Sponsor">
   <meta name="robots" content="noindex, nofollow">
@@ -11,10 +11,13 @@
   <!-- CSP (GitHub Pages n'envoie pas d'en-têtes : balise meta). Scripts : ce site + SDK Firebase figé sur gstatic
        (+ apis.google.com et l'iframe *.firebaseapp.com que Firebase Auth charge sur mobile). Réseau : API Google
        (Firestore, Auth) et émulateurs locaux. Aucun script en ligne n'est autorisé. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com http://127.0.0.1:8080 http://127.0.0.1:9099 http://localhost:8080 http://localhost:9099; frame-src https://new-crm-2027.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com http://127.0.0.1:8080 http://127.0.0.1:9099 http://localhost:8080 http://localhost:9099; frame-src https://new-crm-2027.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>Hichem Sponsor</title>
   <!-- Chemins RELATIFS uniquement : la page est servie par GitHub Pages sous /<dépôt>/ -->
   <link rel="icon" href="assets/icone.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800&display=swap">
   <link rel="stylesheet" href="assets/app.css">
   <link rel="modulepreload" href="src/ui/composants.js">
   <link rel="modulepreload" href="src/i18n/index.js">
