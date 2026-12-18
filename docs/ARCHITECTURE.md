@@ -1169,3 +1169,8 @@ Sous-écran de Clients, **admin seulement** : `#/clients?vue=rentables` (bouton 
 - **Seuil** : 10 % par défaut, choisi à l'écran (5, 10, 15, 20, 30). Un réglage facultatif `margeMinPct` (non écrit par l'application) est lu s'il existe ; la règle D7 (`margeMinDzdParUsd`, en DA par dollar) reste celle de la saisie d'un sponsoring.
 - **Lecture** (`data/clients-rentables.js`) : opérations dont `jourExecution ≥ début de période` (90 jours par défaut ; « depuis le début » lit tout) + clients. Pas d'index composé.
 - **Écran** (`ui/clients-rentables.js`) : `listePaginee` (7 à la fois, « Voir 7 de plus ») pour le classement et pour les ventes à marge faible ; un tap sur un client ouvre sa fiche.
+## Section RH (Équipe › RH, admin seulement)
+- Écran `#/equipe/rh` (liste, filtres actif/archivé, contrat, alertes, 7 à la fois) et `#/equipe/rh?emp={id}` (fiche : dossier, solde, congés). Code : `src/core/rh.js` (pur), `src/data/rh.js`, `src/ui/equipe-rh.js`.
+- Collections facultatives, **admin seulement (lecture comprise)** : `dossiersRh/{employeId}` (poste, contrat, dates, contacts, notes, `droitAnnuel` ; jamais supprimé) et `conges/{id}` (employeId, type annuel/maladie/sans_solde/autre, du, au, `jours` entier ouvré, note ; annulable).
+- Jours ouvrés = hors vendredi et samedi. Droit annuel 30 j par défaut. Seul le congé annuel entre dans le solde (année du début). Solde insuffisant ou chevauchement : avertissement avec « Enregistrer quand même », pas de blocage.
+- Alertes (fenêtre 30 j) : fin de contrat, contrat terminé, fin d'essai, anniversaire d'embauche, ≥ 3 jours d'absence dans le mois. Paie, absences et primes ne sont pas modifiées. Pas d'index composite requis.

@@ -61,7 +61,7 @@ export const ROUTES = {
 
 /** Sous-routes réservées à l'admin (« entrée/sous »). À compléter par chaque écran. */
 export const SOUS_ROUTES_ADMIN = new Set([
-  'equipe/paie', 'equipe/primes', 'equipe/evaluation',
+  'equipe/paie', 'equipe/primes', 'equipe/evaluation', 'equipe/rh',
   'reglages/taux', 'reglages/entreprise', 'reglages/budgets', 'reglages/passation', 'reglages/caisses', 'reglages/primes', 'reglages/utilisateurs',
   'reglages/membres', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle',
   'argent/dollars', 'argent/caisses', 'argent/resultat', 'argent/dollars-achat', 'argent/ajustement',

@@ -748,6 +748,49 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // =====================================================================
+    // RH (admin seulement, lecture comprise) : dossiersRh/{employeId} et conges/{id}.
+    // Données sensibles : l'équipe ne les lit pas. Un dossier n'est jamais supprimé ;
+    // un congé peut être annulé (supprimé) par l'admin.
+    // =====================================================================
+    function CHAMPS_DOSSIER_RH() {
+      return ['poste', 'contrat', 'dateEmbauche', 'finContrat', 'finEssai', 'telephone', 'urgence', 'notes',
+              'droitAnnuel', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'source'];
+    }
+    function jourOuNull(v) { return v == null || estJour(v); }
+    function dossierRhValide(d) {
+      return d.keys().hasOnly(CHAMPS_DOSSIER_RH())
+          && texte(d.get('poste', ''), 120) && texte(d.get('telephone', ''), 120) && texte(d.get('urgence', ''), 120)
+          && texte(d.get('notes', ''), 2000)
+          && d.get('contrat', '') in ['', 'CDI', 'CDD', 'Stage', 'Freelance', 'Essai']
+          && jourOuNull(d.get('dateEmbauche', null)) && jourOuNull(d.get('finContrat', null)) && jourOuNull(d.get('finEssai', null))
+          && (d.get('droitAnnuel', null) == null || (d.droitAnnuel is int && d.droitAnnuel >= 0 && d.droitAnnuel <= 365));
+    }
+    match /dossiersRh/{employeId} {
+      allow read: if estAdmin();
+      allow create: if estAdmin() && dossierRhValide(nouv()) && metaCreation();
+      allow update: if estAdmin() && dossierRhValide(nouv()) && metaMaj();
+      allow delete: if false;
+    }
+    function CHAMPS_CONGE() {
+      return ['employeId', 'type', 'du', 'au', 'jours', 'note',
+              'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'source'];
+    }
+    function congeValide(d) {
+      return d.keys().hasOnly(CHAMPS_CONGE()) && d.keys().hasAll(['employeId', 'type', 'du', 'au', 'jours'])
+          && texteRequis(d.employeId, 128)
+          && d.type in ['annuel', 'maladie', 'sans_solde', 'autre']
+          && estJour(d.du) && estJour(d.au) && d.au >= d.du
+          && d.jours is int && d.jours > 0 && d.jours <= 90
+          && texte(d.get('note', ''), 120);
+    }
+    match /conges/{id} {
+      allow read: if estAdmin();
+      allow create: if estAdmin() && congeValide(nouv()) && metaCreation();
+      allow update: if estAdmin() && congeValide(nouv()) && metaMaj();
+      allow delete: if estAdmin();
+    }
+
     // Tout le reste est interdit.
     match /{document=**} {
       allow read, write: if false;
