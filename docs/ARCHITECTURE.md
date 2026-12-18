@@ -46,6 +46,7 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │   │   ├── services.js         Fin de service et passation 16h-16h30
 │   │   ├── payroll.js          Fiche de paie mensuelle, avances, absences
 │   │   ├── bonuses.js          Tâches et primes (mode Équipe ou classique)
+│   │   ├── evaluation-primes.js Primes ÉVALUÉES : score /100, 4 paliers, plafond 15 % du bénéfice, historique (§7.20)
 │   │   ├── dashboard.js        Les 5 chiffres de l'accueil, cas à décider, liste « à faire »
 │   │   ├── csv.js              Exports CSV pour Excel (BOM, « ; », protection contre les formules)
 │   │   └── documents.js        Numéro, données de reçu / facture et relevé client imprimables
@@ -85,6 +86,7 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │       ├── argent.js           3 Argent
 │       ├── pub.js              4 Pub
 │       ├── equipe.js           5 Équipe
+│       ├── equipe-evaluation.js 5 Équipe › Évaluation des primes (admin, §7.20)
 │       └── reglages.js         6 Réglages (dont import)
 ├── tests/
 │   ├── unit/                   node --test : un fichier *.test.js par module de src/core et src/import
@@ -190,6 +192,7 @@ Légende des types : `int` entier ; `int≥0` ; `int>0` ; `str(n)` chaîne de n 
 | caisses | map | `{depuis: jour d'installation, liquideDzd:0, baridimobDzd:0, usdtCents:0}` | **Solde d'ouverture** des caisses au matin du jour `depuis`, qui sert aussi de verrou (§6.2) |
 | nomEntreprise | str(60) | `'Hichem Sponsor'` | En-tête des messages |
 | entreprise | map (facultatif) | absent | En-tête des reçus et relevés imprimés : `{ nom: str(60), telephone: str(30), adresse: str(120) }`, chaque champ facultatif (`''` pour effacer ; `nom` vide → `nomEntreprise`). Validé par `validerReglages`. Les règles Firestore n'imposent aucune liste de clés sur `settings/general` : aucun changement de règles. |
+| primesEvaluees | map | voir §7.20 | Primes évaluées : `{ pctBudget: int 0–15, primeMinDzd, primeMaxDzd: int, paliers: [4 × {min: int 0–100, primeDzd: int}] (croissants, dans [min, max]), postes: {employeId: 'gerante'\|'media_buyer'\|'aucun'}, palierMax: {gerante, media_buyer: int 1–4}, poids: {media_buyer: {qualite, productivite, assiduite}, gerante: {qualite, productivite, verifications, suivi, equipe, assiduite}} (somme 100 par poste), objectifs: {media_buyer, gerante: int ≥ 0}, partObjectifGerante, tauxErreurBon < tauxErreurMax, verifBas < verifHaut, penaliteAbsence, penaliteRetard: int 0–100, joursOuvres 1–31, ajustementMax 0–20, arrondiDzd 1–1000, utiliserPourPaie: bool (false) }`. Clé ajoutée par `fusionnerReglages` aux réglages déjà enregistrés (aucune migration) ; validée par `validerReglages`. |
 | budgetsDepenses | map (facultatif) | absent | Plafond mensuel par catégorie de dépense : `{ <categorie hors paie>: int ≥ 0 }` (`0` ou absent = pas de plafond). Sert à `budgetsCategories` (§7.9). |
 | updatedAt, updatedBy | | | |
 
@@ -337,6 +340,19 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 - `tachesPerf/{id}` (admin) : `employeId`, `date`, `nombre` int>0, `note`. Ce sont les tâches manuelles qui comptent pour les primes, en plus des sponsorings.
 - `paieMois/{AAAA-MM}` (admin) : `{figeLe: ms, figePar: uid, lignes: { [employeId]: FichePaie } }` (paie figée, §7.14).
 
+### 3.17bis `evaluationsPrimes/{AAAA-MM}` — primes évaluées (admin seulement, lecture comprise)
+| Champ | Type | Sens |
+|---|---|---|
+| mois | mois | = identifiant du document |
+| etat | `'brouillon'`\|`'valide'` | `valide` = mois **figé** |
+| saisies | map | `{ [employeId]: {retards: int 0–31, ajustement: int ±20 (borné à ±ajustementMax au calcul), justification: str(1000), exclusionsOps: id[] , exclusionsRecl: id[], justifieLe: ms?, justifieParUid: uid?} }` — saisies du responsable ; `exclusions*` = erreurs / réclamations déclarées **non imputables** (organisation) |
+| resultat | map? | `null` en brouillon ; à la validation : `resultatAFiger` (§7.20) = budget (`beneficeDzd`, `pctBudget`, `budgetDzd`, `totalCalculeDzd`, `totalFinalDzd`, `margeDzd`, `regle`, `plafonne`, `partConserveeDixiemes`), `paliers` utilisés et, par employé, mesures, scores, poids, note, palier, prime calculée et prime finale (entiers) |
+| valideLe, valideParUid | ms?, uid? | Validation (posés ensemble ; `valideParUid == request.auth.uid`) |
+| rouverture | map? | `{le, parUid, motif: str(300), ancienTotalDzd}` : dernière réouverture d'un mois validé |
+| createdAt, createdBy, updatedAt, updatedBy | | pas de champ `source` |
+
+Règles : lecture et écriture **admin seulement** (l'équipe, gérante comprise, ne voit pas les primes des autres) ; liste fermée de champs ; un document `valide` ne se modifie plus, sauf **réouverture** (`etat → brouillon` + `rouverture` avec motif et `parUid == request.auth.uid`) ; **jamais supprimé** (historique). La justification (≥ 10 caractères par employé) est exigée par `core` et `metier.validerEvaluationPrimes`, pas par les règles (elles ne parcourent pas une map). La sauvegarde JSON l'exporte ; l'import format N la compte sans la restaurer.
+
 ### 3.18 `journal/{id}` (ajout seul, lecture admin)
 `ts` ms, `uid`, `action` str(60) (ex. `operation.creer`), `col` str, `refId` str, `details` map (5 clés au plus, valeurs courtes). Aucune donnée sensible.
 
@@ -376,6 +392,7 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 | reclamations | équipe | équipe | équipe | admin |
 | employes, tachesPerf, absences | équipe | admin | admin | admin |
 | contratsPaie, avancesSalaire, paieMois | **admin** | admin | admin | admin |
+| evaluationsPrimes | **admin** | admin | admin (brouillon ; mois validé : réouverture tracée seulement) | — (jamais) |
 | journal | admin | équipe (uid = soi) | — | — |
 | imports | admin | admin | admin | admin |
 
@@ -765,6 +782,41 @@ Le réglage `primes.mode` choisit le calcul : `'equipe'` (défaut) ou `'classiqu
 Exemple (barème par défaut) : Ryma chef (own 100) avec Douaa (own 80, objectif 100) et Wissem (own 70, objectif 0) → points 250 → Ryma 8 000 ; Douaa : facteur 0,8 → 74 % → 5 920 ; Wissem : 50 % → 4 000.
 Exemple (mode classique, défauts) : 88 tâches × 1 700 = 149 600 → 0 ; 89 → 151 300 → 5 000 ; 148 → 251 600 → 8 000 ; 206 → 350 200 → 12 000. Encadrement (`actif`, tarif 100, barème 50 → 2 000 / 100 → 4 000, objectif 3 000) : descendants 40 + 30 tâches, objectifs 40 + 30 → 7 000 + 2 000 + 3 000 = 12 000.
 
+### 7.20 `evaluation-primes.js` — primes mensuelles évaluées (s'ajoute à §7.15, ne le remplace pas)
+Employés évalués : actifs, sans `sansPrime`, dont `primesEvaluees.postes[id]` vaut `gerante` ou `media_buyer` (défaut : Wissem gérante ; Douaa, Ryma, Ali media buyers juniors ; le dirigeant n'a pas de prime). Mois `AAAA-MM`, données du mois (jour d'exécution, date de réclamation, date d'absence).
+
+| Critère (score 0–100, entier) | Mesure (données du CRM) | Formule |
+|---|---|---|
+| qualite | `executes` = opérations de l'employé avec `jourExecution` dans le mois (tous statuts) ; `erreurs` = celles avec `nbErreurs > 0` **non exclues** + réclamations `executePar = id` (hors cible `compte`, non exclues, sans double compte avec une opération déjà en erreur) | `scoreInverse(erreurs×100/executes, tauxErreurBon, tauxErreurMax)` ; `executes = 0` → non mesurable |
+| productivite | `volume` = `bonuses.tachesParEmploye` (sponsorings réalisés + tâches manuelles, même comptage que §7.15) ; objectif = `employes.objectifMensuel`, sinon `objectifs[poste]`, sinon **relatif** (moyenne des media buyers ; × `partObjectifGerante` % pour la gérante) ; `objectifEffectif = arrondi(objectif × (joursOuvres − jours d'absence) / joursOuvres)` | `min(100, arrondi(volume×100/objectifEffectif))` ; objectif 0 → non mesurable |
+| assiduite | absences **non justifiées** (`absences.justifiee == false`), retards saisis | `max(0, 100 − penaliteAbsence×nj − penaliteRetard×retards)` ; une absence justifiée ne coûte rien (elle réduit seulement l'objectif) |
+| verifications (gérante) | sponsorings réalisés du mois (tous exécutants connus) vérifiés (`verifiePar`) | `scoreLineaire(%vérifiés, verifBas, verifHaut)` |
+| suivi (gérante) | réclamations du mois réglées / total | `arrondi(100×réglées/total)` ; 0 réclamation → non mesurable |
+| equipe (gérante) | moyenne des scores `productivite` des media buyers | `arrondi(moyenne)` |
+
+`scoreBrut = arrondi(Σ poids×score / Σ poids)` sur les critères **mesurables** (les poids des critères non mesurables sont redistribués) ; si aucun critère de travail (tout sauf l'assiduité) n'est mesurable → 0 (`manquants: ['aucune_mesure']`). `total = borne(scoreBrut + borne(ajustement, ±ajustementMax), 0, 100)`. `palier = palierDe(total, paliers, palierMax[poste])` (0 = sous le palier 1 → **pas de prime**) ; `primeCalculee = borne(paliers[palier−1].primeDzd, primeMin, primeMax)`.
+
+| Signature | Sémantique |
+|---|---|
+| `reglageEvaluation(reglages) → primesEvaluees` | défauts + document |
+| `posteDe(employe, pe) → 'gerante'\|'media_buyer'\|null` | |
+| `scoreLineaire(x, bas, haut)`, `scoreInverse(x, bon, max) → int` | linéaires bornés 0–100 |
+| `palierDe(total, paliers, palierMax) → 0..4` | seuils inclusifs |
+| `budgetPrimes(beneficeDzd, pct) → int` | `floor(bénéfice × pct / 100)`, 0 si bénéfice ≤ 0 |
+| `beneficeReelMois({operations, ventes, depenses}, mois) → {resultatDzd, primesPayeesDzd, beneficeDzd}` | `resultatPeriode` du mois + dépenses `prime` du mois (réintégrées : pas de circularité) |
+| `plafonner(lignes, budget, {primeMinDzd, arrondiDzd}) → {lignes[+primeFinaleDzd], totalCalculeDzd, totalFinalDzd, regle, plafonne, partConserveePct}` | Total ≤ budget → `aucune`. Budget ≥ Σ minimums garantis (`min(prime, primeMin)` des primes > 0) → `reduction_au_dessus_minimum` : `final = g + versLeBas(floor((p − g)(B − G)/(T − G)), arrondi)`. Sinon → `reduction_totale` : `final = versLeBas(floor(p×B/T), arrondi)` (le plafond prime sur le minimum). Garanties : Σ ≤ budget, `final ≤ p ≤ primeMax`, ordre conservé, entiers |
+| `evaluerEmployes({mois, employes, operations, reclamations, tachesPerf, absences, saisies, reglage}) → Ligne[]` | `Ligne = {employeId, nom, poste, mesures, scores, poids, scoreBrut, ajustement, total, palier, palierPlafonne, primeCalculeeDzd, manquants}` |
+| `evaluerMois({…, beneficeDzd}) → {mois, lignes[+primeFinaleDzd], budget}` | `budget = {beneficeDzd, pctBudget, budgetDzd, totalCalculeDzd, totalFinalDzd, margeDzd, regle, plafonne, partConserveePct}` |
+| `erreursValidation(evaluation, saisies) → [{employeId, code}]` | `justification_requise` (< `LONGUEUR_MIN_JUSTIFICATION` = 10 caractères), `aucun_employe` |
+| `validerSaisiesEvaluation(saisies)`, `normaliserSaisies(saisies, {anciennes, uid, now})` | contrôle / forme complète ; trace `justifieLe/ParUid` quand le texte change |
+| `resultatAFiger(evaluation, pe)` | objet simple à stocker (entiers) |
+| `primesPourPaie(doc) → Map\|null` | primes finales si `etat == 'valide'`, sinon `null` |
+| `historique(docs)` | mois décroissants : état, budget, total, lignes |
+
+Exemple (tests/unit/evaluation-primes.test.js, données fictives) : primes calculées 6 000 + 12 000 + 12 000 + 0 = 30 000 ; bénéfice 600 000 → budget 90 000, aucune réduction ; bénéfice 150 000 → budget 22 500, G = 7 500, part conservée 66,7 % → 4 800 / 8 800 / 8 800 / 0 = 22 400.
+**Paie** : si `primesEvaluees.utiliserPourPaie` (faux par défaut), la paie prend `primesPourPaie` du mois (0 tant que le mois n'est pas validé) à la place de `calculerPrimes`. Sinon rien ne change.
+**Écran** : `#/equipe/evaluation` (admin, `SOUS_ROUTES_ADMIN`), lien depuis Équipe › Primes (l'accueil d'Équipe garde ses 7 entrées). Écritures : `metier.enregistrerEvaluationPrimes(mois, saisies)`, `validerEvaluationPrimes(mois, {saisies, resultat})`, `rouvrirEvaluationPrimes(mois, motif)` (journal `primes.evaluation|valider|rouvrir`). Lecture : `chargements.chargerEvaluation(mois)` (= `chargerEquipe` + ventes et dépenses du mois + toutes les évaluations).
+
 ### 7.16 `dashboard.js`
 | Signature | Sémantique |
 |---|---|
@@ -810,7 +862,7 @@ Repo.update(id, patch) → Promise<void>              // ajoute updatedAt/By
 Repo.remove(id) → Promise<void>
 export const repos = { users, settings, clients, offres, operations, encaissements, ventes, depenses, achatsUsd,
   mouvementsCaisse, chargesFixes, comptesPub, pubPaiements, pixels, services, reclamations, employes,
-  contratsPaie, avancesSalaire, absences, tachesPerf, paieMois, journal, imports }
+  contratsPaie, avancesSalaire, absences, tachesPerf, paieMois, evaluationsPrimes, journal, imports }
 ```
 - `Doc = {id, ...data}`. Un `Timestamp` rencontré (donnée saisie à la main dans la console) est converti en ms.
 - Erreurs : `permission-denied` → `ErreurMetier('refuse')` ; `unavailable` → `('hors_ligne')` ; autre → `('inconnue', {cause})`.
@@ -883,7 +935,7 @@ Chaque fonction renvoie un objet nommé, par exemple `{clients, operations, enca
 
 - **Routeur** (`ui/app.js`) : `#/aujourdhui` (accueil), `#/clients`, `#/clients/{id}`, `#/argent`, `#/pub`, `#/equipe`, `#/reglages`, et `#/nouveau-sponsoring?client={id}` (formulaire). Si la session est absente, l'application affiche `connexion.js`.
 - **Écran** : chaque module exporte `async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void`, qui renvoie une fonction de nettoyage (désabonnements). `Ctx = {session, reglages, t, aller(route), toast(message, type?), confirmer(message, opts?) → Promise<bool>, now() → Ms, today() → Jour, estAdmin, langue, route: {chemin, segments, params, id, sous}, rafraichirReglages() → Promise<Reglages|null>}`. `ctx.reglages` est un accesseur (lecture/écriture) : il renvoie toujours les réglages courants, y compris après `rafraichirReglages()`. Le module peut aussi exporter `rendre`, **alias** accepté de `afficher`.
-- **Sous-routes admin** : `SOUS_ROUTES_ADMIN` (dans `app.js`) liste `equipe/paie|primes`, `argent/dollars|caisses|resultat` (+ alias `dollars-achat`, `ajustement`) et `reglages/taux|passation|caisses|primes|utilisateurs|membres|sauvegarde|import|controle` : l'équipe voit « Réservé au responsable ». Chaque écran refait la même garde (défense en profondeur) ; le vrai contrôle reste `firestore.rules`.
+- **Sous-routes admin** : `SOUS_ROUTES_ADMIN` (dans `app.js`) liste `equipe/paie|primes|evaluation`, `argent/dollars|caisses|resultat` (+ alias `dollars-achat`, `ajustement`) et `reglages/taux|passation|caisses|primes|utilisateurs|membres|sauvegarde|import|controle` : l'équipe voit « Réservé au responsable ». Chaque écran refait la même garde (défense en profondeur) ; le vrai contrôle reste `firestore.rules`.
 - **Formulaires** (`composants.formulaire`) : les champs `requis` vides sont signalés avant `valider`, sauf s'ils sont masqués (`hidden` ou `display:none`, eux-mêmes ou un parent) ; le résumé « Corrigez les champs signalés » disparaît dès que plus aucun champ n'est signalé.
 - **Sponsoring** : le formulaire propose le compte pub utilisé (facultatif, vide = organique → `comptePubId: null`). Sur la fiche client, l'admin « Gère » un sponsoring : *Corriger* (prix, budget, durée, note via `metier.modifierOperation`, solde ajusté) ou *Supprimer*.
 - **Sécurité navigateur** : `index.html` porte une CSP en balise meta (GitHub Pages n'envoie pas d'en-têtes) : scripts `'self'` + `www.gstatic.com` (SDK figé 10.14.1) + `apis.google.com`, réseau limité aux API Google (Firestore, Auth) et aux émulateurs locaux, aucun script en ligne. `composants.el()` refuse les liens dont le schéma contient un caractère de contrôle (« java\tscript: »).
@@ -1069,4 +1121,5 @@ On ne modifie que les fichiers de son lot. Un besoin hors de son lot se traite d
 - **D15 — Paie = dépenses** : un versement de salaire est une dépense de catégorie paie, rien d'autre. Les paiements « planifiés non payés » n'existent plus : la fiche de paie affiche le reste à payer.
 - **D16 — Relance** : un client est « à relancer » s'il doit de l'argent, n'a pas de promesse en cours et n'a pas été relancé depuis `relanceEcartJours` (3) jours. Les tranches de ton restent 0-7 / 8-30 / > 30 jours.
 - **D17 — Non repris volontairement** : espace client public, prospects, devis et avoirs, RH détaillée, Meta Live, emails Meta, OCR, assistant IA, sponsors ouverts. Ces fonctions sortent du périmètre « 6 entrées » ; leurs effets sur l'argent sont conservés par l'alignement de l'import.
+- **D19 — Primes évaluées, en plus des deux modes** (§7.20) : système ajouté, sans toucher aux modes Équipe / classique ni à leurs données. Il ne modifie la paie que si l'admin coche « utiliser pour la paie ». Productivité = même comptage que les primes actuelles (sponsorings **réalisés** par la personne + tâches manuelles), pas le comptage de l'ancien CRM (toute transaction portant un `employeeId`, quel que soit son type) : on mesure du travail fait, pas des lignes saisies. C'est la cause de l'écart constaté entre ancien et nouveau CRM (ex. 1 750 « tâches » de Wissem dans l'ancien).
 - **D18 — Le cache de solde** est le seul chiffre stocké. Il est écrit uniquement en transaction et réparable par `recalculerSoldesClients`. Le contrôle `ecartsSoldes` est affiché à l'admin dans Réglages.

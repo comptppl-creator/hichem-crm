@@ -2,7 +2,7 @@
 // Forme commune : valider…(saisie, ctx?) → { ok, erreurs: [{champ, code}] }.
 import {
   EXECUTANTS, CIBLES_SIGNALEMENT, TYPES_SIGNALEMENT, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
-  ROLES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES,
+  ROLES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
 } from './constants.js';
 import { estErreurMetier } from './erreurs.js';
 import { jourDe, estJour, estMois, estHeure } from './dates.js';
@@ -291,6 +291,91 @@ function bareme(c, champ, b, { videAutorise = false } = {}) {
   });
 }
 
+/** Entier dans [min, max] (codes : requis, montant_invalide, positif_attendu, trop_grand). */
+function entierBorne(c, champ, v, min, max) {
+  if (vide(v)) return c.err(champ, 'requis') ?? false;
+  if (typeof v !== 'number' || !Number.isInteger(v)) return c.err(champ, 'montant_invalide') ?? false;
+  if (v < min) return c.err(champ, 'positif_attendu') ?? false;
+  if (v > max) return c.err(champ, 'trop_grand') ?? false;
+  return true;
+}
+
+const estObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Réglage des primes évaluées (§7.20). Chaque clé est contrôlée si elle est présente (patch partiel accepté). */
+function primesEvaluees(c, pe) {
+  const P = 'primesEvaluees';
+  if (!estObj(pe)) return c.err(P, 'valeur_inconnue');
+  const has = (k) => pe[k] !== undefined;
+  if (has('pctBudget')) entierBorne(c, `${P}.pctBudget`, pe.pctBudget, 0, 15); // plafond du dirigeant : 15 % au plus
+  const okMin = has('primeMinDzd') && entierBorne(c, `${P}.primeMinDzd`, pe.primeMinDzd, 0, MAX_DZD);
+  const okMax = has('primeMaxDzd') && entierBorne(c, `${P}.primeMaxDzd`, pe.primeMaxDzd, 0, MAX_DZD);
+  if (okMin && okMax && pe.primeMinDzd > pe.primeMaxDzd) c.err(`${P}.primeMaxDzd`, 'valeur_inconnue');
+  if (has('paliers')) {
+    const b = pe.paliers;
+    if (!Array.isArray(b) || b.length !== 4) c.err(`${P}.paliers`, 'requis');
+    else {
+      let precMin = -1;
+      let precPrime = -1;
+      b.forEach((pal, i) => {
+        const ch = `${P}.paliers[${i}]`;
+        const p = obj(pal);
+        if (entierBorne(c, `${ch}.min`, p.min, 0, 100)) {
+          if (p.min <= precMin) c.err(`${ch}.min`, 'valeur_inconnue'); else precMin = p.min;
+        }
+        if (entierBorne(c, `${ch}.primeDzd`, p.primeDzd, 0, MAX_DZD)) {
+          if (okMin && p.primeDzd < pe.primeMinDzd) c.err(`${ch}.primeDzd`, 'positif_attendu');
+          else if (okMax && p.primeDzd > pe.primeMaxDzd) c.err(`${ch}.primeDzd`, 'trop_grand');
+          else if (p.primeDzd <= precPrime) c.err(`${ch}.primeDzd`, 'valeur_inconnue');
+          else precPrime = p.primeDzd;
+        }
+      });
+    }
+  }
+  if (has('postes')) {
+    if (!estObj(pe.postes)) c.err(`${P}.postes`, 'valeur_inconnue');
+    else for (const [id, v] of Object.entries(pe.postes)) {
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || !POSTES_EVALUATION.includes(v)) c.err(`${P}.postes.${id}`, 'valeur_inconnue');
+    }
+  }
+  if (has('palierMax')) {
+    if (!estObj(pe.palierMax)) c.err(`${P}.palierMax`, 'valeur_inconnue');
+    else for (const [poste, v] of Object.entries(pe.palierMax)) {
+      if (!CRITERES_EVALUATION[poste]) c.err(`${P}.palierMax.${poste}`, 'valeur_inconnue');
+      else entierBorne(c, `${P}.palierMax.${poste}`, v, 1, 4);
+    }
+  }
+  if (has('poids')) {
+    if (!estObj(pe.poids)) c.err(`${P}.poids`, 'valeur_inconnue');
+    else for (const [poste, w] of Object.entries(pe.poids)) {
+      const ch = `${P}.poids.${poste}`;
+      if (!CRITERES_EVALUATION[poste] || !estObj(w)) { c.err(ch, 'valeur_inconnue'); continue; }
+      let somme = 0;
+      let ok = true;
+      for (const [k, v] of Object.entries(w)) {
+        if (!CRITERES_EVALUATION[poste].includes(k)) { c.err(`${ch}.${k}`, 'valeur_inconnue'); ok = false; continue; }
+        if (entierBorne(c, `${ch}.${k}`, v, 0, 100)) somme += v; else ok = false;
+      }
+      if (ok && somme !== 100) c.err(ch, 'valeur_inconnue');
+    }
+  }
+  if (has('objectifs')) {
+    if (!estObj(pe.objectifs)) c.err(`${P}.objectifs`, 'valeur_inconnue');
+    else for (const [poste, v] of Object.entries(pe.objectifs)) {
+      if (!CRITERES_EVALUATION[poste]) c.err(`${P}.objectifs.${poste}`, 'valeur_inconnue');
+      else entierBorne(c, `${P}.objectifs.${poste}`, v, 0, 100000);
+    }
+  }
+  const bornes = { partObjectifGerante: [0, 100], penaliteAbsence: [0, 100], penaliteRetard: [0, 100], joursOuvres: [1, 31], ajustementMax: [0, 20], arrondiDzd: [1, 1000] };
+  for (const [k, [a, z]] of Object.entries(bornes)) if (has(k)) entierBorne(c, `${P}.${k}`, pe[k], a, z);
+  for (const [bas, haut] of [['tauxErreurBon', 'tauxErreurMax'], ['verifBas', 'verifHaut']]) {
+    const okBas = has(bas) && entierBorne(c, `${P}.${bas}`, pe[bas], 0, 100);
+    const okHaut = has(haut) && entierBorne(c, `${P}.${haut}`, pe[haut], 0, 100);
+    if (okBas && okHaut && pe[bas] >= pe[haut]) c.err(`${P}.${haut}`, 'valeur_inconnue');
+  }
+  if (has('utiliserPourPaie') && typeof pe.utiliserPourPaie !== 'boolean') c.err(`${P}.utiliserPourPaie`, 'valeur_inconnue');
+}
+
 /** Valide les champs présents (un patch partiel est accepté). */
 export function validerReglages(s) {
   s = obj(s);
@@ -348,6 +433,8 @@ export function validerReglages(s) {
       }
     }
   }
+
+  if (present('primesEvaluees')) primesEvaluees(c, s.primesEvaluees);
 
   if (present('passation')) {
     const p = obj(s.passation);

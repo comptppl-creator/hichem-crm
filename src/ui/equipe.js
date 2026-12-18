@@ -10,6 +10,7 @@
 //   performance   membres et tâches manuelles (ajout réservé à l'admin)
 //   paie          (admin) fiche mensuelle, avances 1-24 mois, absences, paie figée
 //   primes        (admin) primes du mois (mode Équipe ou classique selon le réglage) + simulateur
+//   evaluation    (admin) primes ÉVALUÉES : score /100, palier, budget 15 %, validation, historique (equipe-evaluation.js)
 //
 // afficher(conteneur, ctx) → () => void ; `rendre` est un alias.
 // Briques : composants.js seulement (DOM sans innerHTML). Textes : t('equipe.*').
@@ -28,8 +29,10 @@ import { calculerPrimes, primeClassique, simulation, tachesParEmploye } from '..
 import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance } from '../core/payroll.js';
 import { validerReclamation } from '../core/validation.js';
 import { signalement } from './signalement.js';
+import { ecranEvaluation } from './equipe-evaluation.js';
+import { primesPourPaie, reglageEvaluation } from '../core/evaluation-primes.js';
 
-const SOUS_ADMIN = new Set(['paie', 'primes']);
+const SOUS_ADMIN = new Set(['paie', 'primes', 'evaluation']);
 
 // -----------------------------------------------------------------------------
 // Chargement paresseux de la couche data
@@ -123,6 +126,7 @@ const ECRANS = {
   performance: ecranPerformance,
   paie: ecranPaie,
   primes: ecranPrimes,
+  evaluation: ecranEvaluation,
 };
 
 export async function afficher(conteneur, ctx) {
@@ -733,6 +737,11 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
   const { du, au } = bornesMois(mois);
   const taches = tachesParEmploye(lu.operations, lu.tachesPerf, du, au);
   const primes = calculerPrimes({ employes: lu.employes, taches, primes: ctx.reglages.primes });
+  // Option « primes évaluées utilisées pour la paie » (désactivée par défaut) : prime = prime finale du mois VALIDÉ,
+  // 0 tant que le mois n'est pas validé (on ne paie jamais une prime non validée).
+  const utiliseEval = reglageEvaluation(ctx.reglages).utiliserPourPaie === true;
+  const evalPaie = utiliseEval ? primesPourPaie(lu.evaluationPrimes) : null;
+  if (utiliseEval) for (const e of lu.employes) primes.set(e.id, { mode: 'evaluation', primeDzd: evalPaie?.get(e.id) ?? 0 });
   const employes = (figee ? lu.employes.filter((e) => lu.paieMois.lignes?.[e.id]) : lu.employes.filter((e) => e.actif !== false));
   if (!employes.length) {
     return [C.etatVide({ titre: t('equipe.paie.vide'), texte: t('equipe.paie.vide_aide'), icone: 'equipe', action: { libelle: t('equipe.paie.aller_membres'), lien: '#/reglages/membres' } })];
@@ -749,6 +758,8 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
         ? C.bouton({ libelle: t('equipe.paie.rouvrir'), variante: 'secondaire', id: 'btn-rouvrir-paie', onClick: () => rouvrir(mois, d, ctx, recharger) })
         : C.bouton({ libelle: t('equipe.paie.figer'), variante: 'principal', id: 'btn-figer-paie', onClick: () => figer(mois, fiches.map((x) => x.f), d, ctx, recharger) }),
       figee ? null : C.el('p', { class: 'texte-discret', text: t('equipe.paie.figer_aide') }),
+      utiliseEval && !figee ? C.el('p', { class: 'texte-discret', id: 'paie-source-eval',
+        text: t(evalPaie ? 'equipe.paie.source_eval' : 'equipe.paie.source_eval_absente') }) : null,
     ],
   });
   const cartes = fiches.map(({ e, f }) => carteFiche(e, f, mois, lu, d, ctx, recharger, figee));
@@ -926,7 +937,8 @@ async function ecranPrimes(conteneur, ctx) {
       C.vider(zone).append(
         C.carte({ id: 'primes-mode', titre: t('equipe.primes.mode'),
           enfants: [C.el('p', {}, C.badge(t(`equipe.primes.mode.${mode}`), 'info')), C.el('p', { class: 'texte-discret', text: t(`equipe.primes.mode_aide.${mode}`) }),
-            C.lienBouton({ libelle: t('equipe.primes.changer'), lien: '#/reglages/primes', variante: 'discret' })] }),
+            C.lienBouton({ libelle: t('equipe.primes.changer'), lien: '#/reglages/primes', variante: 'discret' }),
+            C.lienBouton({ libelle: t('equipe.primes.voir_evaluation'), lien: '#/equipe/evaluation', variante: 'secondaire', id: 'lien-evaluation' })] }),
         C.carte({ id: 'primes-liste', titre: libelleMois(mois),
           enfants: [C.liste(lignes, { vide: t('equipe.paie.vide'), etiquette: t('equipe.primes.titre') }), liste_kv(kv(t('equipe.primes.total'), dzd(total), 'primes-total'))] }),
         simulateur(primesReglage, mode, lu.employes.filter((e) => e.actif !== false).length));

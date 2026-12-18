@@ -114,6 +114,26 @@ export async function chargerEquipe(mois) {
       const snap = await S.getDoc(S.doc(db, 'paieMois', mois));
       res.paieMois = snap.exists() ? { id: snap.id, ...depuisFirestore(snap.data()) } : null;
     } catch (e) { throw traduireErreur(e); }
+    // Primes évaluées du mois (§7.20) : lues pour la paie (option « utiliser pour la paie »).
+    // Une erreur de lecture (règles pas encore republiées) ne bloque pas la paie : null.
+    res.evaluationPrimes = await repos.evaluationsPrimes.get(mois).catch(() => null);
   }
   return res;
+}
+
+/**
+ * Évaluation des primes du mois (admin) : données de l'équipe (dont absences), données financières du mois
+ * pour le bénéfice réel (opérations, ventes, TOUTES les dépenses), évaluation du mois et historique.
+ */
+export async function chargerEvaluation(mois) {
+  const { du, au } = bornesMois(mois);
+  const entre = (champ) => ({ where: [[champ, '>=', du], [champ, '<=', au]] });
+  const [equipe, ventes, depenses, evaluations] = await Promise.all([
+    chargerEquipe(mois), repos.ventes.list(entre('date')), repos.depenses.list(entre('date')),
+    repos.evaluationsPrimes.list(),
+  ]);
+  return {
+    ...equipe, ventes, depensesMois: depenses, evaluations,
+    evaluation: evaluations.find((e) => e.id === mois) ?? null,
+  };
 }

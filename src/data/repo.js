@@ -14,10 +14,11 @@ export const PREFIXES = {
   employes: 'emp', avancesSalaire: 'av', tachesPerf: 'tp', journal: 'jrn', imports: 'imp',
   // ids déterministes ou fournis : users (uid), settings, services, contratsPaie, absences, paieMois
   users: 'usr', settings: 'set', services: 'svc', contratsPaie: 'ctr', absences: 'abs', paieMois: 'pay',
+  evaluationsPrimes: 'evp', // id = mois 'AAAA-MM'
 };
 
 // Collections dont les règles interdisent un champ `source`.
-const SANS_SOURCE = new Set(['users', 'settings', 'paieMois', 'journal']);
+const SANS_SOURCE = new Set(['users', 'settings', 'paieMois', 'evaluationsPrimes', 'journal']);
 
 function contraintes(opts = {}) {
   const c = [];
@@ -78,7 +79,7 @@ export function creerRepo(nomCollection) {
 const NOMS = ['users', 'settings', 'clients', 'offres', 'operations', 'encaissements', 'ventes', 'depenses',
   'achatsUsd', 'mouvementsCaisse', 'chargesFixes', 'comptesPub', 'pubPaiements', 'pixels', 'services',
   'reclamations', 'employes', 'contratsPaie', 'avancesSalaire', 'absences', 'tachesPerf', 'paieMois',
-  'journal', 'imports'];
+  'evaluationsPrimes', 'journal', 'imports'];
 
 export const repos = Object.fromEntries(NOMS.map((n) => [n, creerRepo(n)]));
 export const NOMS_COLLECTIONS = NOMS;

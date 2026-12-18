@@ -562,6 +562,34 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // evaluationsPrimes/{AAAA-MM} — primes évaluées (ARCHITECTURE §3.20). Admin seulement, lecture
+    // comprise (les primes des autres ne fuient pas). Un mois VALIDÉ est figé : seule une réouverture
+    // tracée (motif, par le compte connecté) le repasse en brouillon. Jamais supprimé (historique).
+    // =====================================================================
+    function CHAMPS_EVALUATION() {
+      return ['mois', 'etat', 'saisies', 'resultat', 'valideLe', 'valideParUid', 'rouverture',
+              'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+    }
+    function evaluationValide(m, d) {
+      return d.keys().hasOnly(CHAMPS_EVALUATION())
+          && d.keys().hasAll(['mois', 'etat', 'saisies', 'resultat', 'valideLe', 'valideParUid', 'rouverture'])
+          && estMois(m) && d.mois == m && d.saisies is map
+          && (d.rouverture == null || d.rouverture is map)
+          && ((d.etat == 'brouillon' && d.resultat == null && d.valideLe == null && d.valideParUid == null)
+              || (d.etat == 'valide' && d.resultat is map && ms(d.valideLe) && d.valideParUid == request.auth.uid));
+    }
+    match /evaluationsPrimes/{mois} {
+      allow read: if estAdmin();
+      allow create: if estAdmin() && evaluationValide(mois, nouv()) && metaCreation();
+      allow update: if estAdmin() && evaluationValide(mois, nouv()) && metaMaj()
+                    && (anc().etat == 'brouillon'
+                        || (nouv().etat == 'brouillon' && changes().hasAll(['etat', 'rouverture'])
+                            && nouv().rouverture is map && nouv().rouverture.parUid == request.auth.uid
+                            && texteRequis(nouv().rouverture.motif, 300) && ms(nouv().rouverture.le)));
+      allow delete: if false;
+    }
+
+    // =====================================================================
     // journal/{id} — traces (ajout seul)
     // =====================================================================
     match /journal/{id} {

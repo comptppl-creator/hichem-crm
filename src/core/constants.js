@@ -17,6 +17,11 @@ export const TYPES_VENTE = ['studio', 'shooting', 'autre'];
 export const ROLES = ['admin', 'equipe'];
 export const LANGUES = ['fr', 'ar'];
 export const MODES_PRIMES = ['equipe', 'classique'];
+export const POSTES_EVALUATION = ['gerante', 'media_buyer', 'aucun'];   // primesEvaluees.postes
+export const CRITERES_EVALUATION = {                                     // critères notés par poste
+  media_buyer: ['qualite', 'productivite', 'assiduite'],
+  gerante: ['qualite', 'productivite', 'verifications', 'suivi', 'equipe', 'assiduite'],
+};
 export const MAX_DZD = 1_000_000_000;      // plafond de saisie d'un montant DZD
 export const MAX_USD_CENTS = 100_000_000;  // 1 000 000 $
 export const TAUX_LIMITES = { min: 100, max: 1000 };       // hors limites : impossible
@@ -35,6 +40,27 @@ export const DEFAUTS_REGLAGES = {
       bareme: [ { min: 150000, primeDzd: 5000 }, { min: 250000, primeDzd: 8000 }, { min: 350000, primeDzd: 12000 } ],
       encadrement: { actif: false, tarifTacheDzd: 0, bareme: [], objectifPrimeDzd: 0 },
     },
+  },
+  // Primes ÉVALUÉES (Équipe › Évaluation, §7.20) : système AJOUTÉ, n'agit sur la paie que si `utiliserPourPaie`.
+  primesEvaluees: {
+    pctBudget: 15,                                    // % du bénéfice réel du mois (jamais plus de 15)
+    primeMinDzd: 2500, primeMaxDzd: 18000,
+    // Exactement 4 paliers (libellés fixes) : score total minimal sur 100 → prime.
+    paliers: [ { min: 50, primeDzd: 2500 }, { min: 65, primeDzd: 6000 },
+               { min: 80, primeDzd: 12000 }, { min: 90, primeDzd: 18000 } ],
+    postes: { wissem: 'gerante', douaa: 'media_buyer', ryma: 'media_buyer', ali: 'media_buyer' }, // 'aucun' = non évalué
+    palierMax: { gerante: 4, media_buyer: 3 },        // seule la gérante peut atteindre le palier 4
+    poids: {
+      media_buyer: { qualite: 45, productivite: 40, assiduite: 15 },
+      gerante: { qualite: 15, productivite: 15, verifications: 20, suivi: 15, equipe: 20, assiduite: 15 },
+    },
+    objectifs: { media_buyer: 0, gerante: 0 },        // tâches/mois si la fiche employé n'en a pas ; 0 = objectif relatif
+    partObjectifGerante: 50,                          // objectif relatif de la gérante : % de la moyenne des media buyers
+    tauxErreurBon: 2, tauxErreurMax: 20,              // % d'erreurs : ≤ bon → 100 points ; ≥ max → 0
+    verifBas: 50, verifHaut: 95,                      // % de sponsorings vérifiés : ≤ bas → 0 ; ≥ haut → 100
+    penaliteAbsence: 25, penaliteRetard: 5,           // points retirés par absence non justifiée / par retard
+    joursOuvres: 26, ajustementMax: 5, arrondiDzd: 100,
+    utiliserPourPaie: false,
   },
   passation: { debut: '16:00', fin: '16:30' },
   caisses: { depuis: null /* posé à l'installation */, liquideDzd: 0, baridimobDzd: 0, usdtCents: 0 },

@@ -539,7 +539,9 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await page.locator('#client-cli_karim').waitFor();
     assert.equal(await page.locator('#a-relancer').count(), 0, 'promesse en cours : pas de relance');
     await page.locator('#client-cli_karim .ligne-principal').click();
+    // Sous forte charge le premier clic peut arriver avant que la fiche soit prête : on s'assure que le bloc est ouvert.
     await page.locator('details.details summary').click();
+    if (!(await page.locator('details.details').first().evaluate((n) => n.open))) await page.locator('details.details summary').click();
     await page.locator('#btn-promesse-effacer').click();
     await dlg(page).getByRole('button', { name: 'Effacer la promesse' }).click();
     await page.getByText('C’est enregistré.').waitFor();

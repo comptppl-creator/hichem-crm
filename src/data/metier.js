@@ -45,6 +45,7 @@ import { nouvelleOperation, transitionOperation, effetDette } from '../core/oper
 import { totalDzdAchat } from '../core/usd-purchases.js';
 import { depensesChargesFixes } from '../core/expenses.js';
 import { apresPaiement } from '../core/ad-accounts.js';
+import { erreursValidation, normaliserSaisies, validerSaisiesEvaluation } from '../core/evaluation-primes.js';
 import { preparerRapport, idService } from '../core/services.js';
 import { lignesCaisse, ouvertureDepuisReglages, soldes as soldesCaisses } from '../core/ledger.js';
 
@@ -586,6 +587,85 @@ export async function rouvrirPaie(mois, motif) {
     await lireDoc(tx, 'paieMois', mois);
     tx.delete(ref('paieMois', mois));
     journaliser(tx, 'paie.rouvrir', 'paieMois', mois, { motif: motif.trim() });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Primes évaluées (§7.20, collection evaluationsPrimes/{mois}) — admin
+// ---------------------------------------------------------------------------
+const VIDE_EVALUATION = { resultat: null, valideLe: null, valideParUid: null };
+
+function exigerSaisies(saisies) {
+  const r = validerSaisiesEvaluation(saisies);
+  if (!r.ok) throw new ErreurMetier(r.erreurs[0].code, { champ: r.erreurs[0].champ, erreurs: r.erreurs });
+}
+
+/** Enregistre le brouillon du mois (saisies du responsable). Refusé si le mois est validé (figé). */
+export async function enregistrerEvaluationPrimes(mois, saisies) {
+  const { s, uid, now } = contexte();
+  exigerAdmin(s);
+  if (!estMois(mois)) throw new ErreurMetier('mois_invalide', { champ: 'mois' });
+  exigerSaisies(saisies);
+  return transaction(async (tx) => {
+    const snap = await tx.get(ref('evaluationsPrimes', mois));
+    const ancien = snap.exists() ? depuisFirestore(snap.data()) : null;
+    if (ancien?.etat === 'valide') throw new ErreurMetier('transition_interdite', { champ: 'mois', mois });
+    const norm = normaliserSaisies(saisies, { anciennes: ancien?.saisies ?? {}, uid, now });
+    if (ancien) {
+      tx.update(ref('evaluationsPrimes', mois), versFirestore({ saisies: norm, ...metaMaj(uid, now) }));
+    } else {
+      tx.set(ref('evaluationsPrimes', mois), versFirestore({
+        mois, etat: 'brouillon', saisies: norm, ...VIDE_EVALUATION, rouverture: null,
+        createdAt: now, createdBy: uid, updatedAt: now, updatedBy: uid,
+      }));
+    }
+    journaliser(tx, 'primes.evaluation', 'evaluationsPrimes', mois, { n: Object.keys(norm).length });
+  });
+}
+
+/**
+ * Valide (fige) le mois : saisies + résultat calculé par core (`resultatAFiger`). L'UI a déjà vérifié
+ * `erreursValidation` (justification de chaque employé) ; on la refait ici sur les lignes du résultat.
+ */
+export async function validerEvaluationPrimes(mois, { saisies, resultat }) {
+  const { s, uid, now } = contexte();
+  exigerAdmin(s);
+  if (!estMois(mois)) throw new ErreurMetier('mois_invalide', { champ: 'mois' });
+  exigerSaisies(saisies);
+  if (!resultat || typeof resultat !== 'object' || !resultat.lignes || typeof resultat.lignes !== 'object') {
+    throw new ErreurMetier('requis', { champ: 'resultat' });
+  }
+  const manque = erreursValidation({ lignes: Object.keys(resultat.lignes).map((employeId) => ({ employeId })) }, saisies);
+  if (manque.length) throw new ErreurMetier('requis', { champ: 'justification', employeId: manque[0].employeId, erreurs: manque });
+  return transaction(async (tx) => {
+    const snap = await tx.get(ref('evaluationsPrimes', mois));
+    const ancien = snap.exists() ? depuisFirestore(snap.data()) : null;
+    if (ancien?.etat === 'valide') throw new ErreurMetier('transition_interdite', { champ: 'mois', mois });
+    const doc = {
+      mois, etat: 'valide', saisies: normaliserSaisies(saisies, { anciennes: ancien?.saisies ?? {}, uid, now }),
+      resultat, valideLe: now, valideParUid: uid, rouverture: ancien?.rouverture ?? null,
+    };
+    if (ancien) tx.update(ref('evaluationsPrimes', mois), versFirestore({ ...doc, ...metaMaj(uid, now) }));
+    else tx.set(ref('evaluationsPrimes', mois), versFirestore({ ...doc, createdAt: now, createdBy: uid, updatedAt: now, updatedBy: uid }));
+    journaliser(tx, 'primes.valider', 'evaluationsPrimes', mois, { totalDzd: resultat.totalFinalDzd ?? 0, budgetDzd: resultat.budgetDzd ?? 0 });
+  });
+}
+
+/** Rouvre un mois validé (motif obligatoire, tracé dans le document et le journal). */
+export async function rouvrirEvaluationPrimes(mois, motif) {
+  const { s, uid, now } = contexte();
+  exigerAdmin(s);
+  if (!estMois(mois)) throw new ErreurMetier('mois_invalide', { champ: 'mois' });
+  if (typeof motif !== 'string' || motif.trim() === '') throw new ErreurMetier('motif_requis', { champ: 'motif' });
+  return transaction(async (tx) => {
+    const ancien = await lireDoc(tx, 'evaluationsPrimes', mois);
+    if (ancien.etat !== 'valide') throw new ErreurMetier('transition_interdite', { champ: 'mois' });
+    tx.update(ref('evaluationsPrimes', mois), versFirestore({
+      etat: 'brouillon', ...VIDE_EVALUATION,
+      rouverture: { le: now, parUid: uid, motif: motif.trim().slice(0, 300), ancienTotalDzd: ancien.resultat?.totalFinalDzd ?? 0 },
+      ...metaMaj(uid, now),
+    }));
+    journaliser(tx, 'primes.rouvrir', 'evaluationsPrimes', mois, { motif: motif.trim() });
   });
 }
 
