@@ -14,7 +14,8 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
-import { entier, formatDzd, lireDzd } from '../core/money.js';
+import { entier, formatDzd, formatUsd, lireDzd } from '../core/money.js';
+import { estVivant, budgetCourant, estRecapSponsorOuvert } from '../core/sponsors-ouverts.js';
 import { estJour } from '../core/dates.js';
 import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE } from '../core/constants.js';
 import {
@@ -23,7 +24,7 @@ import {
 import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
 import { donneesRecu, releveClient } from '../core/documents.js';
 import {
-  modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring,
+  modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring, lienSponsorOuvert, lienNouveauOuvert,
 } from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
@@ -221,9 +222,10 @@ export async function afficher(conteneur, ctx) {
       contenu: [C.el('p', { class: 'modale-texte', text: t('fiche.gerer_op_texte', { montant: montant(op.prixDzd), statut: t(`statut.${op.statut}`) }) })],
       boutons: [
         { libelle: t('fiche.corriger_op'), variante: 'principal', valeur: 'corriger' },
-        { libelle: t('fiche.annuler_op'), variante: 'danger', valeur: 'supprimer' },
+        // Récapitulatif d'un sponsor ouvert (ope_so_…) : « Corriger » seulement (D20), jamais supprimé ici.
+        estRecapSponsorOuvert(op) ? null : { libelle: t('fiche.annuler_op'), variante: 'danger', valeur: 'supprimer' },
         { libelle: t('bouton.annuler'), variante: 'discret', valeur: null },
-      ],
+      ].filter(Boolean),
     });
     if (choix === 'corriger') await corrigerOperation(op);
     else if (choix === 'supprimer') await annulerOperation(op);
@@ -273,7 +275,8 @@ export async function afficher(conteneur, ctx) {
   // Documents imprimables : reçu / facture d'une ligne, relevé de compte
   // ---------------------------------------------------------------------------
   async function ouvrirDocumentRecu(type, docId) {
-    const r = donneesRecu(type, docId, { client: d.client, operations: d.operations, ventes: d.ventes, encaissements: d.encaissements, reglages: ctx.reglages });
+    const r = donneesRecu(type, docId, { client: d.client, operations: d.operations, ventes: d.ventes, encaissements: d.encaissements, reglages: ctx.reglages,
+      lignesOuvertes: d.lignesOuvertes ?? [] });
     if (!r) { ctx.toast(t('doc.introuvable'), 'erreur'); return; }
     const m = await import('./documents.js');
     m.ouvrirRecu(ctx, r);
@@ -295,7 +298,7 @@ export async function afficher(conteneur, ctx) {
       onValider: async () => true,
     });
     if (ok !== true) return;
-    const releve = releveClient({ client: d.client, operations: d.operations, ventes: d.ventes, encaissements: d.encaissements },
+    const releve = releveClient({ client: d.client, operations: d.operations, ventes: d.ventes, encaissements: d.encaissements, lignesOuvertes: d.lignesOuvertes ?? [] },
       { du: du.lire() ?? null, au: au.lire() ?? null });
     const m = await import('./documents.js');
     m.ouvrirReleve(ctx, { client: d.client, releve, reglages: ctx.reglages });
@@ -345,9 +348,11 @@ export async function afficher(conteneur, ctx) {
     const c = d.client;
     const archiver = !c.archive;
     const dette = entier(c.soldeDzd);
-    const texte = archiver
+    const vivants = (d.sponsorsOuverts ?? []).filter((x) => estVivant(x)).length;
+    const texte = [archiver
       ? (dette > 0 ? t('fiche.archiver_confirmer_dette', { montant: montant(dette) }) : t('fiche.archiver_confirmer'))
-      : t('fiche.reactiver_confirmer');
+      : t('fiche.reactiver_confirmer'),
+    archiver && vivants > 0 ? t('so.archiver_vivants', { n: vivants }) : null].filter(Boolean).join(' ');
     if (!(await ctx.confirmer(texte, { titre: archiver ? t('fiche.archiver') : t('fiche.reactiver'), ok: archiver ? t('fiche.archiver') : t('fiche.reactiver'), danger: archiver }))) return;
     try { await metier.modifierClient(c.id, { archive: archiver }); await apres(archiver ? t('fiche.archiver_ok') : t('clients.reactive_ok')); } catch (e) { erreur(e); }
   }
@@ -357,6 +362,8 @@ export async function afficher(conteneur, ctx) {
   // ---------------------------------------------------------------------------
   function monter() {
     const { client, operations, ventes, encaissements, reclamations } = d;
+    const lignesOuvertes = d.lignesOuvertes ?? [];
+    const sponsorsOuverts = d.sponsorsOuverts ?? [];
     if (!client) {
       C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }),
         C.etatVide({ titre: t('fiche.introuvable'), icone: 'info', action: { libelle: t('fiche.retour_liste'), lien: '#/clients' } }));
@@ -365,7 +372,7 @@ export async function afficher(conteneur, ctx) {
     const today = ctx.today();
     const solde = entier(client.soldeDzd);
     const jours = ancienneteJours(client, today);
-    const calcul = soldeClient(client, operations, ventes, encaissements);
+    const calcul = soldeClient(client, operations, ventes, encaissements, lignesOuvertes);
 
     // -- Solde en gros --------------------------------------------------------
     const detailsSolde = [];
@@ -398,6 +405,29 @@ export async function afficher(conteneur, ctx) {
         C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier })),
     ];
 
+    // -- Sponsors ouverts (D20) -----------------------------------------------
+    const vivantsSo = sponsorsOuverts.filter((x) => estVivant(x)).sort((a, b) => (a.debut < b.debut ? 1 : -1));
+    const estimeesParSo = new Map();
+    for (const l of d.lignesSo ?? []) if (l.statut === 'estime') estimeesParSo.set(l.sponsorId, (estimeesParSo.get(l.sponsorId) ?? 0) + 1);
+    const boutonOuvert = client.archive ? null
+      : C.lienBouton({ libelle: t('so.nouveau'), lien: lienNouveauOuvert(client.id), icone: 'plus', variante: 'secondaire', plein: true, id: 'btn-nouveau-ouvert' });
+    const carteOuverts = !vivantsSo.length ? boutonOuvert : C.carte({
+      id: 'fiche-ouverts', titre: t('so.titre_fiche'),
+      enfants: [
+        C.liste(vivantsSo.map((x) => {
+          const p = budgetCourant(x, today);
+          const n = estimeesParSo.get(x.id) ?? 0;
+          return C.ligneCliquable({
+            id: `so-${x.id}`, lien: lienSponsorOuvert(x.id), ton: x.statut === 'actif' ? 'info' : 'alerte',
+            titre: [t(`sponso.plateforme.${x.plateforme}`), p ? t('so.par_jour_court', { budget: C.isoler(formatUsd(p.budgetUsdCents)) }) : null].filter(Boolean).join(' · '),
+            detail: [t('so.depuis', { date: formatDate(x.debut) }), n ? t('so.n_a_confirmer', { n }) : null].filter(Boolean).join(' · '),
+            badge: C.badge(t(`so.statut.${x.statut}`), x.statut === 'actif' ? 'bon' : 'alerte'),
+          });
+        }), { etiquette: t('so.titre_fiche') }),
+        boutonOuvert,
+      ].filter(Boolean),
+    });
+
     // -- Coordonnées ----------------------------------------------------------
     const kv = (libelle, valeur) => C.el('div', { class: 'kv' }, C.el('dt', { text: libelle }), C.el('dd', { text: valeur }));
     const coordonnees = C.carte({
@@ -414,7 +444,8 @@ export async function afficher(conteneur, ctx) {
     const opParId = new Map(operations.map((o) => [o.id, o]));
     const encParId = new Map(encaissements.map((e) => [e.id, e]));
     const venteParId = new Map(ventes.map((v) => [v.id, v]));
-    const histo = historiqueClient(client, operations, ventes, encaissements);
+    const histo = historiqueClient(client, operations, ventes, encaissements, lignesOuvertes);
+    const soParId = new Map(sponsorsOuverts.map((x) => [x.id, x]));
     const lignes = histo.map((l, i) => {
       const detailSolde = t('fiche.h_solde', { solde: montant(l.soldeDzd) });
       const date = l.date ? formatDate(l.date) : '';
@@ -433,6 +464,15 @@ export async function afficher(conteneur, ctx) {
           action: !peutAnnuler ? undefined : ctx.estAdmin
             ? { libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }
             : { libelle: t('fiche.annuler'), onClick: () => annulerOperation(op) },
+        });
+      }
+      if (l.type === 'sponsor_ouvert') {
+        const so = soParId.get(l.ref.id);
+        return C.ligneCliquable({
+          id: `h-${l.ref.id}`, ton: 'info', lien: lienSponsorOuvert(l.ref.id),
+          titre: t('so.h_titre', { plateforme: so ? t(`sponso.plateforme.${so.plateforme}`) : '', du: formatDate(l.du) }),
+          detail: [t('so.h_detail', { n: l.n, estimes: l.nbEstimes, au: formatDate(l.au) }), detailSolde].filter(Boolean).join(' · '),
+          badge: C.badge(`+${montant(l.debitDzd)}`, 'alerte'),
         });
       }
       if (l.type === 'vente') {
@@ -492,7 +532,7 @@ export async function afficher(conteneur, ctx) {
         retour: '#/clients',
         sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
       }),
-      chiffre, ecart, ...actions, historique, offres, coordonnees, details,
+      chiffre, ecart, ...actions, carteOuverts, historique, offres, coordonnees, details,
     ].filter(Boolean));
   }
 

@@ -50,6 +50,9 @@ export const ROUTES = {
   'clients': { module: () => import('./clients.js'), menu: 'clients', titre: 'menu.clients',
     moduleId: () => import('./client-fiche.js'), titreId: 'ecran.fiche_client' },
   'nouveau-sponsoring': { module: () => import('./operation-form.js'), menu: 'aujourdhui', titre: 'ecran.nouveau_sponsoring' },
+  // Sponsor ouvert (D20) : #/sponsor-ouvert/{id}, menu actif « Clients » (pas de 7e entrée de menu).
+  'sponsor-ouvert': { module: () => import('./sponsor-ouvert.js'), menu: 'clients', titre: 'ecran.sponsor_ouvert',
+    moduleId: () => import('./sponsor-ouvert.js'), titreId: 'ecran.sponsor_ouvert' },
   'argent': { module: () => import('./argent.js'), menu: 'argent', titre: 'menu.argent', sousRoutes: true },
   'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
   'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },
@@ -274,7 +277,24 @@ function monterCoquille() {
   majHorsLigne();
   if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/aujourdhui');
   afficherRoute();
+  lancerSponsorsOuverts();
 }
+
+// -----------------------------------------------------------------------------
+// Sponsors ouverts (D20) : jours terminés et clôtures dues, en arrière-plan, en silence (jamais d'erreur affichée,
+// jamais bloquant). À l'ouverture de session, puis au retour sur l'onglet si la date a changé.
+// -----------------------------------------------------------------------------
+let jourSponsorsOuverts = null;
+function lancerSponsorsOuverts() {
+  if (etat.vue !== 'app' || !etat.session) return;
+  jourSponsorsOuverts = today();
+  import('../data/sponsors-ouverts.js')
+    .then((m) => m.executerSponsorsOuverts())
+    .catch(() => { /* silencieux : l'écran du sponsor refait le rattrapage à l'ouverture */ });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && etat.vue === 'app' && jourSponsorsOuverts !== today()) lancerSponsorsOuverts();
+});
 
 let generation = 0;
 async function afficherRoute() {

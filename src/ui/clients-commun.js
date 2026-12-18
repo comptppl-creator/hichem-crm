@@ -19,6 +19,8 @@ import { ancienneteJours, tranche, messageRelance } from '../core/debts.js';
 
 export const lienFiche = (id) => `#/clients/${encodeURIComponent(id)}`;
 export const lienSponsoring = (id) => `#/nouveau-sponsoring?client=${encodeURIComponent(id)}`;
+export const lienSponsorOuvert = (id) => `#/sponsor-ouvert/${encodeURIComponent(id)}`;
+export const lienNouveauOuvert = (clientId) => `#/nouveau-sponsoring?type=ouvert${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`;
 /** « Nouveau sponsoring » pré-rempli avec les conditions d'un sponsoring précédent (renouvellement). */
 export const lienRenouveler = (clientId, operationId) => `${lienSponsoring(clientId)}&renouveler=${encodeURIComponent(operationId)}`;
 

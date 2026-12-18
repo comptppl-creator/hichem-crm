@@ -6,6 +6,8 @@ import { db } from './firebase.js';
 import { CATEGORIES_PAIE } from '../core/constants.js';
 import { bornesMois, moisDe, ajouterJours } from '../core/dates.js';
 import { depuisFirestore, traduireErreur, lireAvecRepli } from './outils.js';
+import { lignesEnDette } from '../core/sponsors-ouverts.js';
+import { estErreurMetier } from '../core/erreurs.js';
 
 function sansDoublons(...listes) {
   const m = new Map();
@@ -13,9 +15,55 @@ function sansDoublons(...listes) {
   return [...m.values()];
 }
 
+// ---------------------------------------------------------------------------
+// Sponsors ouverts (D20)
+// ---------------------------------------------------------------------------
+/**
+ * Lecture tolérante des deux collections des sponsors ouverts : un refus des règles (règles pas encore republiées)
+ * donne une liste vide. C'est sûr : la règle finale « tout le reste est interdit » refuse aussi les écritures, donc
+ * aucune ligne n'a pu être créée tant que la lecture est refusée. Toute autre erreur (réseau…) est remontée.
+ */
+export async function lireOuVide(promesse) {
+  try { return await promesse; } catch (e) {
+    if (estErreurMetier(e) && e.code === 'refuse') return [];
+    throw e;
+  }
+}
+
+/** Sponsors et lignes (d'un client, ou de tous) + lignes qui comptent dans la dette (lignesEnDette). */
+export async function chargerLignesOuvertes(clientId = null) {
+  const filtre = clientId ? { where: [['clientId', '==', clientId]] } : {};
+  const [sponsorsOuverts, lignes] = await Promise.all([
+    lireOuVide(repos.sponsorsOuverts.list(filtre)), lireOuVide(repos.lignesSponsorOuvert.list(filtre)),
+  ]);
+  return { sponsorsOuverts, lignesSo: lignes, lignesOuvertes: lignesEnDette(lignes, sponsorsOuverts) };
+}
+
+/** Sponsors vivants (actif, arrêté) et leurs lignes encore estimées : accueil, « Clients › Ouverts ». */
+export async function chargerSponsorsOuverts() {
+  const [sponsors, estimees, clients] = await Promise.all([
+    lireOuVide(repos.sponsorsOuverts.list({ where: [['statut', 'in', ['actif', 'arrete']]] })),
+    lireOuVide(repos.lignesSponsorOuvert.list({ where: [['statut', '==', 'estime']] })),
+    repos.clients.list(),
+  ]);
+  const vivants = new Set(sponsors.map((s) => s.id));
+  return { sponsorsOuverts: sponsors, lignesSo: estimees.filter((l) => vivants.has(l.sponsorId)), clients };
+}
+
+/** Un sponsor ouvert, toutes ses lignes et son client. */
+export async function chargerSponsorOuvert(id) {
+  const sponsor = await repos.sponsorsOuverts.get(id);
+  if (!sponsor) return { sponsor: null, lignes: [], client: null };
+  const [lignes, client] = await Promise.all([
+    repos.lignesSponsorOuvert.list({ where: [['sponsorId', '==', id]] }), repos.clients.get(sponsor.clientId),
+  ]);
+  lignes.sort((a, b) => String(b.jour).localeCompare(String(a.jour)));
+  return { sponsor, lignes, client };
+}
+
 export async function chargerAccueil(today, membre = null) {
   const debutMois = moisDe(today) + '-01';
-  const [clients, opsActives, opsDuJour, encaissements, comptesPub, reclamations, servicesDuJour, servicesEcarts] =
+  const [clients, opsActives, opsDuJour, encaissements, comptesPub, reclamations, servicesDuJour, servicesEcarts, sponsorsOuverts, lignesEstimees] =
     await Promise.all([
       repos.clients.list(),
       repos.operations.list({ where: [['statut', 'in', ['en_attente', 'lance', 'verifie', 'probleme']]] }),
@@ -25,8 +73,13 @@ export async function chargerAccueil(today, membre = null) {
       repos.reclamations.list({ where: [['statut', '==', 'ouverte']] }),
       repos.services.list({ where: [['jour', '==', today]] }),
       repos.services.list({ where: [['ecartTraite', '==', false]] }),
+      // Sponsors ouverts (D20) : vivants + jours encore estimés. Lecture refusée (règles pas encore publiées) → vide.
+      lireOuVide(repos.sponsorsOuverts.list({ where: [['statut', 'in', ['actif', 'arrete']]] })),
+      lireOuVide(repos.lignesSponsorOuvert.list({ where: [['statut', '==', 'estime']] })),
     ]);
+  const vivants = new Set(sponsorsOuverts.map((x) => x.id));
   return {
+    sponsorsOuverts, lignesSo: lignesEstimees.filter((l) => vivants.has(l.sponsorId)),
     clients,
     operations: sansDoublons(opsActives, opsDuJour),
     encaissements, comptesPub, reclamations, servicesDuJour,
@@ -58,11 +111,12 @@ export async function chargerFicheClient(clientId) {
   // Repli si l'index composé (clientId, date) n'est pas publié : lecture sans tri serveur puis tri ici (date décroissante).
   const parDate = (l) => [...l].sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
   const lister = (repo) => lireAvecRepli(() => repo.list(filtre), () => repo.list(simple), parDate);
-  const [client, operations, ventes, encaissements, reclamations] = await Promise.all([
+  const [client, operations, ventes, encaissements, reclamations, ouverts] = await Promise.all([
     repos.clients.get(clientId),
     lister(repos.operations), lister(repos.ventes), lister(repos.encaissements), lister(repos.reclamations),
+    chargerLignesOuvertes(clientId),
   ]);
-  return { client, operations, ventes, encaissements, reclamations };
+  return { client, operations, ventes, encaissements, reclamations, ...ouverts };
 }
 
 export async function chargerCaisses(reglages) {

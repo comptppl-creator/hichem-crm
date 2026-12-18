@@ -22,6 +22,20 @@ export const CRITERES_EVALUATION = {                                     // crit
   media_buyer: ['qualite', 'productivite', 'assiduite'],
   gerante: ['qualite', 'productivite', 'verifications', 'suivi', 'equipe', 'assiduite'],
 };
+// Sponsor ouvert (§3.21, D20) : statuts et paramètres. Chaque valeur peut être surchargée par la clé FACULTATIVE
+// `settings.general.sponsorsOuverts` (core/sponsors-ouverts.parametres) ; aucune n'est obligatoire.
+export const STATUTS_SPONSOR_OUVERT = ['actif', 'arrete', 'cloture', 'annule'];
+export const VIVANTS_SPONSOR_OUVERT = ['actif', 'arrete'];
+export const SPONSOR_OUVERT = {
+  delaiClotureJours: 7,      // clôture automatique 7 jours après l'arrêt (firestore.rules impose 7 au minimum)
+  plafondJoursBudget: 7,     // alerte « À décider » quand la dette du client ≥ 7 jours de budget (alerte seulement)
+  rattrapageMaxJours: 60,    // début au plus tôt aujourd'hui − 60
+  lotJours: 60,              // lignes créées par transaction (vérifié sur l'émulateur : 60 créations + client + journal)
+  lotsParExecution: 6,       // au plus 6 lots par sponsor et par exécution (la suite au prochain déclencheur)
+  longueDureeJours: 300,     // alerte « longue durée » (la clôture lit au plus maxJoursCloture lignes)
+  maxJoursCloture: 366,
+  tauxClientPlausible: { min: 300, max: 420 }, // taux client (DA/$) hors plage : confirmation demandée (Q10, à valider)
+};
 export const MAX_DZD = 1_000_000_000;      // plafond de saisie d'un montant DZD
 export const MAX_USD_CENTS = 100_000_000;  // 1 000 000 $
 export const TAUX_LIMITES = { min: 100, max: 1000 };       // hors limites : impossible

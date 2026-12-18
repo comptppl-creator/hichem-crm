@@ -28,7 +28,7 @@ import { db } from './firebase.js';
 import * as S from './sdk.js';
 import { sessionRequise } from './session.js';
 import { repos } from './repo.js';
-import { chargerCaisses } from './chargements.js';
+import { chargerCaisses, chargerLignesOuvertes } from './chargements.js';
 import { lireReglages } from './reglages.js';
 import { depuisFirestore, traduireErreur, versDoc, versFirestore } from './outils.js';
 import { CATEGORIES_PAIE, fusionnerReglages } from '../core/constants.js';
@@ -50,24 +50,24 @@ import { preparerRapport, idService } from '../core/services.js';
 import { lignesCaisse, ouvertureDepuisReglages, soldes as soldesCaisses } from '../core/ledger.js';
 
 // ---------------------------------------------------------------------------
-// Aides internes
+// Aides internes (exportées SANS changement de comportement pour data/sponsors-ouverts.js, D20)
 // ---------------------------------------------------------------------------
 const ref = (col, id) => S.doc(db, col, id);
 
-function contexte() {
+export function contexte() {
   const s = sessionRequise();
   const now = Date.now();
   return { s, uid: s.uid, now, today: jourDe(now) };
 }
 
-function exiger(res) {
+export function exiger(res) {
   if (!res.ok) {
     const e = res.erreurs[0];
     throw new ErreurMetier(e.code, { champ: e.champ, erreurs: res.erreurs });
   }
 }
 
-async function transaction(corps) {
+export async function transaction(corps) {
   try {
     return await S.runTransaction(db, corps, { maxAttempts: 30 });
   } catch (e) {
@@ -75,7 +75,7 @@ async function transaction(corps) {
   }
 }
 
-function idChoisi(id, prefixe) {
+export function idChoisi(id, prefixe) {
   if (id === undefined || id === null) return nouvelId(prefixe);
   if (typeof id !== 'string' || !idSur(id)) throw new ErreurMetier('valeur_inconnue', { champ: 'id' });
   return id;
@@ -85,20 +85,20 @@ function exigerAdmin(s) {
   if (!s.estAdmin) throw new ErreurMetier('refuse', { raison: 'admin_requis' });
 }
 
-const metaCreation = (uid, now) => ({
+export const metaCreation = (uid, now) => ({
   source: 'app', createdAt: now, createdBy: uid, updatedAt: now, updatedBy: uid,
 });
-const metaMaj = (uid, now) => ({ updatedAt: now, updatedBy: uid });
+export const metaMaj = (uid, now) => ({ updatedAt: now, updatedBy: uid });
 
-async function lireDoc(tx, col, id, erreur) {
+export async function lireDoc(tx, col, id, erreur) {
   const snap = await tx.get(ref(col, id));
   if (!snap.exists()) throw erreur ?? new ErreurMetier('inconnue', { col, id });
   return versDoc(snap);
 }
-const lireClient = (tx, id) => lireDoc(tx, 'clients', id, new ErreurMetier('client_introuvable', { id }));
+export const lireClient = (tx, id) => lireDoc(tx, 'clients', id, new ErreurMetier('client_introuvable', { id }));
 const lireOperation = (tx, id) => lireDoc(tx, 'operations', id, new ErreurMetier('operation_introuvable', { id }));
 
-async function lireReglagesTx(tx) {
+export async function lireReglagesTx(tx) {
   const snap = await tx.get(ref('settings', 'general'));
   return fusionnerReglages(snap.exists() ? depuisFirestore(snap.data()) : null);
 }
@@ -121,7 +121,7 @@ export function journaliser(tx, action, col, refId, details = {}) {
 }
 
 /** Applique une variation de dette au client (cache de solde, §6.1). */
-function appliquerSolde(tx, client, deltaDzd, { uid, now, today }) {
+export function appliquerSolde(tx, client, deltaDzd, { uid, now, today }) {
   if (!deltaDzd) return;
   const n = nouveauSolde(client, deltaDzd, today);
   tx.update(ref('clients', client.id), {
@@ -812,10 +812,12 @@ export async function recalculerSoldesClients() {
   const { s, uid, now, today } = contexte();
   exigerAdmin(s);
   try {
-    const [clients, operations, ventes, encaissements] = await Promise.all([
-      repos.clients.list(), repos.operations.list(), repos.ventes.list(), repos.encaissements.list(),
+    // Les lignes des sponsors ouverts non clôturés font partie de la dette (D20) : sans elles, « Réparer »
+    // effacerait la dette des sponsors ouverts.
+    const [clients, operations, ventes, encaissements, { lignesOuvertes }] = await Promise.all([
+      repos.clients.list(), repos.operations.list(), repos.ventes.list(), repos.encaissements.list(), chargerLignesOuvertes(),
     ]);
-    const soldes = soldesClients(clients, operations, ventes, encaissements);
+    const soldes = soldesClients(clients, operations, ventes, encaissements, lignesOuvertes);
     const corrections = [];
     for (const c of clients) {
       const calcule = soldes.get(c.id) ?? 0;

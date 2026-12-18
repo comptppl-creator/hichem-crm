@@ -343,7 +343,16 @@ async function ecranCaisses(conteneur, ctx) {
         id: 'form-caisses', champs: [cDepuis, cLiquide, cBaridi, cUsdt], libelleEnvoyer: t('reglages.caisses.valider'),
         valider: (v) => lire(v).erreurs,
         onEnvoyer: async (v) => {
-          if (!(await ctx.confirmer(t('reglages.caisses.confirmer', { depuis: formatDate(v.depuis) }), { danger: true, ok: t('reglages.caisses.valider') }))) return;
+          // Sponsors ouverts (D20) : générer d'abord les jours terminés (sinon ceux d'avant la nouvelle date ne le seront plus).
+          let avertSo = null;
+          try {
+            const sod = await import('../data/sponsors-ouverts.js');
+            await sod.executerSponsorsOuverts();
+            const { sponsorsOuverts } = await d.chargements.chargerSponsorsOuverts();
+            if (sponsorsOuverts.length) avertSo = t('so.nouveau_depart_avert', { n: sponsorsOuverts.length });
+          } catch { /* sans effet sur le nouveau départ */ }
+          const texte = [t('reglages.caisses.confirmer', { depuis: formatDate(v.depuis) }), avertSo].filter(Boolean).join(' ');
+          if (!(await ctx.confirmer(texte, { danger: true, ok: t('reglages.caisses.valider') }))) return;
           await d.metier.nouveauDepartCaisses(lire(v).saisie);
           ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
           ctx.toast(t('reglages.enregistre'), 'succes');
@@ -834,13 +843,15 @@ async function ecranControle(conteneur, ctx) {
     titre: t('reglages.controle.titre'), sousTitre: t('reglages.controle.sous_titre'),
     actions: (recharger) => [C.bouton({ libelle: t('reglages.controle.relancer'), variante: 'discret', icone: 'rafraichir', id: 'btn-relancer-controle', onClick: recharger })],
     charger: async (d) => {
-      const [clients, operations, ventes, encaissements, caisses] = await Promise.all([
+      const [clients, operations, ventes, encaissements, caisses, ouverts] = await Promise.all([
         d.repos.clients.list(), d.repos.operations.list(), d.repos.ventes.list(), d.repos.encaissements.list(), d.chargements.chargerCaisses(ctx.reglages),
+        d.chargements.chargerLignesOuvertes(),
       ]);
-      return { clients, operations, ventes, encaissements, caisses };
+      return { clients, operations, ventes, encaissements, caisses, lignesOuvertes: ouverts.lignesOuvertes };
     },
-    rendre: ({ clients, operations, ventes, encaissements, caisses }, d, recharger) => {
-      const soldes = soldesClients(clients, operations, ventes, encaissements);
+    rendre: ({ clients, operations, ventes, encaissements, caisses, lignesOuvertes }, d, recharger) => {
+      // Même formule que metier.recalculerSoldesClients : lignes des sponsors ouverts non clôturés comprises (D20).
+      const soldes = soldesClients(clients, operations, ventes, encaissements, lignesOuvertes);
       const ecarts = ecartsSoldes(clients, soldes);
       const noms = new Map(clients.map((c) => [c.id, c.nom]));
       const inconnus = operations.filter((o) => o.executePar === 'inconnu').length;

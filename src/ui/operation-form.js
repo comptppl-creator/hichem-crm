@@ -9,6 +9,8 @@
 // compte pub, prix, budget et durée d'après le sponsoring précédent (le taux reste le taux du jour ;
 // « Exécuté par » reste vide : il faut toujours le choisir).
 //
+// En haut : deux boutons « Date fixe » | « Ouvert (budget / jour) » (sponsor ouvert : sponsor-ouvert-form.js, D20).
+//
 // Avant d'enregistrer : core/operations.avertissementsOperation (doublon, marge faible, vente à perte,
 // plafond de dette) + taux inhabituel sont listés dans une fenêtre de confirmation ; le sponsoring
 // n'est créé que si la personne confirme. Écriture : data/metier.enregistrerOperation (une transaction :
@@ -26,6 +28,12 @@ import { validerOperation } from '../core/validation.js';
 import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFiche } from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
+  // « Ouvert (budget / jour) » : module séparé (sponsor-ouvert-form.js), ce formulaire n'est pas modifié (D20).
+  if (ctx.route?.params?.type === 'ouvert') {
+    const m = await import('./sponsor-ouvert-form.js');
+    return m.afficher(conteneur, ctx);
+  }
+  const { choixType } = await import('./sponsor-ouvert-form.js');
   let actif = true;
   const idClient = ctx.route?.params?.client ?? null;
   const idRenouveler = ctx.route?.params?.renouveler ?? null;
@@ -212,6 +220,7 @@ export async function afficher(conteneur, ctx) {
 
   C.vider(conteneur).append(
     entete(),
+    ...(precedent ? [] : [choixType('fixe', idClient)]),
     C.el('p', { class: 'texte-discret', text: t('sponso.intro') }),
     ...(precedent ? [C.el('p', { class: 'carte ton-info', id: 'renouvellement-info', text: t('sponso.renouveler_info', { libelle: precedent.libelle ?? '' }) })] : []),
     form.el);

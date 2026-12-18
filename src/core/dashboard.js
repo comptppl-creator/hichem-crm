@@ -6,6 +6,7 @@ import { resteAEncaisser, clientsARelancer } from './debts.js';
 import { comptesEnAlerte, etatCompte, ratioSeuil, pourcentAffiche } from './ad-accounts.js';
 import { campagne, campagnesARenouveler } from './operations.js';
 import { etatPassation } from './services.js';
+import { sponsorsAConfirmer, plafondSponsor, jourCloture, estVivant } from './sponsors-ouverts.js';
 
 function reglagesSurs(reglages) {
   const r = reglages ?? {};
@@ -62,7 +63,7 @@ function finaliser(cas) {
 }
 
 /** Cas à décider par le dirigeant, regroupés par type dans l'ordre du contrat, le plus ancien d'abord. */
-export function casADecider({ today, operations, clients, reclamations, services, reglages } = {}) {
+export function casADecider({ today, operations, clients, reclamations, services, reglages, sponsorsOuverts = [] } = {}) {
   const r = reglagesSurs(reglages);
   const ops = liste(operations);
   const cls = liste(clients);
@@ -134,11 +135,37 @@ export function casADecider({ today, operations, clients, reclamations, services
     ts: entier(s.createdAt),
   }));
 
-  return [problemes, recl, credits, marges, ecarts].flatMap(finaliser);
+  // Sponsors ouverts (D20) : dette ≥ N jours de budget (alerte seulement), clôture en retard de plus de 2 jours
+  // (jour manquant, écart : « clôture suspendue »).
+  const plafonds = [];
+  const clotures = [];
+  for (const so of liste(sponsorsOuverts)) {
+    if (!estVivant(so)) continue;
+    const client = clientsParId.get(so.clientId);
+    const p = plafondSponsor(so, client, today, reglages);
+    if (p.atteint) {
+      plafonds.push({
+        type: 'sponsor_ouvert_plafond', ref: { col: 'sponsorsOuverts', id: so.id }, cle: 'decider.sponsor_ouvert_plafond',
+        vars: { client: client?.nom ?? so.clientNom ?? '', soldeDzd: p.detteDzd, limiteDzd: p.limiteDzd, jours: p.jours },
+        date: so.debut ?? today, ts: entier(so.createdAt),
+      });
+    }
+    const jc = jourCloture(so, reglages);
+    if (jc && typeof today === 'string' && ajouterJours(jc, 2) <= today) {
+      clotures.push({
+        type: 'sponsor_ouvert_cloture', ref: { col: 'sponsorsOuverts', id: so.id }, cle: 'decider.sponsor_ouvert_cloture',
+        vars: { client: client?.nom ?? so.clientNom ?? '', jourCloture: jc },
+        date: jc, ts: entier(so.createdAt),
+      });
+    }
+  }
+
+  return [problemes, recl, credits, marges, ecarts, plafonds, clotures].flatMap(finaliser);
 }
 
 /** Liste « à faire », triée par priorité puis ancienneté, tronquée à `max`. */
-export function aFaire({ now, today, membre = null, operations, clients, comptesPub, servicesDuJour, reglages, max = 20 } = {}) {
+export function aFaire({ now, today, membre = null, operations, clients, comptesPub, servicesDuJour, reglages, max = 20,
+  sponsorsOuverts = [], lignesSo = [] } = {}) {
   const r = reglagesSurs(reglages);
   const ops = liste(operations);
   const taches = [];
@@ -170,6 +197,12 @@ export function aFaire({ now, today, membre = null, operations, clients, comptes
     taches.push(tache('verifier', 3, { col: 'operations', id: o.id }, {
       client: client(o), libelle: o.libelle ?? '', executePar: o.executePar ?? null,
     }));
+  }
+
+  // 3 bis : sponsors ouverts — UNE seule ligne « N jours à confirmer (S sponsors ouverts) »
+  const aConf = sponsorsAConfirmer(sponsorsOuverts, lignesSo);
+  if (aConf.nbLignes > 0) {
+    taches.push(tache('confirmer_ouverts', 3, null, { n: aConf.nbLignes, s: aConf.nbSponsors, depuis: aConf.plusAncien }));
   }
 
   // 4 payer la pub

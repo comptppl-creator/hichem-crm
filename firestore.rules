@@ -606,6 +606,148 @@ service cloud.firestore {
       allow read, write: if estAdmin();
     }
 
+    // =====================================================================
+    // sponsorsOuverts/{id} et lignesSponsorOuvert/{sponsorId}_{jour} — sponsor sans date de fin, facturé
+    // par jour (ARCHITECTURE §3.21, D20). Lecture équipe. Jamais supprimés. Clôturé / annulé : figés.
+    // Aucune règle existante n'est modifiée (l'opération récapitulative passe par la règle `operations`).
+    // =====================================================================
+    function cheminSo(id) { return /databases/$(database)/documents/sponsorsOuverts/$(id); }
+    function cheminLigneSo(id) { return /databases/$(database)/documents/lignesSponsorOuvert/$(id); }
+    function cheminOp(id) { return /databases/$(database)/documents/operations/$(id); }
+    function cheminClient(id) { return /databases/$(database)/documents/clients/$(id); }
+    // 00:00 à Alger (UTC+1 fixe) du jour j, en ms UTC. Heure du SERVEUR (request.time), jamais celle du téléphone.
+    function debutJourMs(j) { return timestamp.date(int(j[0:4]), int(j[5:7]), int(j[8:10])).toMillis() - 3600000; }
+    function jourTermine(j) { return debutJourMs(j) + 86400000 <= request.time.toMillis(); }      // j < aujourd'hui
+    function jourCommence(j) { return debutJourMs(j) <= request.time.toMillis(); }                // j ≤ aujourd'hui
+    function pasAvantAujourdhui(j) { return debutJourMs(j) + 86400000 > request.time.toMillis(); } // j ≥ aujourd'hui
+
+    function CHAMPS_SO() {
+      return ['clientId', 'clientNom', 'plateforme', 'comptePubId', 'executePar', 'enregistrePar',
+              'debut', 'fin', 'statut', 'paliers', 'tauxAchat', 'note',
+              'arreteLe', 'arreteJour', 'arreteParUid', 'recapOperationId', 'recap', 'clotureLe', 'clotureParUid',
+              'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+    }
+    function CHAMPS_PALIER() { return ['du', 'budgetUsdCents', 'tauxVente', 'parUid', 'le']; }
+    function palierValide(p) {
+      return p is map && p.keys().hasAll(CHAMPS_PALIER()) && p.keys().hasOnly(CHAMPS_PALIER())
+          && estJour(p.du) && entierStrict(p.budgetUsdCents) && p.budgetUsdCents <= 100000000
+          && taux(p.tauxVente) && p.tauxVente >= 100
+          && p.parUid == request.auth.uid && ms(p.le);
+    }
+    function soValide(d) {
+      let champs = CHAMPS_SO();
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs)
+          && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
+          && d.plateforme in ['meta', 'tiktok', 'autre'] && idOuNull(d.comptePubId)
+          && d.executePar in EXECUTANTS() && texteRequis(d.enregistrePar, 128)
+          && estJour(d.debut) && (d.fin == null || estJour(d.fin))
+          && d.statut in ['actif', 'arrete', 'cloture', 'annule']
+          && d.paliers is list && d.paliers.size() >= 1 && d.paliers.size() <= 100
+          && taux(d.tauxAchat) && d.tauxAchat >= 100 && texte(d.note, 500)
+          && msOuNull(d.arreteLe) && (d.arreteJour == null || estJour(d.arreteJour)) && idOuNull(d.arreteParUid)
+          && idOuNull(d.recapOperationId) && (d.recap == null || d.recap is map)
+          && msOuNull(d.clotureLe) && idOuNull(d.clotureParUid)
+          && d.source == 'app';
+    }
+    // Paliers : historique intact (ajout seul), au plus un palier ajouté, jamais antidaté, jamais avant le début.
+    function paliersAjoutes(d, a) {
+      let n = a.paliers.size();
+      return d.paliers == a.paliers
+          || (d.paliers.size() == n + 1 && d.paliers[0:n] == a.paliers
+              && palierValide(d.paliers[n]) && pasAvantAujourdhui(d.paliers[n].du)
+              && d.paliers[n].du >= d.debut);
+    }
+    // Le taux client (DA/$) ne change que par l'admin.
+    function tauxInchange(d, a) {
+      return d.paliers == a.paliers
+          || d.paliers[d.paliers.size() - 1].tauxVente == a.paliers[a.paliers.size() - 1].tauxVente;
+    }
+    function soMaj(id, d, a, admin) {
+      let ch = d.diff(a).affectedKeys();
+      let arret = ['statut', 'fin', 'arreteLe', 'arreteJour', 'arreteParUid', 'updatedAt', 'updatedBy'];
+      return a.statut in ['actif', 'arrete']                        // cloture / annule : figés (admin compris)
+          && !ch.hasAny(['clientId', 'executePar', 'enregistrePar', 'debut', 'tauxAchat', 'plateforme'])
+          && (
+            // 1. Même statut : budget (actif seulement), note, compte pub
+            (d.statut == a.statut
+              && ch.hasOnly(['paliers', 'note', 'comptePubId', 'clientNom', 'updatedAt', 'updatedBy'])
+              && (d.statut == 'actif' || d.paliers == a.paliers)
+              && paliersAjoutes(d, a) && (admin || tauxInchange(d, a)))
+            // 2. Arrêt : fin entre le début et aujourd'hui (heure serveur), tracé au nom du compte connecté
+            || (a.statut == 'actif' && d.statut == 'arrete' && ch.hasOnly(arret)
+                && estJour(d.fin) && d.fin >= d.debut && jourCommence(d.fin)
+                && d.arreteParUid == request.auth.uid && ms(d.arreteLe) && jourDe(d.arreteLe, d.arreteJour))
+            // 3. Annulation de l'arrêt (reprise)
+            || (a.statut == 'arrete' && d.statut == 'actif' && ch.hasOnly(arret)
+                && d.fin == null && d.arreteLe == null && d.arreteJour == null && d.arreteParUid == null)
+            // 4. Annulation (créé par erreur) : aucune ligne (les lignes partent toujours du premier jour)
+            || (a.statut == 'actif' && d.statut == 'annule' && ch.hasOnly(['statut', 'updatedAt', 'updatedBy'])
+                && !exists(cheminLigneSo(id + '_' + a.debut)))
+            // 5. Clôture : 7 jours écoulés depuis l'arrêt (heure serveur) ; opération récapitulative créée dans la
+            //    même transaction, même client, prix = total du récapitulatif (ou aucune opération si tout vaut 0).
+            || (a.statut == 'arrete' && d.statut == 'cloture'
+                && ch.hasOnly(['statut', 'recapOperationId', 'recap', 'clotureLe', 'clotureParUid', 'updatedAt', 'updatedBy'])
+                && debutJourMs(a.arreteJour) + 7 * 86400000 <= request.time.toMillis()
+                && d.clotureParUid == request.auth.uid && ms(d.clotureLe)
+                && d.recap is map && entierPos(d.recap.get('totalDzd', -1)) && entierPos(d.recap.get('totalUsdCents', -1))
+                && ((d.recapOperationId == null && d.recap.totalDzd == 0 && d.recap.totalUsdCents == 0)
+                    || (d.recapOperationId == 'ope_' + id
+                        && existsAfter(cheminOp(d.recapOperationId))
+                        && getAfter(cheminOp(d.recapOperationId)).data.clientId == d.clientId
+                        && getAfter(cheminOp(d.recapOperationId)).data.prixDzd == d.recap.totalDzd)))
+          );
+    }
+    match /sponsorsOuverts/{id} {
+      allow read: if estEquipe();
+      allow create: if estEquipe() && soValide(nouv()) && metaCreation()
+                    && nouv().enregistrePar == request.auth.uid
+                    && nouv().statut == 'actif' && nouv().fin == null
+                    && nouv().arreteLe == null && nouv().arreteJour == null && nouv().arreteParUid == null
+                    && nouv().recapOperationId == null && nouv().recap == null
+                    && nouv().clotureLe == null && nouv().clotureParUid == null
+                    && nouv().paliers.size() == 1 && palierValide(nouv().paliers[0])
+                    && nouv().paliers[0].du == nouv().debut
+                    && jourCommence(nouv().debut) && nouv().debut >= depuis()
+                    && exists(cheminClient(nouv().clientId));
+      allow update: if estEquipe() && soValide(nouv()) && metaMaj() && soMaj(id, nouv(), anc(), estAdmin());
+      allow delete: if false;
+    }
+
+    function CHAMPS_LIGNE_SO() {
+      return ['sponsorId', 'clientId', 'jour', 'estimeUsdCents', 'tauxVente', 'usdCents', 'dzd', 'statut',
+              'confirmeParUid', 'confirmeLe', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+    }
+    // dzd = usdCents × taux / 100 arrondi (tolérance d'un demi-dinar : les règles calculent en flottants).
+    function dzdCoherent(d) {
+      return entierPos(d.dzd) && d.usdCents is int && d.usdCents >= 0 && d.usdCents <= 100000000
+          && taux(d.tauxVente) && math.abs(d.dzd * 100 - d.usdCents * d.tauxVente) <= 50.5;
+    }
+    function soAccepteLigne(s, l) {
+      return s.statut in ['actif', 'arrete'] && s.clientId == l.clientId
+          && l.jour >= s.debut && (s.fin == null || l.jour <= s.fin);
+    }
+    match /lignesSponsorOuvert/{id} {
+      allow read: if estEquipe();
+      // Une ligne par jour TERMINÉ (heure serveur), id déterministe : deux téléphones ne facturent jamais deux fois.
+      allow create: if estEquipe() && metaCreation()
+                    && nouv().keys().hasAll(CHAMPS_LIGNE_SO()) && nouv().keys().hasOnly(CHAMPS_LIGNE_SO())
+                    && nouv().source == 'app'
+                    && estJour(nouv().jour) && texteRequis(nouv().sponsorId, 128)
+                    && id == nouv().sponsorId + '_' + nouv().jour
+                    && nouv().statut == 'estime' && nouv().confirmeParUid == null && nouv().confirmeLe == null
+                    && entierStrict(nouv().estimeUsdCents) && nouv().usdCents == nouv().estimeUsdCents
+                    && dzdCoherent(nouv())
+                    && jourTermine(nouv().jour) && nouv().jour >= depuis()
+                    && soAccepteLigne(get(cheminSo(nouv().sponsorId)).data, nouv());
+      // Confirmation de la dépense réelle (modifiable jusqu'à la clôture), au nom du compte connecté.
+      allow update: if estEquipe() && metaMaj()
+                    && changes().hasOnly(['usdCents', 'dzd', 'statut', 'confirmeParUid', 'confirmeLe', 'updatedAt', 'updatedBy'])
+                    && nouv().statut == 'confirme' && nouv().confirmeParUid == request.auth.uid && ms(nouv().confirmeLe)
+                    && dzdCoherent(nouv())
+                    && get(cheminSo(anc().sponsorId)).data.statut in ['actif', 'arrete'];
+      allow delete: if false;
+    }
+
     // Tout le reste est interdit.
     match /{document=**} {
       allow read, write: if false;

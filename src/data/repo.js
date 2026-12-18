@@ -15,6 +15,7 @@ export const PREFIXES = {
   // ids déterministes ou fournis : users (uid), settings, services, contratsPaie, absences, paieMois
   users: 'usr', settings: 'set', services: 'svc', contratsPaie: 'ctr', absences: 'abs', paieMois: 'pay',
   evaluationsPrimes: 'evp', // id = mois 'AAAA-MM'
+  sponsorsOuverts: 'so', lignesSponsorOuvert: 'lso', // lignes : id déterministe {sponsorId}_{AAAA-MM-JJ} (D20)
 };
 
 // Collections dont les règles interdisent un champ `source`.
@@ -79,7 +80,7 @@ export function creerRepo(nomCollection) {
 const NOMS = ['users', 'settings', 'clients', 'offres', 'operations', 'encaissements', 'ventes', 'depenses',
   'achatsUsd', 'mouvementsCaisse', 'chargesFixes', 'comptesPub', 'pubPaiements', 'pixels', 'services',
   'reclamations', 'employes', 'contratsPaie', 'avancesSalaire', 'absences', 'tachesPerf', 'paieMois',
-  'evaluationsPrimes', 'journal', 'imports'];
+  'evaluationsPrimes', 'sponsorsOuverts', 'lignesSponsorOuvert', 'journal', 'imports'];
 
 export const repos = Object.fromEntries(NOMS.map((n) => [n, creerRepo(n)]));
 export const NOMS_COLLECTIONS = NOMS;

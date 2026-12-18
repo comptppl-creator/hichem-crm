@@ -5,7 +5,7 @@ import {
   ROLES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
 } from './constants.js';
 import { estErreurMetier } from './erreurs.js';
-import { jourDe, estJour, estMois, estHeure } from './dates.js';
+import { jourDe, estJour, estMois, estHeure, ajouterJours } from './dates.js';
 
 // validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
 // reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
@@ -235,6 +235,59 @@ export function validerTransition(op, vers, params) {
     if (!estErreurMetier(e)) throw e;
     return { ok: false, erreurs: [{ champ: CHAMP_TRANSITION[e.code] ?? 'statut', code: e.code }] };
   }
+}
+
+// ---------- sponsor ouvert (§7.21, D20) ----------
+
+/** Création d'un sponsor ouvert. Le client archivé est refusé par la couche data (valeur_inconnue : désarchiver d'abord). */
+export function validerSponsorOuvert(s, { today = null, depuis = null, rattrapageMaxJours = 60 } = {}) {
+  s = obj(s);
+  const c = creer();
+  if (vide(s.clientId)) c.err('clientId', 'requis');
+  enumere(c, 'plateforme', s.plateforme, PLATEFORMES);
+  if (vide(s.executePar)) c.err('executePar', 'executant_requis');
+  else if (!EXECUTANTS.includes(s.executePar)) c.err('executePar', 'valeur_inconnue');
+  montant(c, 'budgetUsdCents', s.budgetUsdCents, { min: 1, max: MAX_USD_CENTS });
+  taux(c, 'tauxVente', s.tauxVente);
+  if (vide(s.debut)) c.err('debut', 'requis');
+  else if (!estJour(s.debut)) c.err('debut', 'date_invalide');
+  else if (estJour(today) && s.debut > today) c.err('debut', 'date_future');
+  else if (depuis && s.debut < depuis) c.err('debut', 'date_verrouillee');
+  else if (estJour(today) && s.debut < ajouterJours(today, -rattrapageMaxJours)) c.err('debut', 'date_invalide');
+  if (!vide(s.comptePubId) && typeof s.comptePubId !== 'string') c.err('comptePubId', 'valeur_inconnue');
+  texte(c, 'note', s.note, { max: 500 });
+  return c.resultat();
+}
+
+/** Nouveau palier : budget (équipe), taux (admin seulement), à partir d'aujourd'hui ou de demain, sponsor actif. */
+export function validerChangementBudget(s, { today = null, sponsor = null, estAdmin = false } = {}) {
+  s = obj(s);
+  const c = creer();
+  if (sponsor && sponsor.statut !== 'actif') c.err('statut', 'transition_interdite');
+  montant(c, 'budgetUsdCents', s.budgetUsdCents, { min: 1, max: MAX_USD_CENTS });
+  if (!vide(s.tauxVente)) {
+    taux(c, 'tauxVente', s.tauxVente);
+    const paliers = Array.isArray(sponsor?.paliers) ? sponsor.paliers : [];
+    const dernier = paliers[paliers.length - 1];
+    if (!estAdmin && dernier && s.tauxVente !== dernier.tauxVente) c.err('tauxVente', 'refuse');
+  }
+  if (vide(s.du)) c.err('du', 'requis');
+  else if (!estJour(s.du)) c.err('du', 'date_invalide');
+  else if (estJour(today) && s.du !== today && s.du !== ajouterJours(today, 1)) c.err('du', 'date_invalide');
+  else if (sponsor && estJour(sponsor.debut) && s.du < sponsor.debut) c.err('du', 'date_invalide');
+  return c.resultat();
+}
+
+/** Arrêt : dernier jour facturé entre le début et aujourd'hui, sponsor actif. */
+export function validerArret(s, { today = null, sponsor = null } = {}) {
+  s = obj(s);
+  const c = creer();
+  if (sponsor && sponsor.statut !== 'actif') c.err('statut', 'transition_interdite');
+  if (vide(s.fin)) c.err('fin', 'requis');
+  else if (!estJour(s.fin)) c.err('fin', 'date_invalide');
+  else if (estJour(today) && s.fin > today) c.err('fin', 'date_future');
+  else if (sponsor && estJour(sponsor.debut) && s.fin < sponsor.debut) c.err('fin', 'date_invalide');
+  return c.resultat();
 }
 
 export function validerService(s) {

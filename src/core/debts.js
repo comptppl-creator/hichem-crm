@@ -22,10 +22,11 @@ function cmpTexte(a, b) {
 
 /**
  * solde = soldeOuvertureDzd + Σ prix des opérations (statut ≠ probleme) + Σ prix des ventes
- *       − Σ montantDzd des encaissements. Filtre lui-même sur `clientId === client.id`.
- * Un montant qui n'est pas un entier sûr compte pour 0.
+ *       + Σ dzd des lignes de sponsors ouverts NON clôturés (D20) − Σ montantDzd des encaissements.
+ * Filtre lui-même sur `clientId === client.id`. Un montant qui n'est pas un entier sûr compte pour 0.
+ * `lignesOuvertes` (facultatif) est DÉJÀ filtré par core/sponsors-ouverts.lignesEnDette (debts ne connaît pas les sponsors).
  */
-export function soldeClient(client, operations, ventes, encaissements) {
+export function soldeClient(client, operations, ventes, encaissements, lignesOuvertes = []) {
   if (!client) return 0;
   const id = client.id;
   let s = entier(client.soldeOuvertureDzd);
@@ -35,6 +36,9 @@ export function soldeClient(client, operations, ventes, encaissements) {
   for (const v of liste(ventes)) {
     if (v && v.clientId === id) s += entier(v.prixDzd);
   }
+  for (const l of liste(lignesOuvertes)) {
+    if (l && l.clientId === id) s += entier(l.dzd);
+  }
   for (const e of liste(encaissements)) {
     if (e && e.clientId === id) s -= entier(e.montantDzd);
   }
@@ -42,7 +46,7 @@ export function soldeClient(client, operations, ventes, encaissements) {
 }
 
 /** Même calcul pour tous les clients, en un seul passage (O(n)). */
-export function soldesClients(clients, operations, ventes, encaissements) {
+export function soldesClients(clients, operations, ventes, encaissements, lignesOuvertes = []) {
   const m = new Map();
   for (const c of liste(clients)) {
     if (c && c.id !== undefined && c.id !== null) m.set(c.id, entier(c.soldeOuvertureDzd));
@@ -55,6 +59,9 @@ export function soldesClients(clients, operations, ventes, encaissements) {
   }
   for (const v of liste(ventes)) {
     if (v) ajouter(v.clientId, entier(v.prixDzd));
+  }
+  for (const l of liste(lignesOuvertes)) {
+    if (l) ajouter(l.clientId, entier(l.dzd));
   }
   for (const e of liste(encaissements)) {
     if (e) ajouter(e.clientId, -entier(e.montantDzd));
@@ -204,9 +211,11 @@ export function doublonEncaissement(saisie, encaissements, { now, doublonMinutes
 
 /**
  * Relevé du client : ouverture, opérations (débit, 0 si probleme), ventes (débit),
- * encaissements (crédit). Tri date, ts (createdAt), id ; solde cumulé.
+ * encaissements (crédit), et UNE ligne par sponsor ouvert non clôturé (débit = Σ dzd de ses lignes, date = dernier
+ * jour facturé, type 'sponsor_ouvert', champs du/au/n/nbEstimes/usdCents pour l'affichage). Tri date, ts (createdAt), id ;
+ * solde cumulé. `lignesOuvertes` : déjà filtré par lignesEnDette.
  */
-export function historiqueClient(client, operations, ventes, encaissements) {
+export function historiqueClient(client, operations, ventes, encaissements, lignesOuvertes = []) {
   if (!client) return [];
   const id = client.id;
   const lignes = [];
@@ -245,6 +254,26 @@ export function historiqueClient(client, operations, ventes, encaissements) {
       libelle: e.note ?? '',
       debitDzd: 0,
       creditDzd: entier(e.montantDzd),
+    });
+  }
+  const parSponsor = new Map();
+  for (const l of liste(lignesOuvertes)) {
+    if (!l || l.clientId !== id) continue;
+    const x = parSponsor.get(l.sponsorId) ?? { dzd: 0, usdCents: 0, n: 0, nbEstimes: 0, du: null, au: null };
+    x.dzd += entier(l.dzd);
+    x.usdCents += entier(l.usdCents);
+    x.n += 1;
+    if (l.statut === 'estime') x.nbEstimes += 1;
+    if (estJour(l.jour)) {
+      if (x.du === null || l.jour < x.du) x.du = l.jour;
+      if (x.au === null || l.jour > x.au) x.au = l.jour;
+    }
+    parSponsor.set(l.sponsorId, x);
+  }
+  for (const [sponsorId, x] of parSponsor) {
+    lignes.push({
+      date: x.au ?? '', ts: 0, type: 'sponsor_ouvert', ref: { col: 'sponsorsOuverts', id: sponsorId },
+      libelle: '', debitDzd: x.dzd, creditDzd: 0, du: x.du, au: x.au, n: x.n, nbEstimes: x.nbEstimes, usdCents: x.usdCents,
     });
   }
   lignes.sort((a, b) => cmpTexte(a.date, b.date) || a.ts - b.ts || cmpTexte(a.ref.id, b.ref.id));

@@ -44,12 +44,12 @@ const CLE_TYPE = { operation: 'operations', vente: 'ventes', encaissement: 'enca
  * `resteDuDzd` = solde du client juste après ce document (négatif = avance), tiré du relevé chronologique.
  * Renvoie null si le document est introuvable ou n'appartient pas au client.
  */
-export function donneesRecu(type, id, { client, operations, ventes, encaissements, reglages } = {}) {
+export function donneesRecu(type, id, { client, operations, ventes, encaissements, reglages, lignesOuvertes = [] } = {}) {
   if (!client || !CLE_TYPE[type]) return null;
   const sources = { operations, ventes, encaissements };
   const doc = (Array.isArray(sources[CLE_TYPE[type]]) ? sources[CLE_TYPE[type]] : []).find((x) => x && x.id === id);
   if (!doc || doc.clientId !== client.id) return null;
-  const histo = historiqueClient(client, operations, ventes, encaissements);
+  const histo = historiqueClient(client, operations, ventes, encaissements, lignesOuvertes);
   const ligne = histo.find((l) => l.ref && l.ref.id === id && l.ref.col === CLE_TYPE[type]);
   let lignes;
   let montantDzd;
@@ -85,10 +85,11 @@ export function lienWhatsAppDocument(telephone, message) {
 /**
  * Relevé d'un client entre `du` et `au` (bornes incluses, facultatives).
  * `soldeDebutDzd` = solde juste avant `du` (ouverture comprise) ; `soldeFinDzd` = solde à la fin de `au`.
- * Les lignes sont celles de core/debts.historiqueClient comprises dans la période.
+ * Les lignes sont celles de core/debts.historiqueClient comprises dans la période (sponsors ouverts en cours compris :
+ * une ligne par sponsor, datée de son dernier jour facturé).
  */
-export function releveClient({ client, operations, ventes, encaissements } = {}, { du = null, au = null } = {}) {
-  const histo = historiqueClient(client, operations, ventes, encaissements);
+export function releveClient({ client, operations, ventes, encaissements, lignesOuvertes = [] } = {}, { du = null, au = null } = {}) {
+  const histo = historiqueClient(client, operations, ventes, encaissements, lignesOuvertes);
   const debut = estJour(du) ? du : null;
   const fin = estJour(au) ? au : null;
   let soldeDebutDzd = 0;

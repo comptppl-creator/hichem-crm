@@ -25,6 +25,12 @@ const ACTIONS = {
   fin_campagne: { libelle: 'bouton.voir', ton: 'neutre' },
   cloturer: { libelle: 'bouton.cloturer', ton: 'neutre' },
   renouveler: { libelle: 'bouton.voir', ton: 'info' },
+  confirmer_ouverts: { libelle: 'bouton.voir', ton: 'info' },
+};
+/** Tâches récapitulatives (une ligne) → un filtre de Clients. */
+const LIENS_TACHES = {
+  renouveler: '#/clients?filtre=renouveler',
+  confirmer_ouverts: '#/clients?filtre=ouverts&vue=confirmer',
 };
 
 export async function afficher(conteneur, ctx) {
@@ -41,12 +47,14 @@ export async function afficher(conteneur, ctx) {
       const d = await chargerAccueil(today, ctx.session.membre ?? null);
       if (!actif) return;
       const aDecider = ctx.estAdmin
-        ? casADecider({ today, operations: d.operations, clients: d.clients, reclamations: d.reclamations, services: d.services, reglages: ctx.reglages })
+        ? casADecider({ today, operations: d.operations, clients: d.clients, reclamations: d.reclamations, services: d.services, reglages: ctx.reglages,
+          sponsorsOuverts: d.sponsorsOuverts ?? [] })
         : [];
       const chiffres = chiffresAccueil({ today, encaissements: d.encaissements, clients: d.clients, operations: d.operations,
         comptesPub: d.comptesPub, reglages: ctx.reglages, aDecider });
       const taches = aFaire({ now, today, membre: ctx.session.membre ?? null, operations: d.operations, clients: d.clients,
-        comptesPub: d.comptesPub, servicesDuJour: d.servicesDuJour, reglages: ctx.reglages });
+        comptesPub: d.comptesPub, servicesDuJour: d.servicesDuJour, reglages: ctx.reglages,
+        sponsorsOuverts: d.sponsorsOuverts ?? [], lignesSo: d.lignesSo ?? [] });
       // (Node.append écrirait « null » : on filtre les sections absentes.)
       C.vider(conteneur).append(...[
         entete(ctx, charger),
@@ -111,6 +119,7 @@ function lienFiche(ref, d) {
     const r = d.reclamations.find((x) => x.id === ref.id);
     return r?.clientId ? `#/clients/${encodeURIComponent(r.clientId)}` : null;
   }
+  if (ref.col === 'sponsorsOuverts') return `#/sponsor-ouvert/${encodeURIComponent(ref.id)}`;
   if (ref.col === 'comptesPub') return '#/pub';
   if (ref.col === 'services') return '#/equipe';
   return null;
@@ -119,7 +128,7 @@ function lienFiche(ref, d) {
 function texteDecider(cas) {
   const v = C.varsLisibles(cas.vars);
   const extra = {
-    solde: v.soldeDzd, plafond: v.creditMaxDzd, marge: cas.vars.margeParDollar, liquide: v.liquideDzd || '—', baridimob: v.baridimobDzd || '—',
+    solde: v.soldeDzd, plafond: v.creditMaxDzd, limite: v.limiteDzd, marge: cas.vars.margeParDollar, liquide: v.liquideDzd || '—', baridimob: v.baridimobDzd || '—',
   };
   const vars = { ...v, ...extra };
   let detail = t(`${cas.cle}.detail`, vars);
@@ -158,7 +167,7 @@ function sectionAFaire(ctx, taches, d, metier, recharger) {
     const { titre, detail } = texteTache(tache);
     const conf = ACTIONS[tache.type] ?? { libelle: 'bouton.voir', ton: 'neutre' };
     // « À renouveler » : une seule ligne récapitulative → le filtre « À renouveler » de Clients
-    const lien = tache.type === 'renouveler' ? '#/clients?filtre=renouveler' : lienFiche(tache.ref, d);
+    const lien = LIENS_TACHES[tache.type] ?? lienFiche(tache.ref, d);
     return C.ligneCliquable({
       titre, detail, ton: conf.ton, lien,
       action: { libelle: t(conf.libelle), variante: tache.type === 'lancer' ? 'principal' : 'secondaire',

@@ -5,6 +5,7 @@ import { entier, arrondi, round1, usdCentsVersDzd, margeParDollar } from './mone
 import { jourDe, ajouterJours, joursEntre, minutesEntre, dansPeriode, estJour } from './dates.js';
 import { normaliser } from './text.js';
 import { tachesParEmploye } from './bonuses.js';
+import { estRecapSponsorOuvert } from './sponsors-ouverts.js';
 
 /** Tolérance pour une date d'exécution dans le futur (horloges décalées). */
 const AVANCE_MAX_MS = 5 * 60_000;
@@ -260,7 +261,8 @@ export function indicateurs({ operations = [], reclamations = [], services = [] 
   const n = E.length;
   const enErreur = E.filter((o) => entier(o.nbErreurs) > 0).length;
 
-  const delais = E.filter((o) => o.source === 'app')
+  // Le récapitulatif d'un sponsor ouvert (D20) n'a pas de « délai de lancement » : exclu.
+  const delais = E.filter((o) => o.source === 'app' && !estRecapSponsorOuvert(o))
     .map(delaiLancementMinutes).filter((d) => d !== null);
   const delai = {
     n: delais.length,

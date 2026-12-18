@@ -1,7 +1,8 @@
 // =============================================================================
 // src/ui/clients.js — Écran 2 « Clients ».
 //
-// Route #/clients (ctx.route.params.filtre = 'dettes' | 'studio' | 'tous', params.vue = 'offres').
+// Route #/clients (ctx.route.params.filtre = 'dettes' | 'studio' | 'tous' | 'renouveler' | 'ouverts', params.vue = 'offres' | 'confirmer').
+//   - filtre « Ouverts » / vue « confirmer » : sponsors ouverts vivants et jours à confirmer (clients-ouverts.js, D20) ;
 //   - gros bouton « + Client » : ajout rapide (nom, téléphone, studio) → ouvre la fiche ;
 //   - recherche (nom, téléphone, Instagram), filtres Tous | Dettes | Studio | À renouveler, tri, archivés ;
 //   - filtre « À renouveler » (core/operations.campagnesARenouveler) : campagnes qui finissent dans ≤ 2 jours ou
@@ -24,7 +25,7 @@ import {
   modaleSaisie, badgeSolde, libelleTranche, tonTranche, relancerClient, lienFiche, lienRenouveler,
 } from './clients-commun.js';
 
-const FILTRES = ['tous', 'dettes', 'studio', 'renouveler'];
+const FILTRES = ['tous', 'dettes', 'studio', 'renouveler', 'ouverts'];
 const TRIS = ['nom', 'solde', 'anciennete'];
 
 export async function afficher(conteneur, ctx) {
@@ -32,11 +33,15 @@ export async function afficher(conteneur, ctx) {
     const m = await import('./clients-offres.js');
     return m.afficher(conteneur, ctx);
   }
+  if (ctx.route?.params?.vue === 'confirmer') {
+    const m = await import('./clients-ouverts.js');
+    return m.afficherConfirmer(conteneur, ctx);
+  }
   let actif = true;
   const etat = {
     clients: [], metier: null,
     filtre: FILTRES.includes(ctx.route?.params?.filtre) ? ctx.route.params.filtre : 'tous',
-    tri: null, recherche: '', archives: false, operations: null,
+    tri: null, recherche: '', archives: false, operations: null, ouverts: null, vueOuverts: null,
   };
 
   const charger = async () => {
@@ -63,6 +68,19 @@ export async function afficher(conteneur, ctx) {
     } catch (e) {
       ctx.toast(C.messageErreur(e), 'erreur');
       etat.operations = [];
+    }
+  }
+
+  /** Les sponsors ouverts du filtre « Ouverts » ne sont lus qu'au premier besoin (D20). */
+  async function chargerOuverts() {
+    if (etat.ouverts) return;
+    try {
+      const [{ chargerSponsorsOuverts }, vue] = await Promise.all([import('../data/chargements.js'), import('./clients-ouverts.js')]);
+      etat.vueOuverts = vue;
+      etat.ouverts = await chargerSponsorsOuverts();
+    } catch (e) {
+      ctx.toast(C.messageErreur(e), 'erreur');
+      etat.ouverts = { sponsorsOuverts: [], lignesSo: [], clients: etat.clients };
     }
   }
 
@@ -167,6 +185,11 @@ export async function afficher(conteneur, ctx) {
       await chargerRenouvellements();
       if (!actif || etat.filtre !== 'renouveler') return;
     }
+    if (f === 'ouverts' && !etat.ouverts) {
+      C.vider(zoneListe).append(C.chargement());
+      await chargerOuverts();
+      if (!actif || etat.filtre !== 'ouverts') return;
+    }
     rendreListe();
   }
 
@@ -186,7 +209,7 @@ export async function afficher(conteneur, ctx) {
       options: [{ valeur: 'non', libelle: t('clients.archives_non') }, { valeur: 'oui', libelle: t('clients.archives_oui') }] });
     arch.input.id = 'archives-clients';
     arch.input.addEventListener('change', () => { etat.archives = arch.input.value === 'oui'; rendreListe(); });
-    C.vider(zoneControles).append(filtres, ...(etat.filtre === 'renouveler' ? [] : [C.el('div', { class: 'filtres-deux' }, tri.el, arch.el)]));
+    C.vider(zoneControles).append(filtres, ...(etat.filtre === 'renouveler' || etat.filtre === 'ouverts' ? [] : [C.el('div', { class: 'filtres-deux' }, tri.el, arch.el)]));
   }
 
   function ligne(c) {
@@ -253,6 +276,12 @@ export async function afficher(conteneur, ctx) {
 
   function rendreListe() {
     if (etat.filtre === 'renouveler') { C.vider(zoneListe).append(sectionRenouveler()); return; }
+    if (etat.filtre === 'ouverts') {
+      C.vider(zoneListe).append(etat.vueOuverts
+        ? etat.vueOuverts.sectionOuverts(ctx, { ...etat.ouverts, clients: etat.clients }, { recherche: etat.recherche })
+        : C.chargement());
+      return;
+    }
     const l = visibles();
     const total = resteAEncaisser(l);
     const resume = C.el('p', { class: 'texte-discret', id: 'resume-clients',
