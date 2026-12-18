@@ -27,6 +27,7 @@ import { indicateurs, performanceMembres } from '../core/operations.js';
 import { calculerPrimes, primeClassique, simulation, tachesParEmploye } from '../core/bonuses.js';
 import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance } from '../core/payroll.js';
 import { validerReclamation } from '../core/validation.js';
+import { signalement } from './signalement.js';
 
 const SOUS_ADMIN = new Set(['paie', 'primes']);
 
@@ -188,13 +189,17 @@ async function ecranService(conteneur, ctx) {
     titre: t('equipe.service.titre'), sousTitre: t('equipe.service.sous_titre'),
     charger: async (d) => {
       const today = ctx.today();
-      const [services, enAttente] = await Promise.all([
+      const [services, enAttente, clients, comptesPub] = await Promise.all([
         d.repos.services.list({ where: [['jour', '>=', ajouterJours(today, -2)]] }),
         d.repos.operations.list({ where: [['statut', '==', 'en_attente']] }),
+        d.repos.clients.list().catch(() => []),          // le signalement reste possible sans ces listes
+        d.repos.comptesPub.list().catch(() => []),
       ]);
-      return { services: services.sort((a, b) => parDateDesc(a, b) || String(a.membre).localeCompare(String(b.membre))), enAttente };
+      const clientsTries = clients.filter((c) => c.archive !== true)
+        .sort((a, b) => String(a.nomRecherche ?? a.nom).localeCompare(String(b.nomRecherche ?? b.nom)));
+      return { services: services.sort((a, b) => parDateDesc(a, b) || String(a.membre).localeCompare(String(b.membre))), enAttente, clients: clientsTries, comptesPub };
     },
-    rendre: ({ services, enAttente }, d, recharger) => {
+    rendre: ({ services, enAttente, clients, comptesPub }, d, recharger) => {
       const today = ctx.today();
       const mien = membreSession ? services.find((s) => s.jour === today && s.membre === membreSession) : null;
       const etat = etatPassation(ctx.now(), ctx.reglages.passation, !!mien);
@@ -210,7 +215,11 @@ async function ecranService(conteneur, ctx) {
       const cVers = C.selecteurExecutant({ nom: 'versMembre', libelle: t('equipe.service.vers'), aide: t('equipe.service.vers_aide'),
         requis: false, exclure: membreSession ? [membreSession] : [], valeur: existant?.passation?.versMembre ?? null });
       const cNotes = C.champ({ nom: 'notesPassation', libelle: t('equipe.service.notes'), type: 'textarea', lignes: 3, longueurMax: 1000, valeur: existant?.passation?.notes ?? '' });
-      const champs = [cMembre, cRendu, cProblemes, cLiquide, cBaridi, cVers, cNotes].filter(Boolean);
+      // Passation : on garde Notes et Liquide compté ; le reste (compte rendu, autres problèmes, BaridiMob, relais)
+      // est replié dans « Plus de détails » (rien n'est supprimé). Le bloc s'ouvre seul s'il y a déjà du contenu
+      // ou si une erreur s'y trouve.
+      const aDetails = !!(existant?.compteRendu || existant?.problemes || existant?.caisseComptee?.baridimobDzd != null || existant?.passation?.versMembre);
+      const champs = [cMembre, cNotes, cLiquide, cRendu, cProblemes, cBaridi, cVers].filter(Boolean);
       const form = C.formulaire({
         id: 'form-service', champs, libelleEnvoyer: existant ? t('equipe.service.mettre_a_jour') : t('equipe.service.envoyer'),
         valider: (v) => {
@@ -232,6 +241,12 @@ async function ecranService(conteneur, ctx) {
         },
       });
 
+      // Les 4 champs repliés sont déplacés dans « Plus de détails » (la validation et la lecture des valeurs restent celles du formulaire).
+      const blocPlus = C.blocDetails(t('equipe.service.plus'), [cRendu.el, cProblemes.el, cBaridi.el, cVers.el], { ouvert: aDetails });
+      blocPlus.id = 'details-passation';
+      form.el.querySelector('.form-actions').before(blocPlus);
+      form.el.addEventListener('submit', () => { if (blocPlus.querySelector('.champ-invalide')) blocPlus.open = true; });
+
       // ----- En attente -----
       const attente = C.carte({
         id: 'carte-attente', titre: t('equipe.service.attente_titre'), sousTitre: t('equipe.service.attente_aide'),
@@ -249,6 +264,7 @@ async function ecranService(conteneur, ctx) {
           enfants: [C.el('p', {}, C.badge(t(`equipe.passation.etat.${etat}`), ton)),
             C.el('p', { class: 'texte-discret', text: t('equipe.service.heure', { heure: formatHeure(ctx.now()) }) })] }),
         attente,
+        signalement({ d, ctx, clients, comptesPub }),
         C.carte({ id: 'carte-rapport', titre: existant ? t('equipe.service.rapport_modifier') : t('equipe.service.rapport_titre'), enfants: [form.el] }),
         C.carte({ id: 'carte-rapports', titre: t('equipe.service.recents'),
           enfants: [C.liste(lignesRapports, { vide: t('equipe.service.recents_vide'), etiquette: t('equipe.service.recents') })] }),
@@ -516,6 +532,15 @@ async function ecranVerifier(conteneur, ctx) {
 // =============================================================================
 // Réclamations
 // =============================================================================
+/** Titre d'une ligne : nom du client, ou « Compte <plateforme> · <compte pub> » pour un signalement de compte. */
+function titreSignalement(r, noms) {
+  if (r.cible === 'compte') {
+    const plat = r.plateforme ? t('equipe.signal.compte_titre', { plateforme: t(`pub.plateforme.${r.plateforme}`) }) : t('equipe.signal.cible.compte');
+    return r.comptePubNom ? `${plat} · ${r.comptePubNom}` : plat;
+  }
+  return noms.get(r.clientId) ?? r.clientId ?? '';
+}
+
 async function ecranReclamations(conteneur, ctx) {
   let filtre = 'ouverte';
   return monter(conteneur, ctx, {
@@ -557,9 +582,9 @@ async function ecranReclamations(conteneur, ctx) {
       const remplir = () => {
         const lues = reclamations.filter((r) => filtre === 'toutes' || r.statut === filtre);
         C.vider(zone).append(C.liste(lues.map((r) => C.ligneCliquable({
-          id: `recl-${r.id}`, titre: `${noms.get(r.clientId) ?? r.clientId} · ${formatDate(r.date)}`,
-          detail: [r.motif, r.executePar ? t('equipe.recl.exec_detail', { executant: C.libelleExecutant(r.executePar) }) : null, r.statut === 'resolue' && r.resolution ? t('equipe.recl.resolution_detail', { texte: r.resolution }) : null].filter(Boolean).join(' — '),
-          ton: r.statut === 'ouverte' ? 'danger' : 'bon', lien: `#/clients/${encodeURIComponent(r.clientId)}`,
+          id: `recl-${r.id}`, titre: `${titreSignalement(r, noms)} · ${formatDate(r.date)}`,
+          detail: [r.type && r.cible !== 'compte' ? t(`equipe.signal.type.${r.type}`) : null, r.motif, r.executePar ? t('equipe.recl.exec_detail', { executant: C.libelleExecutant(r.executePar) }) : null, r.statut === 'resolue' && r.resolution ? t('equipe.recl.resolution_detail', { texte: r.resolution }) : null].filter(Boolean).join(' — '),
+          ton: r.statut === 'ouverte' ? 'danger' : 'bon', lien: r.cible === 'compte' || !r.clientId ? undefined : `#/clients/${encodeURIComponent(r.clientId)}`,
           badge: C.badge(t(`equipe.recl.statut.${r.statut}`), r.statut === 'ouverte' ? 'danger' : 'bon'),
         })).map((ligne, i) => {
           const r = lues[i];
@@ -567,7 +592,7 @@ async function ecranReclamations(conteneur, ctx) {
           return C.el('div', { class: 'pile' }, ligne, C.bouton({ libelle: t('equipe.recl.resoudre'), variante: 'secondaire', id: `btn-resoudre-${r.id}`,
             onClick: async () => {
               const cRes = C.champ({ nom: 'resolution', libelle: t('equipe.recl.resolution'), type: 'textarea', lignes: 3, requis: true, longueurMax: 500 });
-              const ok = await modaleFormulaire({ titre: t('equipe.recl.resoudre'), champs: [cRes], ok: t('equipe.recl.resoudre'), intro: `${noms.get(r.clientId) ?? ''} — ${r.motif}`,
+              const ok = await modaleFormulaire({ titre: t('equipe.recl.resoudre'), champs: [cRes], ok: t('equipe.recl.resoudre'), intro: `${titreSignalement(r, noms)} — ${r.motif}`,
                 enregistrer: (v) => d.metier.resoudreReclamation(r.id, v.resolution) });
               if (ok) { ctx.toast(t('equipe.recl.resolue'), 'succes'); await recharger(); }
             } }));

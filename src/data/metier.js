@@ -691,12 +691,23 @@ export async function ouvrirReclamation(saisie) {
     const op = operationId ? await lireOperation(tx, operationId) : null;
     const date = saisie.date ?? ctx.today;
     if (!estJour(date)) throw new ErreurMetier('date_invalide', { champ: 'date' });
+    const compte = saisie.cible === 'compte';
+    // Champs de signalement facultatifs : absents pour une réclamation « classique » (aucun changement de forme).
+    const extra = {};
+    if (saisie.cible) extra.cible = saisie.cible;
+    if (saisie.type) extra.type = saisie.type;
+    if (saisie.plateforme) extra.plateforme = saisie.plateforme;
+    if (saisie.comptePubId) extra.comptePubId = saisie.comptePubId;
+    if (saisie.comptePubNom) extra.comptePubNom = saisie.comptePubNom;
     tx.set(ref('reclamations', id), versFirestore({
-      clientId: saisie.clientId, date, operationId, executePar: op?.executePar ?? saisie.executePar ?? null,
+      ...(compte ? {} : { clientId: saisie.clientId }),
+      date, operationId, executePar: op?.executePar ?? saisie.executePar ?? null,
       motif: saisie.motif, statut: 'ouverte', resolution: '', resolueLe: null, resolueParUid: null,
-      ...metaCreation(ctx.uid, ctx.now),
+      ...extra, ...metaCreation(ctx.uid, ctx.now),
     }));
-    journaliser(tx, 'reclamation.ouvrir', 'reclamations', id, { client: saisie.clientId, operationId });
+    journaliser(tx, 'reclamation.ouvrir', 'reclamations', id, compte
+      ? { cible: 'compte', plateforme: saisie.plateforme ?? null, comptePubId: saisie.comptePubId ?? null }
+      : { client: saisie.clientId, operationId, ...(saisie.type ? { type: saisie.type } : {}) });
     return id;
   });
 }

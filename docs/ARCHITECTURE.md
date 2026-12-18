@@ -324,6 +324,11 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 ### 3.16 `reclamations/{id}`
 `clientId`, `date`, `operationId` str?, `executePar` slug? (copié depuis l'opération), `motif` str(300), `statut` (`'ouverte'`\|`'resolue'`), `resolution` str(500), `resolueLe` ms?, `resolueParUid` uid? (le compte connecté qui résout : `== request.auth.uid`, posé en même temps que `resolueLe`), métadonnées.
 
+**Signalements** (passation › « Signaler un problème », suivi dans Équipe › Réclamations). Extension rétro-compatible : tous ces champs sont **facultatifs**, un ancien document sans eux reste valide et s'affiche comme avant (cible `client`, sans type).
+- `cible` (`'client'` défaut \| `'compte'`), `type` (`'probleme'`\|`'reclamation'`\|`'sponsor'` = sponsor avec erreur), `plateforme` (`PLATEFORMES`), `comptePubId` str?, `comptePubNom` str(120)?.
+- cible `'compte'` : `clientId` absent ou `null` ; `plateforme` **ou** `comptePubId` requis. Cible `'client'` : `clientId` requis (comme avant).
+- Règles : `cible`, `type`, `plateforme`, `comptePubId`, `comptePubNom` et `clientId` sont figés à la mise à jour ; `keys().size() ≤ 22` (16 avant). Un signalement reste `ouverte` jusqu'à « Régler » (`resoudreReclamation`).
+
 ### 3.17 Équipe et paie
 - `employes/{id}` (lecture : équipe ; écriture : admin) : `nom`, `actif` bool, `chefId` str? (responsable direct), `objectifMensuel` int≥0 (tâches), `sansPrime` bool (`true` pour `dirigeant`), métadonnées.
 - `contratsPaie/{employeId}` (**admin seulement**, y compris en lecture) : `salaireBaseDzd` int≥0, métadonnées.

@@ -90,7 +90,7 @@ export function casADecider({ today, operations, clients, reclamations, services
     type: 'reclamation_ouverte',
     ref: { col: 'reclamations', id: x.id },
     cle: 'decider.reclamation_ouverte',
-    vars: { client: nomClient(x.clientId), motif: x.motif ?? '', operationId: x.operationId ?? null,
+    vars: { client: x.cible === 'compte' ? (x.comptePubNom ?? x.plateforme ?? '') : nomClient(x.clientId), motif: x.motif ?? '', operationId: x.operationId ?? null,
       executePar: x.executePar ?? null },
     date: x.date ?? today,
     ts: entier(x.createdAt),

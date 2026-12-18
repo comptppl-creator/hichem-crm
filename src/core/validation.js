@@ -1,7 +1,7 @@
 // Validation structurelle des saisies typées (docs/ARCHITECTURE.md §7.6).
 // Forme commune : valider…(saisie, ctx?) → { ok, erreurs: [{champ, code}] }.
 import {
-  EXECUTANTS, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
+  EXECUTANTS, CIBLES_SIGNALEMENT, TYPES_SIGNALEMENT, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
   ROLES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES,
 } from './constants.js';
 import { estErreurMetier } from './erreurs.js';
@@ -253,7 +253,16 @@ export function validerService(s) {
 export function validerReclamation(s) {
   s = obj(s);
   const c = creer();
-  if (vide(s.clientId)) c.err('clientId', 'requis');
+  // Champs de signalement facultatifs : un ancien document (sans cible ni type) reste valide (cible = client).
+  const cibleOk = enumere(c, 'cible', s.cible, CIBLES_SIGNALEMENT, { requis: false });
+  const compte = cibleOk && s.cible === 'compte';
+  enumere(c, 'type', s.type, TYPES_SIGNALEMENT, { requis: false });
+  enumere(c, 'plateforme', s.plateforme, PLATEFORMES, { requis: false });
+  texte(c, 'comptePubId', s.comptePubId, { max: 128 });
+  texte(c, 'comptePubNom', s.comptePubNom, { max: 120 });
+  if (compte) {
+    if (vide(s.plateforme) && vide(s.comptePubId)) c.err('plateforme', 'requis');
+  } else if (vide(s.clientId)) c.err('clientId', 'requis');
   texte(c, 'motif', s.motif, { requis: true, max: 300 });
   return c.resultat();
 }

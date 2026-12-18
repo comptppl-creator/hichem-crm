@@ -364,6 +364,7 @@ describe('Équipe (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 
     await page.locator('#form-service').waitFor();
     // sans membre : le choix est obligatoire et rien n'est présélectionné
     assert.equal(await page.locator('#form-service .champ[data-champ="membre"] input:checked').count(), 0);
+    await page.locator('#form-service summary', { hasText: 'Plus de détails' }).click();
     await page.locator('#form-service [name="compteRendu"]').fill('Rapport du compte partagé');
     await page.locator('#form-service').getByRole('button', { name: 'Envoyer le rapport' }).click();
     await page.locator('#form-service .champ[data-champ="membre"] .champ-erreur').waitFor({ state: 'visible' });

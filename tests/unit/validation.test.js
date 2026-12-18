@@ -348,6 +348,24 @@ test('validerReclamation', () => {
   assert.deepEqual(codes(validerReclamation({ clientId: 'c', motif: 'x'.repeat(301) }), 'motif'), ['trop_long']);
   assert.deepEqual(codes(validerReclamation({ clientId: '', motif: 'a' }), 'clientId'), ['requis']);
   assert.deepEqual(codes(validerReclamation({ clientId: 'c', motif: '' }), 'motif'), ['requis']);
+});
+
+test('validerReclamation : signalements (cible, type, compte) — champs facultatifs, anciens documents valides', () => {
+  // Client avec type
+  for (const type of ['probleme', 'reclamation', 'sponsor']) {
+    assert.deepEqual(validerReclamation({ cible: 'client', type, clientId: 'c', motif: 'n' }), OK);
+  }
+  assert.deepEqual(codes(validerReclamation({ clientId: 'c', type: 'autre', motif: 'n' }), 'type'), ['valeur_inconnue']);
+  assert.deepEqual(codes(validerReclamation({ cible: 'x', clientId: 'c', motif: 'n' }), 'cible'), ['valeur_inconnue']);
+  assert.deepEqual(codes(validerReclamation({ cible: 'client', motif: 'n' }), 'clientId'), ['requis']);
+  // Compte : clientId absent accepté, plateforme ou comptePubId requis
+  assert.deepEqual(validerReclamation({ cible: 'compte', plateforme: 'meta', motif: 'n' }), OK);
+  assert.deepEqual(validerReclamation({ cible: 'compte', comptePubId: 'pub_1', comptePubNom: 'Compte A', motif: 'n' }), OK);
+  assert.deepEqual(validerReclamation({ cible: 'compte', clientId: null, plateforme: 'tiktok', motif: 'n' }), OK);
+  assert.deepEqual(codes(validerReclamation({ cible: 'compte', motif: 'n' }), 'plateforme'), ['requis']);
+  assert.deepEqual(codes(validerReclamation({ cible: 'compte', plateforme: 'snap', motif: 'n' }), 'plateforme'), ['valeur_inconnue']);
+  assert.deepEqual(codes(validerReclamation({ cible: 'compte', plateforme: 'meta', motif: '' }), 'motif'), ['requis']);
+  assert.deepEqual(codes(validerReclamation({ cible: 'compte', plateforme: 'meta', comptePubNom: 'x'.repeat(121), motif: 'n' }), 'comptePubNom'), ['trop_long']);
   assert.deepEqual(codes(validerReclamation({ clientId: 'c', motif: null }), 'motif'), ['requis']);
 });
 

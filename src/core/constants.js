@@ -11,6 +11,8 @@ export const CATEGORIES = ['loyer', 'internet_telephone', 'transport', 'materiel
                            'salaire', 'acompte', 'prime', 'avance_salaire', 'autre'];
 export const CATEGORIES_PAIE = ['salaire', 'acompte', 'prime', 'avance_salaire'];
 export const PLATEFORMES = ['meta', 'tiktok', 'autre'];
+export const CIBLES_SIGNALEMENT = ['client', 'compte'];            // `reclamations.cible` (défaut : client)
+export const TYPES_SIGNALEMENT = ['probleme', 'reclamation', 'sponsor']; // `reclamations.type` (facultatif)
 export const TYPES_VENTE = ['studio', 'shooting', 'autre'];
 export const ROLES = ['admin', 'equipe'];
 export const LANGUES = ['fr', 'ar'];

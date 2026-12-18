@@ -88,6 +88,47 @@ test('réclamation : équipe, ouverte valide autorisée ; résolue d\'emblée / 
   await ko(creer(U.douaa, P('reclamations'), F.reclamation(U.douaa, { motif: '' })));
   await ko(creer(U.douaa, P('reclamations'), F.reclamation(U.douaa, { resolueParUid: U.douaa })));
 });
+test('signalement : client avec type (problème, réclamation, sponsor avec erreur) autorisé ; type inconnu refusé', async () => {
+  for (const type of ['probleme', 'reclamation', 'sponsor']) {
+    await ok(creer(U.douaa, P('reclamations'), F.reclamation(U.douaa, { cible: 'client', type, operationId: null })));
+  }
+  await ko(creer(U.douaa, P('reclamations'), F.reclamation(U.douaa, { type: 'autre' })));
+  await ko(creer(U.douaa, P('reclamations'), F.reclamation(U.douaa, { type: 7 })));
+  await ko(creer(U.douaa, P('reclamations'), F.reclamation(U.douaa, { cible: 'serveur' })));
+  await ko(creer(U.douaa, P('reclamations'), F.reclamation(U.douaa, { cible: 'client', clientId: null })));
+});
+test('signalement : compte (sans client) autorisé avec plateforme ou compte pub ; sans les deux refusé', async () => {
+  const compte = (over = {}) => {
+    const d = F.reclamation(U.ryma, { cible: 'compte', type: 'probleme', plateforme: 'meta', executePar: null, ...over });
+    for (const k of Object.keys(d)) if (d[k] === undefined) delete d[k];
+    return over.clientId === null ? d : sans(d, 'clientId');
+  };
+  await ok(creer(U.ryma, P('reclamations'), compte()));
+  await ok(creer(U.ryma, P('reclamations'), compte({ comptePubId: 'pub_1', comptePubNom: 'Compte A' })));
+  await ok(creer(U.ryma, P('reclamations'), compte({ plateforme: undefined, comptePubId: 'pub_1' })));
+  await ok(creer(U.ryma, P('reclamations'), compte({ clientId: null })));
+  await ko(creer(U.ryma, P('reclamations'), compte({ plateforme: 'snap' })));
+  await ko(creer(U.ryma, P('reclamations'), compte({ plateforme: undefined })));
+  await ko(creer(U.ryma, P('reclamations'), compte({ comptePubNom: 'x'.repeat(121) })));
+  await ko(creer(U.ryma, P('reclamations'), compte({ motif: '' })));
+  await ko(creer(U.ryma, P('reclamations'), compte({ statut: 'resolue' })));
+});
+test('signalement : compte, l\'équipe règle en son nom ; cible / client / plateforme figés ; admin seul supprime', async () => {
+  const p = P('reclamations');
+  await seed(p, sans(F.reclamation(U.douaa, { cible: 'compte', type: 'probleme', plateforme: 'meta' }), 'clientId'));
+  await ko(modifier(U.ryma, p, { clientId: 'cli_2', ...maj(U.ryma) }));
+  await ko(modifier(U.ryma, p, { cible: 'client', ...maj(U.ryma) }));
+  await ko(modifier(U.ryma, p, { type: 'autre', ...maj(U.ryma) }));
+  await ko(modifier(U.ryma, p, { plateforme: 'snap', ...maj(U.ryma) }));
+  await ok(modifier(U.ryma, p, { statut: 'resolue', resolution: 'Compte réactivé', resolueLe: Date.now(), resolueParUid: U.ryma, ...maj(U.ryma) }));
+  await ko(supprimer(U.ryma, p));
+  await ok(supprimer(U.admin, p));
+});
+test('réclamation : ancien document (sans cible ni type) toujours lisible, résoluble', async () => {
+  const p = P('reclamations'); await seed(p, F.reclamation(U.douaa));
+  await ok(lire(U.ryma, p));
+  await ok(modifier(U.ryma, p, { statut: 'resolue', resolution: 'Ok', resolueLe: Date.now(), resolueParUid: U.ryma, ...maj(U.ryma) }));
+});
 test('réclamation : résoudre en son nom autorisé ; au nom d\'un autre refusé', async () => {
   const p = P('reclamations'); await seed(p, F.reclamation(U.douaa));
   await ko(modifier(U.ryma, p, { statut: 'resolue', resolution: 'Relancée', resolueLe: Date.now(), resolueParUid: U.admin, ...maj(U.ryma) }));

@@ -499,15 +499,28 @@ service cloud.firestore {
     // reclamations/{id}
     // =====================================================================
     match /reclamations/{id} {
+      // Signalements (extension facultative) : cible 'client' (défaut) | 'compte' ; type, plateforme, comptePubId/Nom.
+      // Un ancien document (sans ces champs) reste valide. Pour cible 'compte', clientId peut être absent ou null.
+      function cibleCompte(d) { return d.get('cible', 'client') == 'compte'; }
+      function champsSignalement(d) {
+        return d.get('cible', 'client') in ['client', 'compte']
+          && d.get('type', null) in [null, 'probleme', 'reclamation', 'sponsor']
+          && d.get('plateforme', null) in [null, 'meta', 'tiktok', 'autre']
+          && idOuNull(d.get('comptePubId', null))
+          && (d.get('comptePubNom', null) == null || texte(d.get('comptePubNom', null), 120))
+          && (cibleCompte(d)
+              ? (d.get('plateforme', null) != null || d.get('comptePubId', null) != null)
+              : texteRequis(d.get('clientId', null), 128));
+      }
       allow read: if estEquipe();
-      allow create: if estEquipe() && metaCreation() && texteRequis(nouv().clientId, 128)
+      allow create: if estEquipe() && metaCreation() && champsSignalement(nouv())
                     && estJour(nouv().date) && texteRequis(nouv().motif, 300)
                     && nouv().statut == 'ouverte'
                     && (nouv().executePar == null || nouv().executePar in EXECUTANTS())
                     && nouv().get('resolueParUid', null) == null
-                    && nouv().keys().size() <= 16;
+                    && nouv().keys().size() <= 22;
       allow update: if estEquipe() && metaMaj() && nouv().statut in ['ouverte', 'resolue']
-                    && inchanges(['clientId', 'date'])
+                    && inchanges(['clientId', 'date', 'cible', 'type', 'plateforme', 'comptePubId', 'comptePubNom'])
                     && (nouv().get('executePar', null) == null || nouv().executePar in EXECUTANTS())
                     && texteRequis(nouv().motif, 300)
                     && texte(nouv().get('resolution', ''), 500)
@@ -515,7 +528,7 @@ service cloud.firestore {
                     && (!changes().hasAny(['resolueParUid', 'resolueLe'])
                         || nouv().get('resolueParUid', null) == null
                         || (nouv().resolueParUid == request.auth.uid && ms(nouv().resolueLe)))
-                    && nouv().keys().size() <= 16;
+                    && nouv().keys().size() <= 22;
       allow delete: if estAdmin();
     }
 
