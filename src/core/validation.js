@@ -396,6 +396,34 @@ export function validerReglages(s) {
     texte(c, 'entreprise.nom', e.nom, { max: 60 });
     texte(c, 'entreprise.telephone', e.telephone, { max: 30 });
     texte(c, 'entreprise.adresse', e.adresse, { max: 120 });
+    texte(c, 'entreprise.activite', e.activite, { max: 80 });
+    texte(c, 'entreprise.email', e.email, { max: 120 });
+    texte(c, 'entreprise.adresse2', e.adresse2, { max: 120 });
+    for (const k of ['nif', 'rc', 'nis', 'ai']) texte(c, `entreprise.${k}`, e[k], { max: 30 });
+    texte(c, 'entreprise.mentionLegale', e.mentionLegale, { max: 200 });
+  }
+
+  // Coordonnées de paiement (affichées sur les documents si la case est cochée).
+  if (present('paiements')) {
+    const p = obj(s.paiements);
+    if (s.paiements === null || typeof s.paiements !== 'object' || Array.isArray(s.paiements)) c.err('paiements', 'valeur_inconnue');
+    for (const k of ['ccp', 'baridimob', 'redotpay', 'usdt']) texte(c, `paiements.${k}`, p[k], { max: 80 });
+    if (p.afficherSurDocuments !== undefined && typeof p.afficherSurDocuments !== 'boolean') c.err('paiements.afficherSurDocuments', 'valeur_inconnue');
+  }
+
+  // Seuils d'alerte relationnels : entiers, 0 = pas d'alerte.
+  if (present('alertes')) {
+    const a = obj(s.alertes);
+    if (s.alertes === null || typeof s.alertes !== 'object' || Array.isArray(s.alertes)) c.err('alertes', 'valeur_inconnue');
+    if (a.clientInactifJours !== undefined) entierBorne(c, 'alertes.clientInactifJours', a.clientInactifJours, 0, 365);
+    for (const k of ['priseEnChargeH', 'livraisonH']) if (a[k] !== undefined) entierBorne(c, `alertes.${k}`, a[k], 0, 720);
+  }
+
+  // Messages de relance personnalisés ('' = message par défaut).
+  if (present('messages')) {
+    const m = obj(s.messages);
+    if (s.messages === null || typeof s.messages !== 'object' || Array.isArray(s.messages)) c.err('messages', 'valeur_inconnue');
+    for (const k of ['relanceDouce', 'relanceFerme', 'relanceUrgente']) texte(c, `messages.${k}`, m[k], { max: 500 });
   }
 
   // Plafond mensuel facultatif par catégorie de dépense (0 = pas de plafond).

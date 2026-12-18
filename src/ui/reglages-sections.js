@@ -1,0 +1,118 @@
+// =============================================================================
+// src/ui/reglages-sections.js — Sous-écrans de Réglages ajoutés (admin) :
+//   legal      informations légales de l'entreprise (activité, e-mail, NIF/RC/NIS/AI, mention) pour les documents
+//   paiements  coordonnées CCP / BaridiMob / RedotPay / USDT, affichées sur reçus et relevés si on le choisit
+//   relances   messages de relance personnalisés (vide = message par défaut)
+//   alertes    seuils : client inactif (jours), prise en charge et livraison (heures) ; 0 = pas d'alerte
+// Chaque écran = une seule petite carte de champs. Branché par reglages.js (ECRANS_SECTIONS).
+// =============================================================================
+import * as C from './composants.js';
+import { t } from '../i18n/index.js';
+import { validerReglages } from '../core/validation.js';
+
+const GARDER = { client: '{client}', montant: '{montant}', jours: '{jours}', agence: '{agence}' };
+const entierTexte = (v) => (/^\d{1,4}$/.test(String(v ?? '').trim()) ? Number(String(v).trim()) : null);
+
+async function monter(conteneur, ctx, { titre, sousTitre, construire }) {
+  C.vider(conteneur).append(C.titreEcran(titre, { sousTitre, retour: '#/reglages' }), C.el('div', { class: 'pile' }, C.chargement()));
+  const corps = conteneur.querySelector('.pile');
+  try {
+    const d = await import('../data/reglages.js');
+    const enregistrer = async (patch) => {
+      await d.ecrireReglages(patch);
+      ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
+      ctx.toast(t('reglages.enregistre'), 'succes');
+    };
+    C.vider(corps).append(C.carte({ enfants: [construire(enregistrer).el] }));
+  } catch (e) {
+    console.error(e);
+    C.vider(corps).append(C.erreurLisible(e));
+  }
+  return undefined;
+}
+
+/** Erreurs de validerReglages rattachées aux champs (nom du champ = dernière partie du chemin). */
+const erreursChamps = (res) => res.erreurs.map((e) => ({ ...e, champ: e.champ.split('.').pop() }));
+
+async function ecranLegal(conteneur, ctx) {
+  const e = ctx.reglages.entreprise ?? {};
+  const f = (nom, max, extra = {}) => C.champ({ nom, libelle: t(`reglages.legal.${nom}`), longueurMax: max, valeur: e[nom] ?? '', ...extra });
+  const champs = [f('activite', 80), f('email', 120, { type: 'email', inputmode: 'email' }), f('adresse2', 120),
+    f('nif', 30), f('rc', 30), f('nis', 30), f('ai', 30), f('mentionLegale', 200, { aide: t('reglages.legal.mentionLegale_aide') })];
+  const lire = (v) => ({ entreprise: Object.fromEntries(champs.map((c) => [c.nom, String(v[c.nom] ?? '').trim()])) });
+  return monter(conteneur, ctx, {
+    titre: t('reglages.legal.titre'), sousTitre: t('reglages.legal.sous_titre'),
+    construire: (enregistrer) => C.formulaire({
+      id: 'form-legal', champs,
+      valider: (v) => erreursChamps(validerReglages(lire(v))),
+      onEnvoyer: async (v) => enregistrer(lire(v)),
+    }),
+  });
+}
+
+async function ecranPaiements(conteneur, ctx) {
+  const p = ctx.reglages.paiements ?? {};
+  const f = (nom) => C.champ({ nom, libelle: t(`reglages.paiements.${nom}`), longueurMax: 80, valeur: p[nom] ?? '', placeholder: t(`reglages.paiements.${nom}_ex`) });
+  const cAfficher = C.champ({
+    nom: 'afficherSurDocuments', libelle: t('reglages.paiements.afficher'), aide: t('reglages.paiements.afficher_aide'),
+    type: 'select', options: [{ valeur: 'non', libelle: t('bouton.non') }, { valeur: 'oui', libelle: t('bouton.oui') }],
+    valeur: p.afficherSurDocuments === true ? 'oui' : 'non',
+  });
+  const champs = [f('ccp'), f('baridimob'), f('redotpay'), f('usdt'), cAfficher];
+  const lire = (v) => ({ paiements: {
+    ccp: String(v.ccp ?? '').trim(), baridimob: String(v.baridimob ?? '').trim(), redotpay: String(v.redotpay ?? '').trim(),
+    usdt: String(v.usdt ?? '').trim(), afficherSurDocuments: v.afficherSurDocuments === 'oui',
+  } });
+  return monter(conteneur, ctx, {
+    titre: t('reglages.paiements.titre'), sousTitre: t('reglages.paiements.sous_titre'),
+    construire: (enregistrer) => C.formulaire({
+      id: 'form-paiements', champs,
+      valider: (v) => erreursChamps(validerReglages(lire(v))),
+      onEnvoyer: async (v) => enregistrer(lire(v)),
+    }),
+  });
+}
+
+async function ecranRelances(conteneur, ctx) {
+  const m = ctx.reglages.messages ?? {};
+  const f = (nom, cleDefaut) => C.champ({
+    nom, libelle: t(`reglages.relances.${nom}`), type: 'textarea', lignes: 4, longueurMax: 500,
+    valeur: m[nom] ?? '', placeholder: t(cleDefaut, GARDER),
+  });
+  const champs = [f('relanceDouce', 'clients.relance.douce'), f('relanceFerme', 'clients.relance.ferme'), f('relanceUrgente', 'clients.relance.urgente')];
+  const lire = (v) => ({ messages: Object.fromEntries(champs.map((c) => [c.nom, String(v[c.nom] ?? '').trim()])) });
+  return monter(conteneur, ctx, {
+    titre: t('reglages.relances.titre'), sousTitre: t('reglages.relances.sous_titre'),
+    construire: (enregistrer) => {
+      const form = C.formulaire({
+        id: 'form-relances', champs,
+        valider: (v) => erreursChamps(validerReglages(lire(v))),
+        onEnvoyer: async (v) => enregistrer(lire(v)),
+      });
+      form.el.prepend(C.el('p', { class: 'texte-discret', text: t('reglages.relances.aide') }));
+      return form;
+    },
+  });
+}
+
+async function ecranAlertes(conteneur, ctx) {
+  const a = ctx.reglages.alertes ?? {};
+  const f = (nom) => C.champ({ nom, libelle: t(`reglages.alertes.${nom}`), aide: t(`reglages.alertes.${nom}_aide`), inputmode: 'numeric', requis: true, valeur: String(a[nom] ?? '') });
+  const champs = [f('clientInactifJours'), f('priseEnChargeH'), f('livraisonH')];
+  const lire = (v) => {
+    const erreurs = [];
+    const alertes = {};
+    for (const c of champs) { const n = entierTexte(v[c.nom]); if (n === null) erreurs.push({ champ: c.nom, code: 'entier_attendu' }); else alertes[c.nom] = n; }
+    return { patch: { alertes }, erreurs };
+  };
+  return monter(conteneur, ctx, {
+    titre: t('reglages.alertes.titre'), sousTitre: t('reglages.alertes.sous_titre'),
+    construire: (enregistrer) => C.formulaire({
+      id: 'form-alertes', champs,
+      valider: (v) => { const { patch, erreurs } = lire(v); return erreurs.length ? erreurs : erreursChamps(validerReglages(patch)); },
+      onEnvoyer: async (v) => enregistrer(lire(v).patch),
+    }),
+  });
+}
+
+export const ECRANS_SECTIONS = { legal: ecranLegal, paiements: ecranPaiements, relances: ecranRelances, alertes: ecranAlertes };

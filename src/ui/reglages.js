@@ -28,8 +28,9 @@ import { ecartsSoldes, soldesClients } from '../core/debts.js';
 import { alertesCaisses, lignesCaisse, ouvertureDepuisReglages, soldes as soldesCaisses } from '../core/ledger.js';
 import { validerReglages, validerUtilisateur } from '../core/validation.js';
 import { nouvelId } from '../core/ids.js';
+import { ECRANS_SECTIONS } from './reglages-sections.js';
 
-const ADMIN_SOUS = new Set(['taux', 'entreprise', 'budgets', 'passation', 'caisses', 'primes', 'utilisateurs', 'membres', 'sauvegarde', 'import', 'controle']);
+const ADMIN_SOUS = new Set(['taux', 'entreprise', 'budgets', 'passation', 'caisses', 'primes', 'utilisateurs', 'membres', 'sauvegarde', 'import', 'controle', ...Object.keys(ECRANS_SECTIONS)]);
 
 // -----------------------------------------------------------------------------
 // Aides
@@ -121,6 +122,7 @@ function telecharger(nom, contenu, type) {
 const ECRANS = {
   taux: ecranTaux, entreprise: ecranEntreprise, budgets: ecranBudgets, passation: ecranPassation, caisses: ecranCaisses, primes: ecranPrimes,
   utilisateurs: ecranUtilisateurs, membres: ecranMembres, sauvegarde: ecranSauvegarde, import: ecranImport, controle: ecranControle,
+  ...ECRANS_SECTIONS,
 };
 
 export async function afficher(conteneur, ctx) {
@@ -154,25 +156,24 @@ async function ecranAccueil(conteneur, ctx) {
       kv(t('reglages.compte.membre'), s.membre ? C.libelleExecutant(s.membre) : t('reglages.aucun'), 'compte-membre')),
     C.el('p', { class: 'texte-discret', text: t('reglages.compte.langue_aide') })],
   });
-  const entrees = [
-    ['taux', 'reglages.taux.titre', 'reglages.taux.resume'],
-    ['entreprise', 'reglages.entreprise.titre', 'reglages.entreprise.resume'],
-    ['budgets', 'reglages.budgets.titre', 'reglages.budgets.resume'],
-    ['passation', 'reglages.passation.titre', 'reglages.passation.resume'],
-    ['caisses', 'reglages.caisses.titre', 'reglages.caisses.resume'],
-    ['primes', 'reglages.primes.titre', 'reglages.primes.resume'],
-    ['utilisateurs', 'reglages.users.titre', 'reglages.users.resume'],
-    ['membres', 'reglages.membres.titre', 'reglages.membres.resume'],
-    ['sauvegarde', 'reglages.sauvegarde.titre', 'reglages.sauvegarde.resume'],
-    ['import', 'import.titre', 'import.resume'],
-    ['controle', 'reglages.controle.titre', 'reglages.controle.resume'],
+  // Groupes courts (7 lignes au plus chacun) : l'accueil ne devient jamais une longue liste.
+  const groupes = [
+    ['entreprise', [['entreprise', 'reglages.entreprise'], ['legal', 'reglages.legal'], ['paiements', 'reglages.paiements']]],
+    ['argent', [['taux', 'reglages.taux'], ['budgets', 'reglages.budgets'], ['caisses', 'reglages.caisses']]],
+    ['clients', [['relances', 'reglages.relances'], ['alertes', 'reglages.alertes']]],
+    ['equipe', [['passation', 'reglages.passation'], ['primes', 'reglages.primes'], ['utilisateurs', 'reglages.users'], ['membres', 'reglages.membres']]],
+    ['donnees', [['sauvegarde', 'reglages.sauvegarde'], ['import', 'import'], ['controle', 'reglages.controle']]],
   ];
   C.vider(conteneur).append(
     C.titreEcran(t('menu.reglages'), { sousTitre: ctx.estAdmin ? t('reglages.sous_titre') : t('reglages.sous_titre_equipe') }),
     C.el('div', { class: 'pile' },
       compte,
-      ctx.estAdmin ? C.liste(entrees.map(([cle, titre, detail]) => C.ligneCliquable({ titre: t(titre), detail: t(detail), lien: `#/reglages/${cle}`, id: `reglages-lien-${cle}` })),
-        { etiquette: t('menu.reglages') }) : null));
+      ...(ctx.estAdmin ? groupes.map(([g, lignes]) => C.carte({
+        id: `reglages-groupe-${g}`, titre: t(`reglages.groupe.${g}`),
+        enfants: [C.liste(lignes.map(([cle, base]) => C.ligneCliquable({
+          titre: t(`${base}.titre`), detail: t(`${base}.resume`), lien: `#/reglages/${cle}`, id: `reglages-lien-${cle}` })),
+        { etiquette: t(`reglages.groupe.${g}`) })],
+      })) : [])));
   return undefined;
 }
 
