@@ -15,6 +15,8 @@ export const CIBLES_SIGNALEMENT = ['client', 'compte'];            // `reclamati
 export const TYPES_SIGNALEMENT = ['probleme', 'reclamation', 'sponsor']; // `reclamations.type` (facultatif)
 export const TYPES_VENTE = ['studio', 'shooting', 'autre'];
 export const ROLES = ['admin', 'equipe'];
+// Rôles possibles d'un compte (users.role) : + 'assistant' (agent externe, lit/écrit seulement `alertes`, « Alertes et suivi »).
+export const ROLES_COMPTES = [...ROLES, 'assistant'];
 export const LANGUES = ['fr', 'ar'];
 export const MODES_PRIMES = ['equipe', 'classique'];
 export const POSTES_EVALUATION = ['gerante', 'media_buyer', 'aucun'];   // primesEvaluees.postes

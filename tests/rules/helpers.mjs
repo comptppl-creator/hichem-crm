@@ -26,6 +26,7 @@ export const MS_AVANT_VERROU = Date.UTC(2025, 11, 30, 10, 0, 0);
 export const U = {
   admin: 'u_admin', douaa: 'u_douaa', ryma: 'u_ryma', partage: 'u_partage',
   inactif: 'u_inactif', adminInactif: 'u_admin_inactif', sansProfil: 'u_sans_profil',
+  assistant: 'u_assistant', assistantInactif: 'u_assistant_inactif',
 };
 export const PROFILS = {
   [U.admin]: { role: 'admin', membre: 'dirigeant', actif: true },
@@ -34,6 +35,9 @@ export const PROFILS = {
   [U.partage]: { role: 'equipe', membre: null, actif: true },
   [U.inactif]: { role: 'equipe', membre: 'wissem', actif: false },
   [U.adminInactif]: { role: 'admin', membre: null, actif: false },
+  // Compte « assistant » (agent externe, « Alertes et suivi ») : lit et écrit UNIQUEMENT `alertes`
+  [U.assistant]: { role: 'assistant', membre: null, actif: true },
+  [U.assistantInactif]: { role: 'assistant', membre: null, actif: false },
 };
 export const profil = (uid, over = {}) => ({
   nom: uid, email: `${uid}@test.local`, langue: 'fr', ...PROFILS[uid],
@@ -71,10 +75,10 @@ export function env() {
 }
 
 // Rôles testés systématiquement
-export const ROLES = ['anonyme', 'sansProfil', 'inactif', 'adminInactif', 'equipe', 'admin'];
+export const ROLES = ['anonyme', 'sansProfil', 'inactif', 'adminInactif', 'equipe', 'admin', 'assistant'];
 export const ROLE_UID = {
   anonyme: 'anonyme', sansProfil: U.sansProfil, inactif: U.inactif, adminInactif: U.adminInactif,
-  equipe: U.douaa, admin: U.admin,
+  equipe: U.douaa, admin: U.admin, assistant: U.assistant,
 };
 
 /** Firestore vu par un utilisateur (uid), ou anonyme si uid == null / 'anonyme'. */

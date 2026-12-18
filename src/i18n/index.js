@@ -41,10 +41,12 @@ import frHistorique from './fr.historique.js';
 import arHistorique from './ar.historique.js';
 import arRentables from './ar.clients-rentables.js';
 import arRh from './ar.rh.js';
+import frAlertes from './fr.alertes.js';
+import arAlertes from './ar.alertes.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

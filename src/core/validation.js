@@ -2,7 +2,7 @@
 // Forme commune : valider…(saisie, ctx?) → { ok, erreurs: [{champ, code}] }.
 import {
   EXECUTANTS, CIBLES_SIGNALEMENT, TYPES_SIGNALEMENT, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
-  ROLES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
+  ROLES_COMPTES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
 } from './constants.js';
 import { estErreurMetier } from './erreurs.js';
 import { jourDe, estJour, estMois, estHeure, ajouterJours } from './dates.js';
@@ -521,8 +521,12 @@ export function validerUtilisateur(s, { creation = true } = {}) {
   else if (typeof s.email !== 'string' || !/^[^@\s]+@[^@\s]+$/.test(s.email.trim())) c.err('email', 'valeur_inconnue');
   else if (s.email.length > 120) c.err('email', 'trop_long');
   texte(c, 'nom', s.nom, { requis: true, max: 60 });
-  enumere(c, 'role', s.role, ROLES);
-  if (s.membre !== null && s.membre !== undefined) enumere(c, 'membre', s.membre, EXECUTANTS);
+  enumere(c, 'role', s.role, ROLES_COMPTES);
+  if (s.membre !== null && s.membre !== undefined) {
+    // Le compte assistant (« Alertes et suivi ») n'est jamais lié à un membre.
+    if (s.role === 'assistant') c.err('membre', 'valeur_inconnue');
+    else enumere(c, 'membre', s.membre, EXECUTANTS);
+  }
   enumere(c, 'langue', s.langue, LANGUES);
   const mdp = s.motDePasse;
   if (vide(mdp)) { if (creation) c.err('motDePasse', 'requis'); }
