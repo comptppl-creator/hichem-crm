@@ -20,6 +20,9 @@ test('équipe : création lancée (dateExecution + jourExecution) autorisée', a
 test('compte partagé : création pour n\'importe quel exécutant autorisée', async () => {
   await ok(creer(U.partage, P(), operation(U.partage, { executePar: 'wissem' })));
 });
+test('compte partagé : création pour Ali (exécutant) autorisée', async () => {
+  await ok(creer(U.partage, P(), operation(U.partage, { executePar: 'ali' })));
+});
 const refusCreation = [
   ['executePar absent', (u) => sans(operation(u), 'executePar')],
   ['executePar null', (u) => operation(u, { executePar: null })],

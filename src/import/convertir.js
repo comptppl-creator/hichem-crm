@@ -25,6 +25,7 @@ const VARIANTES = [
   ['douaa', /\b(douaa|doua|douaâ)\b/],
   ['ryma', /\b(ryma|rima)\b/],
   ['wissem', /\b(wissem|wissam)\b/],
+  ['ali', /\b(ali|harhouz|harhouze)\b/],
   ['dirigeant', /\b(admin|administrateur|hichem|dirigeant)\b/],
 ];
 

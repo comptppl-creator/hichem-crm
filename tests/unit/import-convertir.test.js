@@ -15,6 +15,8 @@ const parId = (l) => Object.fromEntries(l.map((d) => [d.id, d]));
 
 test('executantDepuisNom : mots entiers, accents et casse ignorés', () => {
   assert.equal(executantDepuisNom('Douaa'), 'douaa');
+  assert.equal(executantDepuisNom('ali harhouz'), 'ali');
+  assert.equal(executantDepuisNom('Harhouz Ali'), 'ali');
   assert.equal(executantDepuisNom('DOUA B.'), 'douaa');
   assert.equal(executantDepuisNom('Rima'), 'ryma');
   assert.equal(executantDepuisNom('wissam'), 'wissem');

@@ -137,13 +137,13 @@ Règles d'arrondi (module `money.js`) :
   - `absences/{employeId}_{jour}` ;
   - dépense générée par une charge fixe : `cf_{chargeFixeId}_{AAAA-MM}` ;
   - `paieMois/{AAAA-MM}` ;
-  - `employes/{id}` : `douaa`, `ryma`, `wissem`, `dirigeant` pour les quatre exécutants. Les autres salariés prennent `nouvelId('emp')` ou leur ancien id ;
+  - `employes/{id}` : `douaa`, `ryma`, `wissem`, `ali`, `dirigeant` pour les cinq exécutants. Les autres salariés prennent `nouvelId('emp')` ou leur ancien id ;
   - `settings/general` (document unique).
 - Import : on **garde l'ancien id** quand il est sûr (`/^[A-Za-z0-9_-]{1,120}$/`). Les documents dérivés reçoivent un id déterministe (§10.4).
 
 ### 2.4 Exécutants (liste fermée)
 
-`EXECUTANTS = ['douaa', 'ryma', 'wissem', 'dirigeant']`, libellés `Douaa`, `Ryma`, `Wissem`, `Dirigeant`.
+`EXECUTANTS = ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant']`, libellés `Douaa`, `Ryma`, `Wissem`, `Ali`, `Dirigeant`.
 Cette liste apparaît à **deux** endroits, à garder identiques : `src/core/constants.js` et la fonction `EXECUTANTS()` de `firestore.rules`. Pour ajouter un exécutant, on modifie les deux, on déploie les règles et on crée `employes/{slug}`.
 
 ### 2.5 Erreurs
@@ -493,8 +493,8 @@ Notation : `fn(a: Type, b?: Type = défaut) → Retour`. Les types `Operation`, 
 
 ### 7.1 `constants.js`
 ```js
-export const EXECUTANTS = ['douaa', 'ryma', 'wissem', 'dirigeant'];
-export const LIBELLES_EXECUTANTS = { douaa: 'Douaa', ryma: 'Ryma', wissem: 'Wissem', dirigeant: 'Dirigeant' };
+export const EXECUTANTS = ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant'];
+export const LIBELLES_EXECUTANTS = { douaa: 'Douaa', ryma: 'Ryma', wissem: 'Wissem', ali: 'Ali', dirigeant: 'Dirigeant' };
 export const STATUTS = ['en_attente', 'lance', 'verifie', 'probleme', 'termine'];
 export const STATUTS_DETTE = ['en_attente', 'lance', 'verifie', 'termine'];      // comptent dans la dette
 export const STATUTS_REALISES = ['lance', 'verifie', 'termine'];                  // CA, coût, stock USD, tâches
@@ -967,7 +967,7 @@ Tous les documents produits portent `source: 'import'`, `createdBy = updatedBy =
 | `openSponsors`, `openSponsorDays`, `studioSiteLinks`, `clientRequests`, `activityLog`, `quotes`, `creditNotes`, `prospects`, `hrFiles`, `hrLeaves`, `cashClosings`, `reconciliations`, `closures`, `budgets`, `customSection`, `metaEvents` | — | **Non repris** : seulement comptés dans `rapport.nonRepris`. Leur effet sur les dettes est conservé grâce à l'alignement du §10.5 |
 
 Fonctions de correspondance (exportées pour les tests) :
-- `executantDepuisNom(s) → slug|null` : `normaliser(s)` contient `douaa`/`doua` → douaa ; `ryma`/`rima` → ryma ; `wissem`/`wissam` → wissem ; `admin`/`hichem`/`dirigeant` → dirigeant.
+- `executantDepuisNom(s) → slug|null` : `normaliser(s)` contient `douaa`/`doua` → douaa ; `ryma`/`rima` → ryma ; `wissem`/`wissam` → wissem ; `ali`/`harhouz` → ali ; `admin`/`hichem`/`dirigeant` → dirigeant.
 - `executantAncien(t) → slug|'inconnu'` : on essaie dans l'ordre `employeAncien(employeeId)` (si c'est un slug), puis `launchedByName`, `employeeName`, `handledByName`. Un `launchedById` null avec `launchedByName` égal à `'Admin'` donne `dirigeant`. Sinon `inconnu`.
 - `employeAncien(ancienId) → string|null` : id du nouvel employé correspondant.
 - Opération dont le client est introuvable : rattachée par `normaliser(clientName)` à un client existant, sinon à un client créé `cli_imp_{hex16 du nom}`, sinon à `cli_inconnu` (« Client inconnu »). Chaque cas est signalé dans le rapport (`client_cree`).

@@ -563,12 +563,12 @@ async function ecranMembres(conteneur, ctx) {
 
 async function modifierMembre(e, employes, salaireActuel, aContrat, d, ctx, recharger) {
   const cNom = C.champ({ nom: 'nom', libelle: t('reglages.membres.nom'), requis: true, longueurMax: 60, valeur: e.nom });
-  const cActif = C.champ({ nom: 'actif', libelle: t('reglages.membres.actif'), type: 'select', requis: true, valeur: e.actif === false ? 'non' : 'oui', options: optionsOuiNon() });
+  const cActif = C.champ({ nom: 'actif', libelle: t('reglages.membres.actif'), aide: t('reglages.membres.actif_aide'), type: 'select', requis: true, valeur: e.actif === false ? 'non' : 'oui', options: optionsOuiNon() });
   const cChef = C.champ({ nom: 'chefId', libelle: t('reglages.membres.chef'), aide: t('reglages.membres.chef_aide'), type: 'select', valeur: e.chefId ?? '',
     options: employes.filter((x) => x.id !== e.id).map((x) => ({ valeur: x.id, libelle: x.nom })) });
   cChef.input.firstElementChild.textContent = t('reglages.aucun');
   const cObjectif = C.champ({ nom: 'objectifMensuel', libelle: t('reglages.membres.objectif'), aide: t('reglages.membres.objectif_aide'), requis: true, inputmode: 'numeric', valeur: String(e.objectifMensuel ?? 0) });
-  const cSans = C.champ({ nom: 'sansPrime', libelle: t('reglages.membres.sans_prime_label'), type: 'select', requis: true, valeur: e.sansPrime ? 'oui' : 'non', options: optionsOuiNon() });
+  const cSans = C.champ({ nom: 'sansPrime', libelle: t('reglages.membres.sans_prime_label'), aide: t('reglages.membres.sans_prime_aide'), type: 'select', requis: true, valeur: e.sansPrime ? 'oui' : 'non', options: optionsOuiNon() });
   const cSalaire = C.champ({ nom: 'salaireBaseDzd', libelle: t('reglages.membres.salaire'), aide: t('reglages.membres.salaire_aide'), requis: true, inputmode: 'numeric', valeur: String(salaireActuel) });
   const ok = await modaleFormulaire({
     titre: t('reglages.membres.modifier', { nom: e.nom }), champs: [cNom, cActif, cChef, cObjectif, cSans, cSalaire], ok: t('bouton.enregistrer'),

@@ -113,8 +113,8 @@ describe('nouvelleOperation', () => {
       assert.throws(() => nouvelleOperation(saisie({ executePar: v }), ctx), erreur('valeur_inconnue'));
     });
   }
-  test('les 4 exécutants sont acceptés', () => {
-    for (const m of ['douaa', 'ryma', 'wissem', 'dirigeant']) {
+  test('les 5 exécutants sont acceptés', () => {
+    for (const m of ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant']) {
       assert.equal(nouvelleOperation(saisie({ executePar: m }), ctx).executePar, m);
     }
   });
@@ -558,11 +558,12 @@ describe('performanceMembres', () => {
     ];
     const r = performanceMembres({ operations: ops, reclamations: [{ date: '2026-12-17', executePar: 'douaa' }],
       tachesPerf: [{ employeId: 'wissem', date: '2026-12-05', nombre: 4 }] }, { du: '2026-12-01', au: '2026-12-31' });
-    assert.deepEqual(r.map((x) => x.membre), ['douaa', 'ryma', 'wissem', 'dirigeant']);
+    assert.deepEqual(r.map((x) => x.membre), ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant']);
     assert.deepEqual(r[0], { membre: 'douaa', executes: 2, erreurs: 1, tauxErreurPct: 50, verificationsFaites: 1, taches: 1, reclamations: 1 });
     assert.deepEqual(r[1], { membre: 'ryma', executes: 1, erreurs: 0, tauxErreurPct: 0, verificationsFaites: 1, taches: 1, reclamations: 0 });
     assert.deepEqual(r[2], { membre: 'wissem', executes: 0, erreurs: 0, tauxErreurPct: null, verificationsFaites: 0, taches: 4, reclamations: 0 });
-    assert.deepEqual(r[3], { membre: 'dirigeant', executes: 0, erreurs: 0, tauxErreurPct: null, verificationsFaites: 0, taches: 0, reclamations: 0 });
+    assert.deepEqual(r[3], { membre: 'ali', executes: 0, erreurs: 0, tauxErreurPct: null, verificationsFaites: 0, taches: 0, reclamations: 0 });
+    assert.deepEqual(r[4], { membre: 'dirigeant', executes: 0, erreurs: 0, tauxErreurPct: null, verificationsFaites: 0, taches: 0, reclamations: 0 });
   });
   test('vérifications datées par verifieLe (jour d\'Alger)', () => {
     const ops = [complete({ verifieLe: Date.UTC(2026, 11, 31, 23, 30) })]; // 1er janvier à Alger
@@ -571,7 +572,7 @@ describe('performanceMembres', () => {
   });
   test('aucune donnée', () => {
     const r = performanceMembres({}, { du: '2026-12-01', au: '2026-12-31' });
-    assert.equal(r.length, 4);
+    assert.equal(r.length, 5);
     assert.ok(r.every((x) => x.executes === 0 && x.tauxErreurPct === null));
   });
 });

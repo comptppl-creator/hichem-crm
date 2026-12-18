@@ -87,7 +87,7 @@ test('validerOperation : executePar (pas de défaut)', () => {
   assert.deepEqual(codes(validerOperation({ ...opOk(), executePar: 'bob' }, ctxOp), 'executePar'), ['valeur_inconnue']);
   assert.deepEqual(codes(validerOperation({ ...opOk(), executePar: 'inconnu' }, ctxOp), 'executePar'), ['valeur_inconnue']);
   assert.deepEqual(codes(validerOperation({ ...opOk(), executePar: 'Douaa' }, ctxOp), 'executePar'), ['valeur_inconnue']);
-  for (const m of ['douaa', 'ryma', 'wissem', 'dirigeant'])
+  for (const m of ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant'])
     assert.equal(validerOperation({ ...opOk(), executePar: m }, ctxOp).ok, true, m);
 });
 

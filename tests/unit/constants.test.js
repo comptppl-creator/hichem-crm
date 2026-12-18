@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import * as C from '../../src/core/constants.js';
 
 test('listes fermées du §7.1', () => {
-  assert.deepEqual(C.EXECUTANTS, ['douaa', 'ryma', 'wissem', 'dirigeant']);
-  assert.deepEqual(C.LIBELLES_EXECUTANTS, { douaa: 'Douaa', ryma: 'Ryma', wissem: 'Wissem', dirigeant: 'Dirigeant' });
+  assert.deepEqual(C.EXECUTANTS, ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant']);
+  assert.deepEqual(C.LIBELLES_EXECUTANTS, { douaa: 'Douaa', ryma: 'Ryma', wissem: 'Wissem', ali: 'Ali', dirigeant: 'Dirigeant' });
   assert.deepEqual(C.STATUTS, ['en_attente', 'lance', 'verifie', 'probleme', 'termine']);
   assert.deepEqual(C.STATUTS_DETTE, ['en_attente', 'lance', 'verifie', 'termine']);
   assert.deepEqual(C.STATUTS_REALISES, ['lance', 'verifie', 'termine']);

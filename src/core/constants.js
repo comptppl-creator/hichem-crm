@@ -1,7 +1,7 @@
 // Listes fermées et réglages par défaut (docs/ARCHITECTURE.md §7.1).
 
-export const EXECUTANTS = ['douaa', 'ryma', 'wissem', 'dirigeant'];
-export const LIBELLES_EXECUTANTS = { douaa: 'Douaa', ryma: 'Ryma', wissem: 'Wissem', dirigeant: 'Dirigeant' };
+export const EXECUTANTS = ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant'];
+export const LIBELLES_EXECUTANTS = { douaa: 'Douaa', ryma: 'Ryma', wissem: 'Wissem', ali: 'Ali', dirigeant: 'Dirigeant' };
 export const STATUTS = ['en_attente', 'lance', 'verifie', 'probleme', 'termine'];
 export const STATUTS_DETTE = ['en_attente', 'lance', 'verifie', 'termine'];      // comptent dans la dette
 export const STATUTS_REALISES = ['lance', 'verifie', 'termine'];                  // CA, coût, stock USD, tâches

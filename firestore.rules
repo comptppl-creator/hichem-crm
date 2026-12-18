@@ -39,7 +39,7 @@ service cloud.firestore {
     function changes() { return nouv().diff(anc()).affectedKeys(); }
     function inchanges(champs) { return !changes().hasAny(champs); }
 
-    function EXECUTANTS() { return ['douaa', 'ryma', 'wissem', 'dirigeant']; }
+    function EXECUTANTS() { return ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant']; }
     function CAISSES() { return ['liquide', 'baridimob', 'usdt']; }
     function CATEGORIES_PAIE() { return ['salaire', 'acompte', 'prime', 'avance_salaire']; }
     function CATEGORIES() {

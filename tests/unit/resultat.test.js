@@ -107,7 +107,7 @@ test('propriété : résultat = CA − coût − dépenses, et Σ des groupes = 
     id: `o${i}`, statut: statuts[alea(5)], jourExecution: `2026-12-${String(1 + alea(28)).padStart(2, '0')}`,
     prixDzd: alea(60000), budgetUsdCents: alea(20000), tauxAchat: [250, 252.5, 255, 260][alea(4)],
     offreId: alea(3) ? `off${alea(4)}` : null, clientId: `c${alea(5)}`, comptePubId: alea(2) ? 'pub1' : null,
-    executePar: ['douaa', 'ryma', 'wissem', 'dirigeant'][alea(4)],
+    executePar: ['douaa', 'ryma', 'wissem', 'ali', 'dirigeant'][alea(5)],
   }));
   const r = resultatPeriode({ operations: ops, ventes: [], depenses: [{ date: '2026-12-03', montantDzd: 12345 }] }, '2026-12-05', '2026-12-20');
   assert.equal(r.resultatDzd, r.caDzd - r.coutDzd - r.depensesDzd);
