@@ -1123,3 +1123,41 @@ On ne modifie que les fichiers de son lot. Un besoin hors de son lot se traite d
 - **D17 — Non repris volontairement** : espace client public, prospects, devis et avoirs, RH détaillée, Meta Live, emails Meta, OCR, assistant IA, sponsors ouverts. Ces fonctions sortent du périmètre « 6 entrées » ; leurs effets sur l'argent sont conservés par l'alignement de l'import.
 - **D19 — Primes évaluées, en plus des deux modes** (§7.20) : système ajouté, sans toucher aux modes Équipe / classique ni à leurs données. Il ne modifie la paie que si l'admin coche « utiliser pour la paie ». Productivité = même comptage que les primes actuelles (sponsorings **réalisés** par la personne + tâches manuelles), pas le comptage de l'ancien CRM (toute transaction portant un `employeeId`, quel que soit son type) : on mesure du travail fait, pas des lignes saisies. C'est la cause de l'écart constaté entre ancien et nouveau CRM (ex. 1 750 « tâches » de Wissem dans l'ancien).
 - **D18 — Le cache de solde** est le seul chiffre stocké. Il est écrit uniquement en transaction et réparable par `recalculerSoldesClients`. Le contrôle `ecartsSoldes` est affiché à l'admin dans Réglages.
+
+---
+
+## Alertes et suivi (compte « assistant »)
+
+Sous-écran d'**Aujourd'hui** (route `#/alertes`, aucune entrée de menu ajoutée). Accueil : bouton « Alertes et suivi » (nombre d'urgentes) et, s'il y a des urgentes, **une seule** ligne en tête de « À faire » ; toujours 5 chiffres au plus.
+
+**Trois sources**, affichées ensemble, triées par urgence (actives d'abord, puis urgent > attention > info, puis la plus récente), 7 à la fois (`listePaginee`), filtres état / niveau / catégorie / origine / recherche ; compteurs calculés sur l'ensemble filtré.
+1. **Automatiques** (`core/alertes.alertesAutomatiques`, jamais stockées, recalculées à l'ouverture) : dette > 7 j (> 30 j = urgent, via `debts.ancienneteJours/tranche`), promesse échue (prioritaire sur la dette du même client), compte pub au seuil d'alerte (`ad-accounts.comptesEnAlerte` ; à payer = urgent), campagne à renouveler (`operations.campagnesARenouveler`), signalement/réclamation ouvert (> 7 j = urgent), passation non confirmée des 7 derniers jours (veille ou avant = urgent).
+2. **Notes de l'équipe** (`source: 'equipe'`, id `alr_…`, sans clé).
+3. **Assistant** : agent externe connecté avec un compte Firebase de rôle `assistant` (créé par l'admin dans Réglages › Utilisateurs, sans membre). Il écrit par l'API REST Firestore.
+
+### Schéma `alertes/{id}`
+| Champ | Type | Sens |
+|---|---|---|
+| titre | str(1..120) | |
+| texte | str(≤2000) | |
+| source | `'equipe'` \| `'assistant'` | jamais modifiable |
+| niveau | `'urgent'` \| `'attention'` \| `'info'` | |
+| categorie | `'compte'` \| `'pub'` \| `'paiement'` \| `'rappel'` \| `'suivi'` | |
+| lien | null \| `{type: 'client'\|'compte'\|'employe'\|'autre', id: str?([A-Za-z0-9_-]{1,128}), nom: str(≤120)}` | lien libre |
+| cle | str?(`[A-Za-z0-9_.:-]{1,100}`) | assistant : obligatoire ; équipe : null |
+| statut | `'nouvelle'` \| `'en_cours'` \| `'confirmee'` (actifs) \| `'ignoree'` \| `'resolue'` (clos) | anciens `'ouvert'`/`'regle'` lus comme nouvelle/résolue |
+| visibilite | `'equipe'` \| `'admin'` | `admin` : l'équipe ne la voit jamais |
+| date | jour | |
+| resoluPar, resoluLe | uid?, ms? | posés (au nom du compte connecté, maintenant) pour un état clos, null sinon |
+| auteurNom, resoluParNom, resolution | facultatifs str(60/60/500) | |
+| createdAt/By, updatedAt/By | ms/uid | |
+
+**Règle de la clé** : id = `'cle_' + cle`. Même clé = même alerte : l'agent lit d'abord le document (404 = libre), le crée (`currentDocument.exists=false`), sinon le met à jour avec un `updateMask` (sans toucher `createdAt/createdBy/source/cle`). Aucun doublon possible.
+
+### Droits (firestore.rules, bloc `alertes`)
+- **assistant** : lit ses alertes et celles de visibilité `equipe` (un document absent est lisible : 404) ; crée avec `source: 'assistant'`, `statut: 'nouvelle'`, id dérivé de la clé, visibilité `equipe` ou `admin` ; met à jour SES alertes seulement ; ne supprime jamais ; **refusé sur toutes les autres collections** (matrice des règles), ne modifie même pas sa langue ; ne lit que son propre profil (connexion). Dans le navigateur, ce compte voit un simple message (pas de CRM).
+- **équipe** : lit et requête seulement `visibilite == 'equipe'` (les requêtes doivent porter ce filtre) ; crée des notes (`equipe`, sans clé, id hors `cle_…`) ; change l'état de toute alerte visible ; modifie le contenu des notes de l'équipe.
+- **admin** : tout, dont supprimer et la visibilité `admin` ; jamais la source, la clé ni la création.
+
+Lectures limitées et sans index composé : alertes actives (≤ 300) + closes (≤ 100), égalités seulement (`statut in`, `visibilite ==`).
+Fichiers : `src/core/alertes.js`, `src/data/alertes.js`, `src/ui/alertes.js`, `src/i18n/{fr,ar}.alertes.js`, tests `tests/unit/alertes.test.js`, `tests/rules/alertes.test.mjs` (+ rôle `assistant` dans la matrice), `tests/e2e/ui-alertes.test.mjs`. Le schéma détaillé pour l'agent externe est remis hors dépôt.

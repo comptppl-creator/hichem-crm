@@ -15,6 +15,7 @@ import { t, formatDate, formatHeure } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
 import { chiffresAccueil, casADecider, aFaire } from '../core/dashboard.js';
 import { comptesEnAlerte } from '../core/ad-accounts.js';
+import { boutonAlertes, ligneAlertesUrgentes } from './alertes.js';
 
 const ACTIONS = {
   passation: { libelle: 'bouton.passation', ton: 'alerte' },
@@ -45,15 +46,18 @@ export async function afficher(conteneur, ctx) {
         : [];
       const chiffres = chiffresAccueil({ today, encaissements: d.encaissements, clients: d.clients, operations: d.operations,
         comptesPub: d.comptesPub, reglages: ctx.reglages, aDecider });
+      const nbUrgentes = await (await import('../data/alertes.js')).nbAlertesUrgentes({ today, now, d, reglages: ctx.reglages });
+      if (!actif) return;
       const taches = aFaire({ now, today, membre: ctx.session.membre ?? null, operations: d.operations, clients: d.clients,
         comptesPub: d.comptesPub, servicesDuJour: d.servicesDuJour, reglages: ctx.reglages });
       // (Node.append écrirait « null » : on filtre les sections absentes.)
       C.vider(conteneur).append(...[
         entete(ctx, charger),
         boutonNouveau(),
+        boutonAlertes(nbUrgentes),
         sectionChiffres(ctx, chiffres),
         ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d) : null,
-        sectionAFaire(ctx, taches, d, () => metier, charger),
+        sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
         sectionDetails(ctx, chiffres, d, now),
       ].filter(Boolean));
     } catch (e) {
@@ -153,7 +157,7 @@ function texteTache(tache) {
   return { titre: t(tache.cle, vars), detail: t(cleDetail, vars) };
 }
 
-function sectionAFaire(ctx, taches, d, metier, recharger) {
+function sectionAFaire(ctx, taches, d, metier, recharger, enTete = null) {
   const lignes = taches.map((tache) => {
     const { titre, detail } = texteTache(tache);
     const conf = ACTIONS[tache.type] ?? { libelle: 'bouton.voir', ton: 'neutre' };
@@ -165,6 +169,7 @@ function sectionAFaire(ctx, taches, d, metier, recharger) {
         onClick: () => agir(ctx, tache, d, metier(), recharger, lien) },
     });
   });
+  if (enTete) lignes.unshift(enTete); // « Alertes urgentes : n » (« Alertes et suivi »), une seule ligne
   return C.carte({
     id: 'a-faire', titre: t('accueil.a_faire_titre'),
     enfants: [C.liste(lignes, {

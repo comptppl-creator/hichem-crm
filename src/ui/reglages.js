@@ -20,7 +20,7 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, aCle, formatDate } from '../i18n/index.js';
-import { EXECUTANTS, TAUX_PLAUSIBLE, CATEGORIES, CATEGORIES_PAIE } from '../core/constants.js';
+import { EXECUTANTS, TAUX_PLAUSIBLE, CATEGORIES, CATEGORIES_PAIE, ROLES_COMPTES } from '../core/constants.js';
 import { csvClients, csvEncaissements, csvDepenses, csvOperations } from '../core/csv.js';
 import { formatDzd, formatUsd, formatTaux, lireDzd, lireTaux, lireUsdCents } from '../core/money.js';
 import { estJour } from '../core/dates.js';
@@ -449,7 +449,7 @@ async function ecranPrimes(conteneur, ctx) {
 // Utilisateurs et rôles
 // =============================================================================
 const optionsMembres = () => EXECUTANTS.map((m) => ({ valeur: m, libelle: C.libelleExecutant(m) }));
-const optionsRoles = () => ['admin', 'equipe'].map((r) => ({ valeur: r, libelle: t(`reglages.role.${r}`) }));
+const optionsRoles = () => ROLES_COMPTES.map((r) => ({ valeur: r, libelle: t(`reglages.role.${r}`) }));
 const optionsLangues = () => [{ valeur: 'fr', libelle: t('reglages.langue.fr') }, { valeur: 'ar', libelle: t('reglages.langue.ar') }];
 function champMembre(valeur) {
   const c = C.champ({ nom: 'membre', libelle: t('reglages.users.membre'), aide: t('reglages.users.membre_aide'), type: 'select', valeur: valeur ?? '', options: optionsMembres() });
@@ -474,14 +474,15 @@ async function ecranUtilisateurs(conteneur, ctx) {
       const cNom = C.champ({ nom: 'nom', libelle: t('reglages.users.nom'), requis: true, longueurMax: 60, autocomplete: 'off' });
       const cEmail = C.champ({ nom: 'email', libelle: t('reglages.users.email'), type: 'email', requis: true, inputmode: 'email', autocomplete: 'off' });
       const cMdp = C.champ({ nom: 'motDePasse', libelle: t('reglages.users.mdp'), aide: t('reglages.users.mdp_aide'), type: 'password', requis: true, autocomplete: 'new-password' });
-      const cRole = C.champ({ nom: 'role', libelle: t('reglages.users.role'), aide: t('reglages.users.role_aide'), type: 'select', requis: true, options: optionsRoles() });
+      const cRole = C.champ({ nom: 'role', libelle: t('reglages.users.role'), aide: `${t('reglages.users.role_aide')} ${t('reglages.users.role_aide_assistant')}`, type: 'select', requis: true, options: optionsRoles() });
       const cMembre = champMembre('');
       const cLangue = C.champ({ nom: 'langue', libelle: t('reglages.users.langue'), type: 'select', valeur: 'fr', options: optionsLangues() });
       const form = C.formulaire({
         id: 'form-utilisateur', champs: [cNom, cEmail, cMdp, cRole, cMembre, cLangue], libelleEnvoyer: t('reglages.users.creer'),
-        valider: (v) => validerUtilisateur({ ...v, membre: v.membre ?? null, langue: v.langue ?? 'fr' }, { creation: true }).erreurs,
+        valider: (v) => validerUtilisateur({ ...v, membre: v.role === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: true }).erreurs,
         onEnvoyer: async (v) => {
-          await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: v.membre ?? null, langue: v.langue ?? 'fr' });
+          // Compte assistant (« Alertes et suivi ») : jamais lié à un membre
+          await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: v.role === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr' });
           ctx.toast(t('reglages.users.cree', { nom: v.nom }), 'succes');
           await recharger();
         },
@@ -505,10 +506,10 @@ async function modifier(u, d, ctx, recharger) {
   const ok = await modaleFormulaire({
     titre: t('reglages.users.modifier', { nom: u.nom }), champs, ok: t('bouton.enregistrer'),
     intro: moi ? t('reglages.users.moi_aide') : u.email,
-    valider: (v) => validerUtilisateur({ ...u, ...v, role: v.role ?? u.role, membre: v.membre ?? null, langue: v.langue ?? 'fr' }, { creation: false }).erreurs,
+    valider: (v) => validerUtilisateur({ ...u, ...v, role: v.role ?? u.role, membre: (v.role ?? u.role) === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: false }).erreurs,
     enregistrer: (v) => d.utilisateurs.modifierUtilisateur(u.id, moi
       ? { nom: v.nom, membre: v.membre ?? null, langue: v.langue ?? 'fr' }
-      : { nom: v.nom, role: v.role, membre: v.membre ?? null, actif: v.actif === 'oui', langue: v.langue ?? 'fr' }),
+      : { nom: v.nom, role: v.role, membre: v.role === 'assistant' ? null : (v.membre ?? null), actif: v.actif === 'oui', langue: v.langue ?? 'fr' }),
   });
   if (ok) { ctx.toast(t('reglages.enregistre'), 'succes'); await recharger(); }
 }

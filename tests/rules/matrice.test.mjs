@@ -9,6 +9,7 @@ import {
 import * as F from './fabriques.mjs';
 
 const E = ['equipe', 'admin'];
+const EA = ['equipe', 'admin', 'assistant']; // alertes (« Alertes et suivi ») : seule collection ouverte au compte assistant
 const A = ['admin'];
 const AUCUN = [];
 
@@ -69,6 +70,11 @@ const SPECS = [
     lecture: A, creation: E, modif: AUCUN, suppr: AUCUN },
   { col: 'imports', fab: F.importRapport, patch: () => ({ etat: 'termine' }),
     lecture: A, creation: A, modif: A, suppr: A },
+  // L'assistant écrit des alertes de source 'assistant' sous l'id 'cle_' + cle ; l'équipe, des notes.
+  { col: 'alertes', fab: (uid) => (uid === U.assistant ? F.alerteAssistant(uid) : F.alerte(uid)),
+    id: (data) => (data.cle ? `cle_${data.cle}` : nid('alr')),
+    patch: (uid) => ({ texte: 'Mis à jour', ...maj(uid) }),
+    lecture: EA, creation: EA, modif: EA, suppr: A },
 ];
 
 await env();
@@ -109,7 +115,8 @@ for (const s of SPECS) {
 }
 
 // Requêtes (list) : mêmes droits que la lecture
-for (const [col, roles] of [['operations', E], ['clients', E], ['contratsPaie', A], ['journal', A], ['chargesFixes', A]]) {
+for (const [col, roles] of [['operations', E], ['clients', E], ['contratsPaie', A], ['journal', A], ['chargesFixes', A],
+  ['users', E], ['settings', E], ['encaissements', E], ['employes', E], ['paieMois', A]]) {
   for (const role of ROLES) {
     test(`${col} — requête par ${role} : ${roles.includes(role) ? 'autorisée' : 'refusée'}`, async () => {
       const q = query(collection(await db(ROLE_UID[role]), col));

@@ -50,6 +50,7 @@ export const ROUTES = {
   'clients': { module: () => import('./clients.js'), menu: 'clients', titre: 'menu.clients',
     moduleId: () => import('./client-fiche.js'), titreId: 'ecran.fiche_client' },
   'nouveau-sponsoring': { module: () => import('./operation-form.js'), menu: 'aujourdhui', titre: 'ecran.nouveau_sponsoring' },
+  'alertes': { module: () => import('./alertes.js'), menu: 'aujourdhui', titre: 'ecran.alertes' },
   'argent': { module: () => import('./argent.js'), menu: 'argent', titre: 'menu.argent', sousRoutes: true },
   'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
   'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },
@@ -180,6 +181,12 @@ async function surChangementSession(s) {
   const ancienne = etat.session;
   etat.session = s;
   if (s.langue && s.langue !== langue()) definirLangue(s.langue);
+  // Compte « assistant » (« Alertes et suivi ») : n'ouvre pas le CRM (il n'écrit que des alertes, par l'API).
+  if (s.role === 'assistant') {
+    nettoyer(); etat.vue = 'assistant';
+    (await import('./alertes.js')).afficherCompteAssistant(racine, { deconnexion: () => etat.data.session.deconnexion() });
+    return;
+  }
   if (memeCompte && etat.vue === 'app') {
     if (ancienne.langue !== s.langue || ancienne.role !== s.role || ancienne.nom !== s.nom) monterCoquille();
     return;

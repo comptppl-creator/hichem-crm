@@ -24,6 +24,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Intégration finale, revue indépendante de code et de sécurité (défauts corrigés)
 - [x] Passation : « Signaler un problème » (client ou compte) suivi et réglé dans Réclamations (⚠ `firestore.rules` modifié : à republier)
 - [x] Primes ÉVALUÉES (Équipe › Évaluation des primes) : note sur 100, 4 paliers, plafond 15 % du bénéfice réel, validation figée, historique (⚠ `firestore.rules` modifié : à republier)
+- [x] Alertes et suivi (Aujourd'hui › Alertes et suivi) : alertes automatiques, notes de l'équipe, compte « assistant » limité aux alertes (⚠ `firestore.rules` modifié : à republier)
 - [ ] Rapport final
 
 ## Périmètre

@@ -110,8 +110,10 @@ service cloud.firestore {
                                'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
           && texteRequis(d.nom, 60)
           && texte(d.email, 120)
-          && d.role in ['admin', 'equipe']
+          && d.role in ['admin', 'equipe', 'assistant']
           && (d.membre == null || d.membre in EXECUTANTS())
+          // Compte « assistant » (agent externe, « Alertes et suivi ») : jamais lié à un membre
+          && (d.role != 'assistant' || d.membre == null)
           && d.actif is bool
           && d.langue in ['fr', 'ar'];
     }
@@ -124,7 +126,7 @@ service cloud.firestore {
       // (évite qu'il se verrouille dehors). Tout utilisateur actif peut changer SA langue.
       allow update: if (estAdmin() && userValide(nouv())
                         && (uid != request.auth.uid || inchanges(['role', 'actif', 'email'])))
-                    || (actif() && uid == request.auth.uid
+                    || (actif() && uid == request.auth.uid && roleActif() in ['admin', 'equipe']
                         && changes().hasOnly(['langue', 'updatedAt', 'updatedBy'])
                         && nouv().langue in ['fr', 'ar']
                         && nouv().get('updatedBy', '') == request.auth.uid);
@@ -604,6 +606,88 @@ service cloud.firestore {
     // =====================================================================
     match /imports/{id} {
       allow read, write: if estAdmin();
+    }
+
+    // =====================================================================
+    // alertes/{id} — Alertes et suivi (ARCHITECTURE « Alertes et suivi »). Notes de l'équipe (source 'equipe') et
+    // alertes du compte « assistant » (agent externe, source 'assistant'). Le rôle 'assistant' ne lit
+    // et n'écrit QUE cette collection (toutes les autres exigent estEquipe()/estAdmin()).
+    //  - assistant : crée/met à jour SES alertes ; id = 'cle_' + cle (même clé = même alerte) ;
+    //    jamais d'alerte d'une autre source ; jamais de suppression.
+    //  - équipe : lit, crée des notes, change l'état de toute alerte, modifie le contenu des notes.
+    //    Ne voit JAMAIS une alerte de visibilité 'admin' (ses requêtes filtrent visibilite == 'equipe').
+    //  - admin : tout, dont supprimer (source, clé et création restent intactes).
+    //  - États : nouvelle, en_cours, confirmee (actifs) ; ignoree, resolue (clos : qui/quand tracés).
+    //    Les anciens 'ouvert'/'regle' restent lisibles et modifiables (premier format).
+    // =====================================================================
+    function CHAMPS_ALERTE() {
+      return ['titre', 'texte', 'source', 'niveau', 'categorie', 'lien', 'cle', 'statut', 'visibilite', 'date',
+              'resoluPar', 'resoluLe', 'auteurNom', 'resoluParNom', 'resolution',
+              'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+    }
+    function lienAlerteValide(l) {
+      return l == null
+          || (l is map && l.keys().hasAll(['type']) && l.keys().hasOnly(['type', 'id', 'nom'])
+              && l.type in ['client', 'compte', 'employe', 'autre']
+              && (l.get('id', null) == null || (l.id is string && l.id.matches('^[A-Za-z0-9_-]{1,128}$')))
+              && (l.get('nom', null) == null || texte(l.nom, 120)));
+    }
+    function alerteValide(d) {
+      return d.keys().hasOnly(CHAMPS_ALERTE())
+          && d.keys().hasAll(['titre', 'texte', 'source', 'niveau', 'categorie', 'lien', 'cle', 'statut', 'visibilite', 'date',
+                              'resoluPar', 'resoluLe', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+          && texteRequis(d.titre, 120) && texte(d.texte, 2000)
+          && d.source in ['equipe', 'assistant']
+          && d.visibilite in ['equipe', 'admin']
+          && d.niveau in ['urgent', 'attention', 'info']
+          && d.categorie in ['compte', 'pub', 'paiement', 'rappel', 'suivi']
+          && lienAlerteValide(d.lien)
+          && (d.cle == null || (d.cle is string && d.cle.matches('^[A-Za-z0-9_.:-]{1,100}$')))
+          && estJour(d.date)
+          && (d.get('auteurNom', null) == null || texte(d.auteurNom, 60))
+          && (d.get('resoluParNom', null) == null || texte(d.resoluParNom, 60))
+          && (d.get('resolution', null) == null || texte(d.resolution, 500))
+          && ((d.statut in ['nouvelle', 'en_cours', 'confirmee', 'ouvert'] && d.resoluPar == null && d.resoluLe == null)
+              || (d.statut in ['ignoree', 'resolue', 'regle'] && d.resoluPar is string && d.resoluLe is int));
+    }
+    function alerteActive(d) { return d.statut in ['nouvelle', 'en_cours', 'confirmee', 'ouvert']; }
+    // Lecture : admin tout ; équipe seulement visibilite 'equipe' ; assistant les siennes + celles de l'équipe.
+    // (resource == null : document absent → lecture permise, pour que l'agent sache qu'une clé est libre.)
+    function alerteLisible(role, r) {
+      return role == 'admin'
+          || (role == 'equipe' && (r == null || r.data.visibilite == 'equipe'))
+          || (role == 'assistant' && (r == null || r.data.visibilite == 'equipe' || r.data.source == 'assistant'));
+    }
+    // Qui règle : tracé au nom du compte connecté, à l'instant présent.
+    function alerteResolutionTracee(ch, d) {
+      return !ch.hasAny(['statut', 'resoluPar', 'resoluLe', 'resoluParNom']) || alerteActive(d)
+          || (d.resoluPar == request.auth.uid && ms(d.resoluLe));
+    }
+    function alerteCreation(role, id, d) {
+      return alerteValide(d) && metaCreation() && d.statut == 'nouvelle'
+          && ((role == 'assistant' && d.source == 'assistant' && d.cle != null && id == 'cle_' + d.cle)
+              || (role in ['admin', 'equipe'] && d.source == 'equipe' && d.cle == null && !id.matches('^cle_.*')
+                  && (role == 'admin' || d.visibilite == 'equipe')));
+    }
+    function alerteMaj(role, d, a) {
+      let ch = d.diff(a).affectedKeys();
+      return role in ['admin', 'equipe', 'assistant']
+          && alerteValide(d)
+          && !ch.hasAny(['source', 'cle', 'createdAt', 'createdBy'])
+          && d.updatedBy == request.auth.uid && ms(d.updatedAt)
+          && alerteResolutionTracee(ch, d)
+          && ((role == 'assistant' && a.source == 'assistant')
+              || role == 'admin'
+              || (role == 'equipe' && a.visibilite == 'equipe' && d.visibilite == 'equipe'
+                  && (a.source == 'equipe'
+                      || ch.hasOnly(['statut', 'resoluPar', 'resoluLe', 'resoluParNom', 'resolution',
+                                     'updatedAt', 'updatedBy']))));
+    }
+    match /alertes/{id} {
+      allow read: if alerteLisible(roleActif(), resource);
+      allow create: if alerteCreation(roleActif(), id, nouv());
+      allow update: if alerteMaj(roleActif(), nouv(), anc());
+      allow delete: if estAdmin();
     }
 
     // Tout le reste est interdit.

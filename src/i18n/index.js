@@ -33,10 +33,12 @@ import arArgent from './ar.argent.js';
 import arPub from './ar.pub.js';
 import arEquipe from './ar.equipe.js';
 import arReglages from './ar.reglages.js';
+import frAlertes from './fr.alertes.js';
+import arAlertes from './ar.alertes.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frAlertes };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arAlertes };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

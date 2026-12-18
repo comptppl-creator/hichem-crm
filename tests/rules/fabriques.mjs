@@ -113,3 +113,15 @@ export const userDoc = (uid, over = {}) => ({
   nom: 'Nouveau', email: 'nouveau@test.local', role: 'equipe', membre: 'wissem', actif: true,
   langue: 'fr', ...meta(uid), ...over,
 });
+
+// alertes/{id} (« Alertes et suivi ») : note de l'équipe (id libre) ou alerte de l'assistant (id = 'cle_' + cle).
+export const alerte = (uid, over = {}) => ({
+  titre: 'Rappel', texte: 'Appeler le fournisseur', source: 'equipe', niveau: 'info', categorie: 'rappel',
+  lien: null, cle: null, statut: 'nouvelle', visibilite: 'equipe', date: TODAY, resoluPar: null, resoluLe: null, auteurNom: 'Test',
+  ...meta(uid), ...over,
+});
+let nCle = 0;
+export const alerteAssistant = (uid, over = {}) => alerte(uid, {
+  source: 'assistant', cle: `test:${process.pid}:${++nCle}:${Math.random().toString(16).slice(2, 8)}`,
+  titre: 'Compte proche du seuil', texte: 'Meta 1 à 85 %', niveau: 'attention', categorie: 'pub', auteurNom: null, ...over,
+});
