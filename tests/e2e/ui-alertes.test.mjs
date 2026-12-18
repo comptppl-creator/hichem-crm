@@ -144,7 +144,8 @@ describe('Alertes et suivi (agent REST + navigateur + émulateurs)', { skip: SAU
     await page.locator('#form-alerte [name="titre"]').fill('Rappeler le fournisseur');
     await page.locator('#form-alerte [name="niveau"]').selectOption('attention');
     await page.locator('#form-alerte [name="lienType"]').selectOption('client');
-    await page.locator('#form-alerte [name="lienClient"]').selectOption('cli_v');
+    await page.locator('#form-alerte [data-champ="lienClient"] [role="combobox"]').fill('vieux');
+    await page.locator('#form-alerte').getByRole('option', { name: 'Client Vieux', exact: true }).click();
     await page.locator('#form-alerte button[type="submit"]').click();
     await page.getByText('Note ajoutée.').waitFor();
     const note = (await adminList('alertes')).find((x) => x.titre === 'Rappeler le fournisseur');

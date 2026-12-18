@@ -32,6 +32,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Alertes et suivi (Aujourd'hui › Alertes et suivi) : alertes automatiques, notes de l'équipe, compte « assistant » limité aux alertes (⚠ `firestore.rules` modifié : à republier)
 - [x] Réglages complétés : infos légales, paiements (CCP/BaridiMob/RedotPay), messages de relance, seuils d'alerte (accueil en 5 groupes courts ; rules inchangées)
 - [x] Studio (Clients › Studio) : rendez-vous sans chevauchement, shooting produits, versements = encaissements, alerte « À faire » (⚠ `firestore.rules` modifié : à republier)
+- [x] Champ « Client » unique (taper et choisir dans la même zone, 7 noms puis « Voir plus ») ; Argent : chaque compte équipe ne voit que ce qu'il a encaissé (« Mon encaissé », D21 ; `firestore.rules` et `firestore.indexes.json` inchangés, masquage d'écran)
 - [ ] Rapport final
 
 ## Périmètre

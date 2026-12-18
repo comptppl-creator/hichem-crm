@@ -68,9 +68,9 @@ describe('Signalements : passation › Client / Compte › suivi › Régler (na
     const f = page.locator('#form-signal-client');
     await f.waitFor();
     // recherche client
-    await f.locator('[name="clientId_recherche"]').fill('beta');
-    assert.equal(await nbOptions(page, '#form-signal-client [name="clientId"]'), 2);
-    await f.locator('[name="clientId"]').selectOption({ label: 'Client Beta' });
+    await f.locator('[data-champ="clientId"] [role="combobox"]').fill('beta');
+    assert.equal(await f.locator('[data-champ="clientId"] [role="option"]').count(), 1);
+    await f.getByRole('option', { name: 'Client Beta', exact: true }).click();
     // enregistrer sans note : erreur
     await f.getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByText('Ce champ est obligatoire.').first().waitFor();

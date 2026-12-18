@@ -62,8 +62,8 @@ describe('Clients › Studio (navigateur + émulateurs)', { skip: SAUTER, timeou
     const reserver = async (heure) => {
       await page.locator('#btn-rdv-nouveau').click();
       const m = page.locator('dialog.modale');
-      await m.locator('[name="clientId_recherche"]').fill('alpha');
-      await m.locator('[name="clientId"]').selectOption({ label: 'Client Alpha' });
+      await m.locator('[data-champ="clientId"] [role="combobox"]').fill('alpha');
+      await m.getByRole('option', { name: 'Client Alpha', exact: true }).click();
       await m.locator('[name="date"]').fill(S.today);
       await m.locator('[name="heure"]').fill(heure);
       await m.locator('[name="duree"]').fill('2');
@@ -120,7 +120,8 @@ describe('Clients › Studio (navigateur + émulateurs)', { skip: SAUTER, timeou
     await page.locator('#btn-shooting-nouveau').click();
     const m = page.locator('dialog.modale');
     await m.locator('[name="produit"]').fill('Parfum');
-    await m.locator('[name="clientId"]').selectOption({ label: 'Client Beta' });
+    await m.locator('[data-champ="clientId"] [role="combobox"]').fill('beta');
+    await m.getByRole('option', { name: 'Client Beta', exact: true }).click();
     await m.locator('[name="dateShooting"]').fill(ajouterJours(S.today, 5));
     await m.locator('[name="dateRemise"]').fill(ajouterJours(S.today, 1));
     await m.locator('[name="prix"]').fill('8000');

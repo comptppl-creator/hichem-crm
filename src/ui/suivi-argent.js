@@ -4,6 +4,7 @@
 //   #/argent/frais       où part l'argent : dépenses par catégorie, budgets, liste filtrée
 // Listes de 7 lignes à la fois (listePaginee) ; totaux et pourcentages calculés sur l'ensemble filtré.
 // Lectures Firestore limitées à la période choisie (dépenses, encaissements) ; les saisies restent dans Argent.
+// Équipe (D21) : « Suivi des frais » réservé ; dans « Qui me doit ? », seulement SES encaissements.
 // Textes : src/i18n/fr.suivi.js / ar.suivi.js (clés « suivi. »).
 // =============================================================================
 import * as C from './composants.js';
@@ -13,6 +14,7 @@ import { formatDzd, formatUsd } from '../core/money.js';
 import { CAISSES, CATEGORIES, CATEGORIES_PAIE } from '../core/constants.js';
 import { budgetsCategories } from '../core/expenses.js';
 import { PERIODES_SUIVI, periodeSuivi, dettesFiltrees, encaissementsFiltres, fraisFiltres } from '../core/suivi-argent.js';
+import { encaissementsDe } from '../core/mon-encaisse.js';
 
 const iso = C.isoler;
 const libCaisse = (c) => t(`caisse.${c}`);
@@ -36,10 +38,12 @@ function filtreRecherche({ nom, libelle, aide, onChange }) {
   return c;
 }
 
-function navParties(actif) {
+function navParties(actif, admin) {
+  // Équipe (D21) : pas de « Suivi des frais » (total des dépenses de la société).
+  const parties = admin ? ['paiements', 'frais'] : ['paiements'];
   return C.el('nav', { class: 'section', aria: { label: t('suivi.parties') },
-    attrs: { style: 'display:grid;grid-template-columns:repeat(2,1fr);gap:8px' } },
-  ['paiements', 'frais'].map((p) => {
+    attrs: { style: `display:grid;grid-template-columns:repeat(${parties.length},1fr);gap:8px` } },
+  parties.map((p) => {
     const a = C.lienBouton({ libelle: t(`suivi.onglet.${p}`), lien: `#/argent/${p}`, variante: p === actif ? 'principal' : 'secondaire', plein: true, id: `partie-${p}` });
     if (p === actif) a.setAttribute('aria-current', 'page');
     return a;
@@ -51,6 +55,7 @@ const optionsCaisses = CAISSES.map((c) => ({ valeur: c, libelle: libCaisse(c) })
 
 export async function afficher(conteneur, ctx) {
   let actif = true;
+  const admin = !!ctx.estAdmin;
   const partie = ctx.route?.sous === 'frais' ? 'frais' : 'paiements';
   const entete = (recharger) => C.titreEcran(t(`suivi.titre_${partie}`), {
     sousTitre: t('suivi.question'), retour: '#/argent/recus',
@@ -60,20 +65,27 @@ export async function afficher(conteneur, ctx) {
 
   const charger = async () => {
     if (!actif) return;
-    C.vider(conteneur).append(entete(charger), navParties(partie), C.chargement());
+    if (partie === 'frais' && !admin) {
+      C.vider(conteneur).append(entete(charger), C.etatVide({ titre: t('commun.reserve_titre'), texte: t('commun.reserve_texte'), icone: 'cadenas',
+        action: { libelle: t('bouton.retour'), lien: '#/argent/recus' } }));
+      return;
+    }
+    C.vider(conteneur).append(entete(charger), navParties(partie, admin), C.chargement());
     try {
       const [{ repos }, ch] = await Promise.all([import('../data/repo.js'), import('../data/chargements.js')]);
       const p = periodeSuivi(periode, ctx.today());
       const entre = { where: [['date', '>=', p.du], ['date', '<=', p.au]] };
       const d = partie === 'paiements'
-        ? { clients: (await ch.chargerClients()).clients, encaissements: await repos.encaissements.list(entre) }
+        // Équipe (D21) : seulement SES encaissements (createdBy) ; les dettes des clients restent visibles (relances).
+        ? { clients: (await ch.chargerClients()).clients,
+          encaissements: ((l) => (admin ? l : encaissementsDe(l, ctx.session?.uid ?? null)))(await repos.encaissements.list(entre)) }
         : { depenses: await repos.depenses.list(entre) };
       if (!actif) return;
       const corps = partie === 'paiements' ? ecranPaiements(ctx, d, p, periode, changerPeriode) : ecranFrais(ctx, d, p, periode, changerPeriode);
-      C.vider(conteneur).append(entete(charger), navParties(partie), corps);
+      C.vider(conteneur).append(entete(charger), navParties(partie, admin), corps);
     } catch (e) {
       if (!actif) return;
-      C.vider(conteneur).append(entete(charger), navParties(partie), C.erreurLisible(e, { reessayer: charger }));
+      C.vider(conteneur).append(entete(charger), navParties(partie, admin), C.erreurLisible(e, { reessayer: charger }));
     }
   };
   function changerPeriode(code) { periode = code; return charger(); }

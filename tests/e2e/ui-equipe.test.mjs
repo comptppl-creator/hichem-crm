@@ -290,7 +290,8 @@ describe('Équipe (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 
     await page.locator('summary', { hasText: 'Nouvelle réclamation' }).click();
     await page.locator('#form-reclamation').getByRole('button', { name: 'Enregistrer la réclamation' }).click();
     await page.getByText('Ce champ est obligatoire.').first().waitFor();
-    await page.locator('#form-reclamation [name="clientId"]').selectOption({ label: 'Client Test' });
+    await page.locator('#form-reclamation [data-champ="clientId"] [role="combobox"]').fill('test');
+    await page.locator('#form-reclamation').getByRole('option', { name: 'Client Test', exact: true }).click();
     await page.locator('#form-reclamation [name="operationId"] option', { hasText: 'Offre 7 jours' }).first().waitFor({ state: 'attached' });
     await page.locator('#form-reclamation [name="operationId"]').selectOption({ index: 1 });
     await page.locator('#form-reclamation [name="motif"]').fill('Le client attend toujours ses résultats');

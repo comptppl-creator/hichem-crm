@@ -247,4 +247,16 @@ export default {
   'argent.budget.alerte_resume': '{n} catégorie(s) proche(s) du plafond ou dépassée(s).',
   'argent.budget.detail': '{depense} sur {plafond} · il reste {reste}',
   'argent.budget.detail_depasse': '{depense} sur {plafond} · dépassé de {exces}',
+  // Mon encaissé (compte équipe : seulement l'argent encaissé par ce compte)
+  'argent.moi.titre': 'Mon encaissé',
+  'argent.moi.aide': 'Seulement l’argent que vous avez encaissé vous-même.',
+  'argent.moi.periode': 'Période',
+  'argent.moi.periode.jour': 'Aujourd’hui',
+  'argent.moi.periode.semaine': 'Cette semaine',
+  'argent.moi.periode.mois': 'Ce mois',
+  'argent.moi.total': 'Total encaissé',
+  'argent.moi.liste': 'Mes encaissements',
+  'argent.moi.vide': 'Aucun encaissement sur cette période.',
+  'argent.moi.vide_texte': 'Touchez « Noter un reçu » quand un client vous paie.',
+  'argent.moi.depenses_aide': 'Seulement les dépenses que vous avez notées.',
 };

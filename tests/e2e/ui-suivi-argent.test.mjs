@@ -103,9 +103,10 @@ describe('Suivi des paiements et des frais (navigateur + émulateurs)', { skip: 
     assert.deepEqual(erreurs, []);
     await contexte.close();
 
+    // Équipe (D21) : le total des dépenses de la société lui est réservé.
     const eq = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/argent/frais', titre: 'Suivi des frais' });
-    await eq.page.locator('#frais-total').waitFor();
-    assert.ok((await eq.page.locator('#frais-total').textContent()).replace(/\D/g, '').startsWith('40000'), 'la paie n’est pas comptée pour l’équipe');
+    await eq.page.getByText('Réservé au responsable').waitFor();
+    assert.equal(await eq.page.locator('#frais-total, #partie-frais').count(), 0);
     assert.deepEqual(eq.erreurs, []);
     await eq.contexte.close();
   });

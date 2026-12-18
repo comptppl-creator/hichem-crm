@@ -117,6 +117,7 @@ export default {
   'accueil.chiffres': 'أرقام اليوم',
   'accueil.encaisse': 'المقبوض اليوم',
   'accueil.encaisse_detail': 'هذا الشهر: {montant}',
+  'accueil.mon_encaisse': 'ما قبضته اليوم',
   'accueil.a_encaisser': 'المتبقي للقبض',
   'accueil.a_encaisser_detail': 'للتذكير: {n}',
   'accueil.lances': 'أُطلق اليوم',

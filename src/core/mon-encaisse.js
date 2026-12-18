@@ -1,0 +1,42 @@
+// « Mon encaissé » (Argent, compte équipe) : l'argent que CE compte a lui-même encaissé, par mode. Logique pure.
+// L'auteur d'un encaissement est `createdBy` (uid du compte qui l'a enregistré ; imposé par firestore.rules).
+// Montants en entiers (dinars ; dollars en centimes) ; un montant invalide est ignoré dans les totaux.
+import { CAISSES } from './constants.js';
+import { bornesMois, bornesSemaine, moisDe } from './dates.js';
+
+export const PERIODES_ENCAISSE = ['jour', 'semaine', 'mois'];
+
+/** Bornes {du, au} d'une période se terminant aujourd'hui (semaine : depuis dimanche ; mois : depuis le 1er). */
+export function bornesPeriodeEncaisse(code, today) {
+  if (code === 'semaine') return { du: bornesSemaine(today).du, au: today };
+  if (code === 'mois') return { du: bornesMois(moisDe(today)).du, au: today };
+  return { du: today, au: today };
+}
+
+/** Premier jour à lire pour couvrir les 3 périodes (début de semaine ou de mois, le plus ancien). */
+export function debutChargementEncaisse(today) {
+  const s = bornesSemaine(today).du;
+  const m = bornesMois(moisDe(today)).du;
+  return s < m ? s : m;
+}
+
+/** Encaissements enregistrés par ce compte (uid). Sans uid : aucun. */
+export function encaissementsDe(encaissements, uid) {
+  if (!uid || !Array.isArray(encaissements)) return [];
+  return encaissements.filter((e) => e && e.createdBy === uid);
+}
+
+const entier = (v) => (Number.isSafeInteger(v) ? v : 0);
+
+/** Total, total par mode (caisse) et lignes (plus récentes d'abord) des encaissements de `uid` entre du et au. */
+export function monEncaisse(encaissements, { uid, du, au } = {}) {
+  const lignes = encaissementsDe(encaissements, uid)
+    .filter((e) => typeof e.date === 'string' && e.date >= du && e.date <= au)
+    .sort((a, b) => (b.date === a.date ? entier(b.createdAt) - entier(a.createdAt) : (b.date > a.date ? 1 : -1)));
+  const parMode = CAISSES.map((caisse) => {
+    const l = lignes.filter((e) => e.caisse === caisse);
+    return { caisse, n: l.length, totalDzd: l.reduce((s, e) => s + entier(e.montantDzd), 0),
+      totalUsdCents: l.reduce((s, e) => s + entier(e.montantUsdCents), 0) };
+  });
+  return { lignes, n: lignes.length, parMode, totalDzd: lignes.reduce((s, e) => s + entier(e.montantDzd), 0) };
+}

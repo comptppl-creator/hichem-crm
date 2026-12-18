@@ -1,64 +1,180 @@
 // =============================================================================
-// src/ui/recherche-client.js — champ « Client » avec recherche par nom.
+// src/ui/recherche-client.js — champ « Client » UNIQUE : on tape et on choisit dans le même champ (combobox).
 //
 // champClient({ nom?, libelle?, clients, valeur?, requis?, aide? }) → Champ (même forme que composants.champ :
 // el, input, nom, requis, lire(), ecrire(v), erreur(texte), focus()).
-// Une zone de recherche est ajoutée au-dessus de la liste : taper le nom (ou téléphone / Instagram) réduit la
-// liste. Le client choisi reste toujours dans la liste, même si on change la recherche. Aucune donnée n'est écrite.
+//   • input visible role=combobox (aria-expanded, aria-controls, aria-activedescendant) ; liste role=listbox
+//     filtrée par core/recherche.filtrerParNom, 7 options à la fois + ligne « Voir 7 de plus » ;
+//   • clavier : ↓/↑ (ouvre / déplace), Entrée (choisit), Échap (ferme) ; toucher une option la choisit ;
+//     toucher hors du champ ferme la liste ;
+//   • le client choisi s'affiche dans le champ, avec un bouton « Changer » qui l'efface ;
+//   • `input` (API des appelants) = champ caché name=<nom> qui contient l'id ; un choix y déclenche « change ».
+// Aucune donnée n'est écrite.
 // =============================================================================
 import * as C from './composants.js';
 import { t } from '../i18n/index.js';
-import { filtrerParNom } from '../core/recherche.js';
+import { optionsCombobox, deplacerActif } from '../core/recherche.js';
+import { TAILLE_PAGE } from '../core/pagination.js';
 
-const MAX_LIGNES = 6;
+let compteur = 0;
 
 export function champClient({ nom = 'clientId', libelle = t('clients.champ_client'), clients = [], valeur = '', requis = true, aide } = {}) {
   const tous = (clients ?? []).filter(Boolean);
-  const base = C.champ({ nom, libelle, type: 'select', requis, valeur, aide,
-    options: tous.map((c) => ({ valeur: c.id, libelle: c.nom ?? c.id })) });
-  const select = base.input;
+  const base = C.champ({ nom, libelle, type: 'text', requis, aide, inputmode: 'search', autocomplete: 'off',
+    placeholder: t('clients.recherche_aide') });
+  const saisie = base.input;
+  saisie.removeAttribute('name');
+  saisie.required = false;
+  const idListe = `combo-${nom}-${++compteur}`;
+  saisie.classList.add('combo-saisie');
+  saisie.setAttribute('role', 'combobox');
+  saisie.setAttribute('aria-autocomplete', 'list');
+  saisie.setAttribute('aria-expanded', 'false');
+  saisie.setAttribute('aria-controls', idListe);
+  if (requis) saisie.setAttribute('aria-required', 'true');
 
-  const recherche = C.champ({ nom: `${nom}_recherche`, libelle: t('clients.recherche'), type: 'search', inputmode: 'search',
-    placeholder: t('clients.recherche_aide'), autocomplete: 'off' });
-  recherche.input.id = `${recherche.input.id}-r`;
-  const etat = C.el('p', { class: 'texte-discret', attrs: { role: 'status' }, aria: { live: 'polite' } });
+  const cache = C.el('input', { type: 'hidden', name: nom });
+  const liste = C.el('ul', { id: idListe, class: 'combo-liste', hidden: true, attrs: { role: 'listbox' }, aria: { label: libelle } });
+  const etat = C.el('p', { class: 'texte-discret combo-etat', attrs: { role: 'status' }, aria: { live: 'polite' } });
   etat.hidden = true;
-  select.before(recherche.el, etat);
+  const changer = C.bouton({ libelle: t('clients.combo_changer'), variante: 'secondaire', icone: 'croix',
+    onClick: () => { effacer(true); saisie.focus(); ouvrir(); } });
+  changer.classList.add('combo-changer');
+  changer.setAttribute('aria-label', t('clients.combo_changer_aide'));
+  changer.hidden = true;
+  const ligne = C.el('div', { class: 'combo-ligne' });
+  saisie.replaceWith(ligne);
+  ligne.append(saisie, changer);
+  const racine = C.el('div', { class: 'combo' });
+  ligne.replaceWith(racine);
+  racine.append(ligne, cache, liste, etat);
 
-  const remplir = (liste, choisi) => {
-    const garde = new Set(liste.map((c) => c.id));
-    const options = [...liste];
-    const deja = tous.find((c) => c.id === choisi);
-    if (choisi && deja && !garde.has(choisi)) options.unshift(deja);
-    select.replaceChildren(
-      C.el('option', { value: '', text: t('commun.choisir') }),
-      ...options.map((c) => C.el('option', { value: c.id, text: c.nom ?? c.id })));
-    select.value = choisi && options.some((c) => c.id === choisi) ? choisi : '';
-    return options.length;
+  let affiches = TAILLE_PAGE;
+  let actif = -1;
+  let elementsOptions = [];   // [{ li, client? , plus? }]
+
+  const choisi = () => tous.find((c) => c.id === cache.value) ?? null;
+  const nomDe = (c) => c?.nom ?? c?.id ?? '';
+  // Tant que le texte affiché est le nom du client choisi, la liste montre tout le monde.
+  const requete = () => { const c = choisi(); return c && saisie.value === nomDe(c) ? '' : saisie.value; };
+
+  function poserActif(i) {
+    actif = i;
+    elementsOptions.forEach((o, k) => o.li.classList.toggle('combo-actif', k === i));
+    const o = elementsOptions[i];
+    if (o) { saisie.setAttribute('aria-activedescendant', o.li.id); o.li.scrollIntoView?.({ block: 'nearest' }); } else saisie.removeAttribute('aria-activedescendant');
+  }
+
+  function rendre() {
+    const r = optionsCombobox(tous, requete(), affiches);
+    const idChoisi = cache.value;
+    elementsOptions = r.visibles.map((c, k) => {
+      const li = C.el('li', { id: `${idListe}-o${k}`, class: 'combo-option', text: nomDe(c),
+        attrs: { role: 'option', 'aria-selected': c.id === idChoisi ? 'true' : 'false' }, data: { id: c.id } });
+      return { li, client: c };
+    });
+    if (r.suivant > 0) {
+      const li = C.el('li', { id: `${idListe}-plus`, class: 'combo-option combo-plus', text: t('commun.voir_plus', { n: r.suivant }),
+        attrs: { role: 'option', 'aria-selected': 'false' } });
+      elementsOptions.push({ li, plus: true });
+    }
+    liste.replaceChildren(...elementsOptions.map((o) => o.li));
+    const q = requete().trim();
+    etat.hidden = !q;
+    etat.textContent = q ? (r.total ? t('clients.trouves', { n: r.total }) : t('clients.aucun_trouve')) : '';
+    liste.hidden = elementsOptions.length === 0;
+    saisie.setAttribute('aria-expanded', liste.hidden ? 'false' : 'true');
+    poserActif(actif < elementsOptions.length ? actif : -1);
+  }
+
+  function ouvrir() { rendre(); }
+  function fermer() {
+    liste.hidden = true;
+    etat.hidden = true;
+    saisie.setAttribute('aria-expanded', 'false');
+    poserActif(-1);
+    affiches = TAILLE_PAGE;
+  }
+  const ouvert = () => !liste.hidden;
+
+  function signaler() {
+    cache.dispatchEvent(new Event('input', { bubbles: true }));
+    cache.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function poser(client, { evenement = true } = {}) {
+    const avant = cache.value;
+    cache.value = client?.id ?? '';
+    saisie.value = client ? nomDe(client) : '';
+    changer.hidden = !client;
+    racine.classList.toggle('combo-rempli', !!client);
+    if (client) base.erreur(null);
+    if (evenement && avant !== cache.value) signaler();
+  }
+  function effacer(evenement) { poser(null, { evenement }); }
+
+  function activer(o) {
+    if (!o) return;
+    if (o.plus) { affiches += TAILLE_PAGE; const i = elementsOptions.length - 1; rendre(); poserActif(Math.min(i, elementsOptions.length - 1)); return; }
+    poser(o.client);
+    fermer();
+  }
+
+  saisie.addEventListener('focus', () => { if (!ouvert()) ouvrir(); });
+  saisie.addEventListener('click', () => { if (!ouvert()) ouvrir(); });
+  saisie.addEventListener('input', () => {
+    // Taper autre chose que le nom choisi annule le choix (on cherche un autre client).
+    const c = choisi();
+    if (c && saisie.value !== nomDe(c)) { cache.value = ''; changer.hidden = true; racine.classList.remove('combo-rempli'); signaler(); }
+    affiches = TAILLE_PAGE;
+    actif = -1;
+    rendre();
+  });
+  saisie.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      if (!ouvert()) rendre();
+      poserActif(deplacerActif(actif, elementsOptions.length, ev.key === 'ArrowUp' ? -1 : 1));
+    } else if (ev.key === 'Enter') {
+      if (!ouvert()) return;
+      ev.preventDefault();               // ne pas envoyer le formulaire pendant le choix
+      const visiblesClients = elementsOptions.filter((o) => o.client);
+      activer(elementsOptions[actif] ?? (visiblesClients.length === 1 ? visiblesClients[0] : null));
+    } else if (ev.key === 'Escape') {
+      if (!ouvert()) return;
+      ev.preventDefault();
+      ev.stopPropagation();              // ne ferme pas la fenêtre (dialog) qui contient le champ
+      fermer();
+    } else if (ev.key === 'Tab') {
+      fermer();
+    }
+  });
+  // Garder le focus dans le champ quand on touche une option (sinon la liste se fermerait avant le clic).
+  liste.addEventListener('mousedown', (ev) => ev.preventDefault());
+  liste.addEventListener('click', (ev) => {
+    const li = ev.target.closest?.('.combo-option');
+    activer(elementsOptions.find((o) => o.li === li));
+  });
+  racine.addEventListener('focusout', (ev) => { if (!racine.contains(ev.relatedTarget)) setTimeout(() => { if (!racine.contains(document.activeElement)) fermer(); }, 0); });
+  const dehors = (ev) => {
+    if (!racine.isConnected) { if (racine.dataset.vu) document.removeEventListener('pointerdown', dehors, true); return; }
+    racine.dataset.vu = '1';
+    if (ouvert() && !racine.contains(ev.target)) fermer();
   };
+  document.addEventListener('pointerdown', dehors, true);
 
-  const actualiser = () => {
-    const q = recherche.input.value;
-    const choisi = select.value;
-    const liste = filtrerParNom(tous, q);
-    const n = remplir(liste, choisi);
-    const actif = q.trim() !== '';
-    if (actif && liste.length > 0) select.size = Math.min(n + 1, MAX_LIGNES); else select.removeAttribute('size');
-    etat.hidden = !actif;
-    etat.textContent = actif ? (liste.length ? t('clients.trouves', { n: liste.length }) : t('clients.aucun_trouve')) : '';
-  };
-  recherche.input.addEventListener('input', actualiser);
-  // Un choix fait dans la liste ouverte la referme (retour à l'affichage normal).
-  select.addEventListener('change', () => { select.removeAttribute('size'); });
+  const initial = tous.find((c) => c.id === valeur);
+  if (initial) poser(initial, { evenement: false });
 
-  const c = {
+  return {
     ...base,
     el: base.el,
-    lire: base.lire,
-    ecrire(v) { recherche.input.value = ''; etat.hidden = true; select.removeAttribute('size'); remplir(tous, v ?? ''); },
-    erreur: base.erreur,
-    focus() { recherche.input.focus(); },
+    input: cache,
+    nom,
     requis,
+    lire() { return cache.value ? cache.value : null; },
+    ecrire(v) { fermer(); poser(tous.find((c) => c.id === v) ?? null, { evenement: false }); },
+    erreur(texte) { base.erreur(texte ? (texte === t('erreur.requis') ? t('clients.combo_requis') : texte) : null); },
+    focus() { saisie.focus(); },
+    saisie,
   };
-  return c;
 }

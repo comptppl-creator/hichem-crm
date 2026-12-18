@@ -6,7 +6,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SAUTER, playwright, adminSet, adminGet, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, controlesMiseEnPage,
+  SAUTER, playwright, adminSet, adminGet, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, controlesMiseEnPage, choisirClient,
 } from './lot-ui-c-outils.mjs';
 import { ajouterJours } from '../../src/core/dates.js';
 
@@ -38,7 +38,7 @@ async function semer() {
   void ajouterJours;
 }
 
-const nbOptions = (page, sel) => page.locator(`${sel} option`).count();
+const options = (zone) => zone.getByRole('option');
 
 describe('Recherche de client et sélection multiple (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 }, () => {
   let navigateur, serveur;
@@ -51,34 +51,61 @@ describe('Recherche de client et sélection multiple (navigateur + émulateurs)'
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
-  it('Argent › Reçu : taper le nom réduit la liste, le client choisi est conservé', async () => {
+  it('Argent › Reçu : UN seul champ, taper réduit la liste, le client choisi est conservé', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/argent/recus', titre: 'Argent' });
     await page.locator('#btn-recu-ajouter').click();
-    const rech = page.locator('#form-recu [name="clientId_recherche"]');
+    const zone = page.locator('#form-recu [data-champ="clientId"]');
+    const rech = zone.getByRole('combobox');
     await rech.waitFor();
-    assert.equal(await nbOptions(page, '#form-recu [name="clientId"]'), 5, 'choisir + 4 clients');
+    assert.equal(await page.locator('#form-recu select[name="clientId"], #form-recu [name="clientId_recherche"]').count(), 0, 'plus de double champ');
+    assert.equal(await zone.locator('input:visible').count(), 1, 'un seul champ visible');
+    await rech.focus();
+    assert.equal(await rech.getAttribute('aria-expanded'), 'true');
+    assert.equal(await options(zone).count(), 4, '4 clients (moins de 7 : pas de « Voir plus »)');
     await rech.fill('eleo');                                  // sans accent ni majuscule
-    assert.equal(await nbOptions(page, '#form-recu [name="clientId"]'), 2);
-    await page.locator('#form-recu [name="clientId"]').selectOption({ label: 'Éléonore Beauté' });
-    await rech.fill('gam');                                   // le client choisi reste dans la liste
-    assert.equal(await nbOptions(page, '#form-recu [name="clientId"]'), 3);
-    assert.equal(await page.locator('#form-recu [name="clientId"]').inputValue(), 'cli_e');
+    assert.equal(await options(zone).count(), 1);
+    await rech.press('ArrowDown');
+    assert.ok(await rech.getAttribute('aria-activedescendant'));
+    await rech.press('Enter');                                // clavier : Entrée choisit
+    assert.equal(await rech.getAttribute('aria-expanded'), 'false');
+    assert.equal(await rech.inputValue(), 'Éléonore Beauté');
+    assert.equal(await page.locator('#form-recu input[name="clientId"]').inputValue(), 'cli_e');
+    await rech.press('ArrowDown');                            // rouvre : le choix est marqué
+    assert.equal(await zone.locator('[role="option"][aria-selected="true"]').textContent(), 'Éléonore Beauté');
+    await rech.press('Escape');                               // Échap ferme
+    assert.equal(await rech.getAttribute('aria-expanded'), 'false');
+    await zone.getByRole('button', { name: /Changer/ }).click();     // « Changer » efface
+    assert.equal(await page.locator('#form-recu input[name="clientId"]').inputValue(), '');
+    assert.equal(await rech.inputValue(), '');
     await rech.fill('zzz');
     await page.getByText('Aucun client trouvé avec ce nom.').waitFor();
     await rech.fill('');
-    assert.equal(await nbOptions(page, '#form-recu [name="clientId"]'), 5);
+    assert.equal(await options(zone).count(), 4);
+    await page.locator('#form-recu button[type="submit"]').click();   // requis : message clair
+    await zone.getByText('Choisissez un client').waitFor();
     await controlesMiseEnPage(page);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });
 
-  it('Nouveau sponsoring : la recherche filtre les clients', async () => {
+  it('Nouveau sponsoring : taper puis toucher le client dans le même champ (390 px)', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/nouveau-sponsoring', titre: 'Nouveau sponsoring' });
-    const rech = page.locator('#form-sponsoring [name="client_recherche"]');
-    await rech.fill('beta');
-    assert.equal(await nbOptions(page, '#form-sponsoring [name="client"]'), 2);
-    await page.locator('#form-sponsoring [name="client"]').selectOption({ label: 'Client Beta' });
-    assert.equal(await page.locator('#form-sponsoring [name="client"]').inputValue(), 'cli_b');
+    assert.equal(page.viewportSize().width, 390);
+    const zone = page.locator('#form-sponsoring [data-champ="client"]');
+    await zone.getByRole('combobox').fill('beta');
+    assert.equal(await options(zone).count(), 1);
+    const opt = zone.getByRole('option', { name: 'Client Beta' });
+    const boite = await opt.boundingBox();
+    assert.ok(boite.height >= 47.5, 'option ≥ 48 px');
+    await opt.tap().catch(() => opt.click());               // toucher l'option la choisit
+    assert.equal(await page.locator('#form-sponsoring input[name="client"]').inputValue(), 'cli_b');
+    assert.equal(await zone.getByRole('combobox').inputValue(), 'Client Beta');
+    assert.equal(await zone.locator('[role="listbox"]').isVisible(), false);
+    await zone.getByRole('combobox').fill('a');               // toucher hors du champ ferme la liste
+    assert.equal(await zone.locator('[role="listbox"]').isVisible(), true);
+    await page.locator('h1').first().click();
+    assert.equal(await zone.locator('[role="listbox"]').isVisible(), false);
+    await controlesMiseEnPage(page);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });
@@ -86,8 +113,40 @@ describe('Recherche de client et sélection multiple (navigateur + émulateurs)'
   it('Réclamations : la recherche filtre les clients', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/equipe/reclamations', titre: 'Réclamations' });
     await page.locator('details.details summary').first().click();
-    await page.locator('#form-reclamation [name="clientId_recherche"]').fill('alpha');
-    assert.equal(await nbOptions(page, '#form-reclamation [name="clientId"]'), 2);
+    const zone = page.locator('#form-reclamation [data-champ="clientId"]');
+    await zone.getByRole('combobox').fill('alpha');
+    assert.equal(await options(zone).count(), 1);
+    await choisirClient(page.locator('#form-reclamation'), 'clientId', 'alpha', 'Client Alpha');
+    assert.equal(await page.locator('#form-reclamation input[name="clientId"]').inputValue(), 'cli_a');
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
+  it('Plus de 7 clients : 7 options puis « Voir 7 de plus » ; arabe (RTL)', async () => {
+    for (let i = 0; i < 12; i += 1) {
+      await adminSet(`clients/cli_x${i}`, { nom: `Zed ${String(i).padStart(2, '0')}`, nomRecherche: `zed ${String(i).padStart(2, '0')}`,
+        telephone: '', telKey: '', instagram: '', notes: '', studio: false, archive: false, soldeOuvertureDzd: 0, soldeDzd: 0,
+        detteDepuis: null, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...S.meta });
+    }
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/nouveau-sponsoring', titre: 'Nouveau sponsoring' });
+    const zone = page.locator('#form-sponsoring [data-champ="client"]');
+    await zone.getByRole('combobox').fill('zed');
+    assert.equal(await options(zone).count(), 8, '7 clients + « Voir 5 de plus »');
+    await zone.getByRole('option', { name: 'Voir 5 de plus' }).click();
+    assert.equal(await options(zone).count(), 12);
+    await zone.getByRole('option', { name: 'Zed 11' }).click();
+    assert.equal(await page.locator('#form-sponsoring input[name="client"]').inputValue(), 'cli_x11');
+    await controlesMiseEnPage(page);
+    await page.locator('#btn-langue').click();                // arabe : même champ, de droite à gauche
+    await page.waitForFunction(() => document.documentElement.dir === 'rtl');
+    const zoneAr = page.locator('#form-sponsoring [data-champ="client"]');
+    await zoneAr.getByRole('combobox').fill('zed');
+    assert.equal(await options(zoneAr).count(), 8);
+    await controlesMiseEnPage(page);
+    await page.locator('#btn-langue').click();                // retour au français pour la suite
+    await page.waitForFunction(() => document.documentElement.dir !== 'rtl');
+    for (let i = 0; i < 50 && (await adminGet(`users/${S.uids.admin}`)).langue !== 'fr'; i += 1) await page.waitForTimeout(100);
+    assert.equal((await adminGet(`users/${S.uids.admin}`)).langue, 'fr', 'langue remise en français (enregistrée)');
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

@@ -65,8 +65,8 @@ describe('Sponsor ouvert (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     const f = page.locator('#form-sponsor-ouvert');
     await f.waitFor();
     await controlesMiseEnPage(page);
-    await f.locator('[name="client_recherche"]').fill('alpha');
-    await f.locator('[name="client"]').selectOption({ label: 'Client Alpha' });
+    await f.locator('[data-champ="client"] [role="combobox"]').fill('alpha');
+    await f.getByRole('option', { name: 'Client Alpha', exact: true }).click();
     await f.locator('input[name="debut"]').fill(J(-2));
     await f.locator('input[name="budget"]').fill('10');
     assert.equal(await f.locator('input[name="taux"]').evaluate((n) => n.readOnly), false, 'admin : taux modifiable');

@@ -1,5 +1,6 @@
 // Recherche de clients par nom (champ « tape le nom » des formulaires). Logique pure.
 import { normaliser, chiffres } from './text.js';
+import { tranche, TAILLE_PAGE } from './pagination.js';
 
 /**
  * Garde les clients dont le nom (ou téléphone, ou Instagram) contient TOUS les mots tapés,
@@ -15,4 +16,20 @@ export function filtrerParNom(clients, requete) {
     const nums = chiffres(c.tel);
     return mots.every((m) => texte.includes(m) || (/^\d+$/.test(m) && nums.includes(m)));
   });
+}
+
+/**
+ * Options visibles de la combobox « Client » : clients filtrés (filtrerParNom), au plus `affiches` à la fois
+ * (7 par défaut), avec le nombre restant et combien « Voir plus » en ajoute.
+ */
+export function optionsCombobox(clients, requete, affiches = TAILLE_PAGE) {
+  const liste = (Array.isArray(clients) ? clients : []).filter(Boolean);
+  return tranche(filtrerParNom(liste, requete), affiches, TAILLE_PAGE);
+}
+
+/** Option active après une flèche (sens +1 bas, -1 haut), en boucle ; -1 si aucune option. */
+export function deplacerActif(index, nb, sens) {
+  if (!Number.isInteger(nb) || nb <= 0) return -1;
+  const i = Number.isInteger(index) && index >= 0 && index < nb ? index : (sens < 0 ? 0 : -1);
+  return ((i + (sens < 0 ? -1 : 1)) % nb + nb) % nb;
 }

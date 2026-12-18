@@ -80,8 +80,13 @@ const toastVisible = (page, texte) => page.locator('#toasts .toast', { hasText: 
 async function remplir(page, formSel, valeurs) {
   for (const [nom, val] of Object.entries(valeurs)) {
     const loc = page.locator(`${formSel} [name="${nom}"]`);
-    const balise = await loc.evaluate((n) => n.tagName);
-    if (balise === 'SELECT') await loc.selectOption(val);
+    const balise = await loc.evaluate((n) => (n.type === 'hidden' ? 'COMBO' : n.tagName));
+    if (balise === 'COMBO') {                         // champ « Client » unique : taper le nom puis toucher l'option
+      const nomClient = (await adminGet(`clients/${val}`)).nom;
+      const zone = page.locator(`${formSel} [data-champ="${nom}"]`);
+      await zone.getByRole('combobox').fill(nomClient);
+      await zone.getByRole('option', { name: nomClient, exact: true }).click();
+    } else if (balise === 'SELECT') await loc.selectOption(val);
     else await loc.fill(String(val));
   }
 }
@@ -418,13 +423,25 @@ describe('Écran Argent (navigateur + émulateurs)', { skip: SAUTER, timeout: 60
     await contexte.close();
   });
 
-  it('équipe · seulement Reçu et Dépensé, sans soldes, sans paie, sans annulation, sections admin refusées', async () => {
+  it('équipe · « Mon encaissé » seulement (ses reçus, par mode), sans soldes, sans paie, sans annulation, sections admin refusées', async () => {
+    // Un reçu noté par Douaa elle-même (createdBy = son compte) ; enc_seed et enc_xss ont été notés par l'admin.
+    await adminSet('encaissements/enc_douaa', { clientId: 'cli_a', clientNom: 'Client Alpha', date: S.today, caisse: 'baridimob', montantDzd: 7000,
+      montantUsdCents: 0, operationId: null, note: '', source: 'app', createdAt: S.now, createdBy: S.uids.douaa, updatedAt: S.now, updatedBy: S.uids.douaa });
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/argent/recus', titre: 'Argent' });
     await page.locator('#onglet-recus-contenu').waitFor();
     assert.equal(await page.locator('nav [id^="onglet-"]').count(), 2);
     assert.equal(await page.locator('#bandeau-caisses').count(), 0, 'pas de soldes de caisses pour l’équipe');
     assert.equal(await page.locator('#onglet-recus-contenu .ligne .btn').count(), 0, 'pas d’annulation pour l’équipe');
-    await page.locator('#enc-enc_seed').waitFor();
+    await page.locator('#mon-encaisse').getByText('Mon encaissé').waitFor();
+    await page.locator('#enc-enc_douaa').waitFor();
+    assert.equal(await page.locator('#enc-enc_seed, #enc-enc_xss').count(), 0, 'jamais les reçus des autres');
+    assert.equal(await page.locator('#recu-jour, #recu-mois, #lien-suivi-frais').count(), 0, 'aucun total global');
+    assert.equal((await page.locator('#mon-enc-total .chiffre-valeur, #mon-enc-total').first().textContent()).includes(formatDzd(7000)), true);
+    assert.ok((await page.locator('#mon-enc-baridimob').textContent()).includes(formatDzd(7000)));
+    assert.ok((await page.locator('#mon-enc-liquide').textContent()).includes(formatDzd(0)));
+    await page.locator('#mon-enc-periode-mois').click();
+    assert.equal(await page.locator('#mon-enc-periode-mois').getAttribute('aria-pressed'), 'true');
+    assert.ok((await page.locator('#mon-enc-total').textContent()).includes(formatDzd(7000)));
     await controlesMiseEnPage(page);
     await capture(page, 'argent-12-equipe-recus');
     // L'équipe peut noter un reçu
@@ -435,11 +452,21 @@ describe('Écran Argent (navigateur + émulateurs)', { skip: SAUTER, timeout: 60
     await toastVisible(page, 'Reçu enregistré.');
     assert.equal((await adminList('encaissements')).filter((e) => e.montantDzd === 3000).length, 1);
     assert.equal((await adminGet('clients/cli_a')).soldeDzd, 52000);
+    await page.locator('#mon-enc-total', { hasText: formatDzd(10000) }).waitFor();   // 7 000 + 3 000, toujours seulement les siens
+    assert.equal(await page.locator('#enc-enc_seed').count(), 0);
+    // Suivi des frais (total des dépenses de la société) : réservé
+    await page.evaluate(() => { location.hash = '#/argent/frais'; });
+    await page.getByText('Réservé au responsable').waitFor();
+    assert.equal(await page.locator('#frais-total').count(), 0);
+    await page.evaluate(() => { location.hash = '#/argent/recus'; });
+    await page.locator('#onglet-recus-contenu').waitFor();
     // Dépensé : pas de paie, pas de charges fixes ; une dépense hors paie passe
     await page.locator('#onglet-depenses').click();
     await page.locator('#onglet-depenses-contenu').waitFor();
     assert.equal(await page.locator('#dep-paie, #dep-charges').count(), 0);
     assert.equal(await page.getByText('Salaire Douaa').count(), 0, 'la paie n’est pas affichée à l’équipe');
+    assert.equal(await page.getByText('Taxi').count(), 0, 'pas les dépenses notées par les autres');
+    assert.equal(await page.locator('#budget-alerte, .budget').count(), 0, 'pas de budgets de la société');
     await ouvrirPanneau(page, 'btn-depense-ajouter');
     const options = await page.locator('#form-depense [name="categorie"] option').allTextContents();
     assert.ok(!options.includes('Salaire'));
@@ -458,6 +485,15 @@ describe('Écran Argent (navigateur + émulateurs)', { skip: SAUTER, timeout: 60
     await capture(page, 'argent-14-equipe-reserve');
     assert.deepEqual(erreurs, [], `erreurs JavaScript : ${erreurs.join(' | ')}`);
     await contexte.close();
+    // L'admin, lui, voit tout : les reçus de chacun et les soldes des caisses.
+    const a = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/argent/recus', titre: 'Argent' });
+    await a.page.locator('#bandeau-caisses').waitFor();
+    await a.page.locator('#enc-enc_douaa').waitFor();
+    await a.page.locator('#enc-enc_seed').waitFor();
+    await a.page.locator('#recu-mois').waitFor();
+    assert.equal(await a.page.locator('#mon-encaisse').count(), 0);
+    assert.deepEqual(a.erreurs, []);
+    await a.contexte.close();
   });
 
   it('admin · Caisses : comptage avec écart, ajustement, transfert, solde négatif, détails, nouveau départ et verrou', async () => {

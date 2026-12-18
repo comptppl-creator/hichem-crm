@@ -233,4 +233,16 @@ export default {
   'argent.budget.alerte_resume': '{n} فئة قريبة من السقف أو متجاوزة له.',
   'argent.budget.detail': '{depense} من {plafond} · المتبقي {reste}',
   'argent.budget.detail_depasse': '{depense} من {plafond} · تجاوز بمقدار {exces}',
+  // Mon encaissé (compte équipe)
+  'argent.moi.titre': 'مقبوضاتي',
+  'argent.moi.aide': 'فقط المال الذي قبضته بنفسك.',
+  'argent.moi.periode': 'الفترة',
+  'argent.moi.periode.jour': 'اليوم',
+  'argent.moi.periode.semaine': 'هذا الأسبوع',
+  'argent.moi.periode.mois': 'هذا الشهر',
+  'argent.moi.total': 'مجموع المقبوض',
+  'argent.moi.liste': 'مقبوضاتي',
+  'argent.moi.vide': 'لا مقبوضات في هذه الفترة.',
+  'argent.moi.vide_texte': 'المس « تسجيل مبلغ مقبوض » عندما يدفع لك زبون.',
+  'argent.moi.depenses_aide': 'فقط المصاريف التي سجلتها أنت.',
 };

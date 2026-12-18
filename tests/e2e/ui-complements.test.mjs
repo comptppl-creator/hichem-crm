@@ -251,7 +251,7 @@ describe('Compléments : reçus, relevés, CSV, renouvellements, budgets (naviga
     await page.locator('#renouveler-ope_ren').getByRole('button', { name: 'Renouveler' }).click();
     const f = page.locator('#form-sponsoring');
     await f.waitFor();
-    assert.equal(await f.locator('select[name="client"]').inputValue(), 'cli_a');
+    assert.equal(await f.locator('input[name="client"]').inputValue(), 'cli_a');
     assert.equal(await f.locator('select[name="offre"]').inputValue(), 'off_pack7');
     assert.equal(await f.locator('input[name="prix"]').inputValue(), '30000');
     assert.equal(await f.locator('input[name="budget"]').inputValue(), '100');
@@ -343,9 +343,11 @@ describe('Compléments : reçus, relevés, CSV, renouvellements, budgets (naviga
     await page.locator('#doc-ope_bientot').getByRole('button', { name: 'Reçu' }).click();
     await page.locator('#document-feuille').waitFor();
     await page.locator('#btn-doc-fermer').click();
-    // Argent › Dépensé : l'équipe voit aussi les barres
+    // Argent › Dépensé : l'équipe ne voit que SES dépenses, sans les budgets de la société (D21)
     await page.goto(`${urlBase}/index.html?emu#/argent/depenses`);
-    await page.locator('#dep-budgets').waitFor();
+    await page.locator('#onglet-depenses-contenu').waitFor();
+    await page.locator('#dep-mes-aide').waitFor();
+    assert.equal(await page.locator('#dep-budgets').count(), 0);
     await page.goto(`${urlBase}/index.html?emu#/reglages/budgets`);
     await page.getByText('Réservé').first().waitFor();
     assert.equal(await page.locator('#form-budgets').count(), 0);

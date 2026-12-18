@@ -568,3 +568,18 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
 .ver-select[hidden] { display: none; }
 .ver-case { width: 26px; height: 26px; accent-color: var(--primaire); }
 select[size] { height: auto; }
+
+/* Champ « Client » unique (combobox) : taper puis toucher le nom dans la même zone. */
+.combo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.combo-ligne { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.combo-ligne .combo-saisie { flex: 1 1 auto; min-width: 0; }
+.champ .combo-rempli input.combo-saisie { font-weight: 700; background: var(--primaire-clair); }
+.combo-changer { flex: 0 0 auto; }
+.combo-liste { list-style: none; margin: 0; padding: 4px; border: 2px solid var(--bord-fort); border-radius: var(--rayon-petit);
+  background: var(--surface); box-shadow: var(--ombre); max-height: 70vh; overflow-y: auto; }
+.combo-option { min-height: 48px; display: flex; align-items: center; padding: 8px 12px; border-radius: 10px; cursor: pointer;
+  font-size: 1.0625rem; overflow-wrap: anywhere; }
+.combo-option + .combo-option { border-top: 1px solid var(--bord); }
+.combo-option:hover, .combo-option.combo-actif { background: var(--primaire-clair); outline: 2px solid var(--focus); outline-offset: -2px; }
+.combo-option[aria-selected="true"] { font-weight: 700; }
+.combo-plus { color: var(--primaire-fonce); font-weight: 700; justify-content: center; }

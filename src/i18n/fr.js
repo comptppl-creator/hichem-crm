@@ -181,6 +181,7 @@ export default {
   'accueil.chiffres': 'Les chiffres du jour',
   'accueil.encaisse': 'Reçu aujourd’hui',
   'accueil.encaisse_detail': 'Ce mois : {montant}',
+  'accueil.mon_encaisse': 'Mon reçu aujourd’hui',
   'accueil.a_encaisser': 'Reste à recevoir',
   'accueil.a_encaisser_detail': 'À relancer : {n}',
   'accueil.lances': 'Lancés aujourd’hui',

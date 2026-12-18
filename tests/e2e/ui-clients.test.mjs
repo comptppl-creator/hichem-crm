@@ -271,7 +271,7 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     // -- Sponsoring SANS « Exécuté par » : refusé, rien n'est écrit ---------------
     await page.locator('#btn-sponsoring').click();
     const f = await formSponso(page);
-    assert.equal(await f.locator('select[name="client"]').inputValue(), nadia, 'client présélectionné depuis la fiche');
+    assert.equal(await f.locator('input[name="client"]').inputValue(), nadia, 'client présélectionné depuis la fiche');
     assert.equal(await f.locator('input[type="radio"]:checked').count(), 0, '« Exécuté par » : aucune présélection');
     assert.equal(await f.locator('#enregistre-par').inputValue(), 'Hichem');
     assert.equal(await f.locator('#enregistre-par').isDisabled(), true, '« Enregistré par » en lecture seule');
@@ -662,7 +662,7 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     const f3 = await formSponso(page);
     const options = await f3.locator('select[name="offre"] option').allTextContents();
     assert.ok(options.some((o) => o.includes('Pack 7 jours')) && !options.some((o) => o.includes('Pack 15 jours')), `offres proposées : ${options}`);
-    assert.equal(await f3.locator('select[name="client"]').inputValue(), '', 'pas de client présélectionné sans paramètre');
+    assert.equal(await f3.locator('input[name="client"]').inputValue(), '', 'pas de client présélectionné sans paramètre');
 
     assert.deepEqual(erreurs, [], `erreurs JavaScript : ${erreurs.join(' | ')}`);
     await contexte.close();

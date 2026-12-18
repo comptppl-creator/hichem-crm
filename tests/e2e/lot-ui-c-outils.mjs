@@ -217,3 +217,10 @@ export async function controlesMiseEnPage(page) {
 
 /** Texte d'un élément (espaces insécables conservés). */
 export const texte = async (page, sel) => (await page.locator(sel).first().textContent()).trim();
+
+/** Champ « Client » unique (combobox) : taper `tape` puis toucher l'option `libelle` dans la même zone. */
+export async function choisirClient(portee, nom, tape, libelle) {
+  const zone = portee.locator(`[data-champ="${nom}"]`).first();
+  await zone.getByRole('combobox').fill(tape);
+  await zone.getByRole('option', { name: libelle, exact: true }).click();
+}

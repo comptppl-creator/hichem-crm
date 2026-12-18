@@ -14,6 +14,7 @@ import * as C from './composants.js';
 import { t, formatDate, formatHeure } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
 import { chiffresAccueil, casADecider, aFaire } from '../core/dashboard.js';
+import { encaissementsDe } from '../core/mon-encaisse.js';
 import { comptesEnAlerte } from '../core/ad-accounts.js';
 import { boutonAlertes, ligneAlertesUrgentes } from './alertes.js';
 import { alertesStudio, tacheStudio } from '../core/studio.js';
@@ -56,7 +57,9 @@ export async function afficher(conteneur, ctx) {
         ? casADecider({ today, operations: d.operations, clients: d.clients, reclamations: d.reclamations, services: d.services, reglages: ctx.reglages,
           sponsorsOuverts: d.sponsorsOuverts ?? [] })
         : [];
-      const chiffres = chiffresAccueil({ today, encaissements: d.encaissements, clients: d.clients, operations: d.operations,
+      // Équipe (D21) : la tuile « Reçu » ne compte que l'argent encaissé par ce compte, jamais celui de la société.
+      const encChiffres = ctx.estAdmin ? d.encaissements : encaissementsDe(d.encaissements, ctx.session?.uid ?? null);
+      const chiffres = chiffresAccueil({ today, encaissements: encChiffres, clients: d.clients, operations: d.operations,
         comptesPub: d.comptesPub, reglages: ctx.reglages, aDecider });
       const nbUrgentes = await (await import('../data/alertes.js')).nbAlertesUrgentes({ today, now, d, reglages: ctx.reglages });
       if (!actif) return;
@@ -99,7 +102,7 @@ function boutonNouveau() {
 
 function sectionChiffres(ctx, ch) {
   const tuiles = [
-    C.grosChiffre({ id: 'chiffre-encaisse', libelle: t('accueil.encaisse'), valeur: formatDzd(ch.encaisse.jourDzd),
+    C.grosChiffre({ id: 'chiffre-encaisse', libelle: t(ctx.estAdmin ? 'accueil.encaisse' : 'accueil.mon_encaisse'), valeur: formatDzd(ch.encaisse.jourDzd),
       detail: t('accueil.encaisse_detail', { montant: C.isoler(formatDzd(ch.encaisse.moisDzd)) }), ton: 'bon', lien: '#/argent', large: true }),
     C.grosChiffre({ id: 'chiffre-a-encaisser', libelle: t('accueil.a_encaisser'), valeur: formatDzd(ch.aEncaisser.totalDzd),
       detail: t('accueil.a_encaisser_detail', { n: ch.aEncaisser.nbARelancer }),
