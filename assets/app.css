@@ -552,6 +552,7 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
 .document-total.fort { border-top: 2px solid #000; }
 .document-note { margin: 0; font-size: .95rem; }
 .document-pied { margin: 0; text-align: center; color: #333; }
+.document-paiement { display: flex; flex-direction: column; gap: 2px; font-size: .95rem; }
 @media print {
   @page { margin: 14mm; }
   body > *:not(#document-imprimable) { display: none !important; }

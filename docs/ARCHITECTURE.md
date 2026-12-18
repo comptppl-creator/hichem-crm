@@ -1211,3 +1211,15 @@ Sous-écran d'**Aujourd'hui** (route `#/alertes`, aucune entrée de menu ajouté
 
 Lectures limitées et sans index composé : alertes actives (≤ 300) + closes (≤ 100), égalités seulement (`statut in`, `visibilite ==`).
 Fichiers : `src/core/alertes.js`, `src/data/alertes.js`, `src/ui/alertes.js`, `src/i18n/{fr,ar}.alertes.js`, tests `tests/unit/alertes.test.js`, `tests/rules/alertes.test.mjs` (+ rôle `assistant` dans la matrice), `tests/e2e/ui-alertes.test.mjs`. Le schéma détaillé pour l'agent externe est remis hors dépôt.
+## Réglages complétés (lot 12)
+
+Réglages ajoutés **sans rien changer** aux clés existantes (aucun défaut ni sens modifié) ; tous facultatifs, validés par `validerReglages`, fusionnés avec les défauts par `fusionnerReglages` (un ancien `settings/general` sans ces clés reste valide). **Aucun changement de `firestore.rules` ni de `firestore.indexes.json`** (les règles n'imposent pas de liste de clés).
+
+| Clé | Contenu | Validation |
+|---|---|---|
+| `entreprise.activite/email/adresse2/nif/rc/nis/ai/mentionLegale` | s'ajoute à `{nom, telephone, adresse}` ; imprimé dans l'en-tête et le pied des reçus et relevés | texte ≤ 80/120/120/30/200 |
+| `paiements` | `{ccp, baridimob, redotpay, usdt: str(80) = '', afficherSurDocuments: bool = false}` ; bloc « Comment payer » sur reçus et relevés seulement si `afficherSurDocuments` | texte, booléen |
+| `messages` | `{relanceDouce, relanceFerme, relanceUrgente: str(500) = ''}` ; `''` = message par défaut ; utilisés par la relance WhatsApp (Clients › À relancer) | texte |
+| `alertes` | `{clientInactifJours: 30, priseEnChargeH: 12, livraisonH: 48}` (reprise de l'ancien « Relation client ») ; 0 = pas d'alerte | entier 0–365 / 0–720 |
+
+Code : `src/core/reglages-sections.js` (`enteteEtendue`, `moyensPaiement`, `gabaritsRelance`), `src/ui/reglages-sections.js` (sous-écrans `legal`, `paiements`, `relances`, `alertes`, admin seulement), textes `fr.sections.js` / `ar.sections.js`. L'accueil Réglages est groupé en 5 cartes (Entreprise, Argent, Clients, Équipe, Données), 7 lignes au plus chacune. **`alertes.*` est stocké mais pas encore lu** par les alertes de l'accueil (à brancher quand ces alertes existeront).

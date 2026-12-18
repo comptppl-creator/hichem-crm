@@ -31,6 +31,7 @@ import frReglages from './fr.reglages.js';
 import frSuivi from './fr.suivi.js';
 import frRentables from './fr.clients-rentables.js';
 import frRh from './fr.rh.js';
+import frSections from './fr.sections.js';
 import arClients from './ar.clients.js';
 import arArgent from './ar.argent.js';
 import arPub from './ar.pub.js';
@@ -43,10 +44,11 @@ import arRentables from './ar.clients-rentables.js';
 import arRh from './ar.rh.js';
 import frAlertes from './fr.alertes.js';
 import arAlertes from './ar.alertes.js';
+import arSections from './ar.sections.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

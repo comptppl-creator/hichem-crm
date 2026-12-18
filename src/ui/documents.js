@@ -13,17 +13,31 @@ import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { formatDzd, formatUsd } from '../core/money.js';
 import { lienWhatsAppDocument, enteteEntreprise } from '../core/documents.js';
+import { enteteEtendue, moyensPaiement } from '../core/reglages-sections.js';
 
 const ID = 'document-imprimable';
 
 const montant = (n) => C.isoler(formatDzd(n));
 
-function enteteFeuille(entreprise) {
+function enteteFeuille(entreprise, reglages) {
   const e = entreprise ?? {};
   return C.el('header', { class: 'document-entete' },
     C.el('strong', { text: e.nom || t('app.nom') }),
     e.telephone ? C.el('span', { text: e.telephone }) : null,
-    e.adresse ? C.el('span', { text: e.adresse }) : null);
+    e.adresse ? C.el('span', { text: e.adresse }) : null,
+    enteteEtendue(reglages).lignes.map((l) => C.el('span', { text: l })));
+}
+
+/** « Comment payer » + mention légale, en bas d'un document (rien si rien n'est réglé). */
+function piedReglages(reglages) {
+  const moyens = moyensPaiement(reglages);
+  const { mention } = enteteEtendue(reglages);
+  return [
+    moyens.length ? C.el('div', { class: 'document-paiement', id: 'document-paiement' },
+      C.el('strong', { text: t('doc.paiement_titre') }),
+      moyens.map((m) => C.el('span', { text: `${t(`doc.paiement.${m.cle}`)} : ${m.valeur}` }))) : null,
+    mention ? C.el('p', { class: 'document-note', id: 'document-mention', text: mention }) : null,
+  ];
 }
 
 /** Affiche `feuille` dans l'écran d'impression, avec la barre de boutons ; renvoie la fonction de fermeture. */
@@ -92,7 +106,7 @@ export function ouvrirRecu(ctx, r) {
   wa.target = '_blank';
   wa.rel = 'noopener noreferrer';
   const feuille = C.el('article', { class: 'document-feuille', id: 'document-feuille', data: { numero: r.numero } },
-    enteteFeuille(r.entreprise),
+    enteteFeuille(r.entreprise, ctx.reglages),
     C.el('h1', { class: 'document-titre', text: titre }),
     C.el('div', { class: 'document-meta' },
       C.el('span', { id: 'document-numero', text: t('doc.numero', { numero: r.numero }) }),
@@ -106,6 +120,7 @@ export function ouvrirRecu(ctx, r) {
     C.el('div', { class: 'document-total', id: 'document-reste' },
       C.el('span', { text: r.resteDuDzd < 0 ? t('doc.avance') : t('doc.reste_du') }), C.el('span', { text: montant(Math.abs(r.resteDuDzd)) })),
     r.annule ? C.el('p', { class: 'document-note', text: t('doc.annule') }) : null,
+    piedReglages(ctx.reglages),
     C.el('p', { class: 'document-pied', text: t('doc.merci') }));
   return afficherDocument(feuille, { titre, boutonsExtra: [wa] });
 }
@@ -124,7 +139,7 @@ export function ouvrirReleve(ctx, { client, releve, reglages }) {
     l.debitDzd ? montant(l.debitDzd) : '', l.creditDzd ? montant(l.creditDzd) : '', montant(l.soldeDzd),
   ]);
   const feuille = C.el('article', { class: 'document-feuille', id: 'document-feuille' },
-    enteteFeuille(entreprise),
+    enteteFeuille(entreprise, reglages ?? ctx.reglages),
     C.el('h1', { class: 'document-titre', text: titre }),
     C.el('div', { class: 'document-meta' },
       C.el('span', { id: 'document-client', text: t('doc.client', { client: client.nom }) }),
@@ -141,6 +156,7 @@ export function ouvrirReleve(ctx, { client, releve, reglages }) {
     C.el('div', { class: 'document-total fort', id: 'releve-solde-fin' },
       C.el('span', { text: releve.soldeFinDzd < 0 ? t('doc.solde_fin_avance') : t('doc.solde_fin') }),
       C.el('span', { text: montant(Math.abs(releve.soldeFinDzd)) })),
+    piedReglages(reglages ?? ctx.reglages),
     C.el('p', { class: 'document-pied', text: t('doc.merci') }));
   return afficherDocument(feuille, { titre });
 }

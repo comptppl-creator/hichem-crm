@@ -81,6 +81,10 @@ export const DEFAUTS_REGLAGES = {
   passation: { debut: '16:00', fin: '16:30' },
   caisses: { depuis: null /* posé à l'installation */, liquideDzd: 0, baridimobDzd: 0, usdtCents: 0 },
   nomEntreprise: 'Hichem Sponsor',
+  // Réglages ajoutés (Réglages › Paiements, Alertes, Relances) : facultatifs, vides = sans effet.
+  paiements: { ccp: '', baridimob: '', redotpay: '', usdt: '', afficherSurDocuments: false },
+  alertes: { clientInactifJours: 30, priseEnChargeH: 12, livraisonH: 48 },   // 0 = pas d'alerte
+  messages: { relanceDouce: '', relanceFerme: '', relanceUrgente: '' },       // '' = message par défaut
 };
 
 function estObjetSimple(v) {

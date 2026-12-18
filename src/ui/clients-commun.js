@@ -16,6 +16,7 @@ import { CAISSES } from '../core/constants.js';
 import { entier, formatDzd, lireDzd, lireUsdCents, lireTaux, usdCentsVersDzd } from '../core/money.js';
 import { lienWhatsApp } from '../core/text.js';
 import { ancienneteJours, tranche, messageRelance } from '../core/debts.js';
+import { gabaritsRelance } from '../core/reglages-sections.js';
 
 export const lienFiche = (id) => `#/clients/${encodeURIComponent(id)}`;
 export const lienSponsoring = (id) => `#/nouveau-sponsoring?client=${encodeURIComponent(id)}`;
@@ -136,14 +137,14 @@ export function tonTranche(tr) { return tr === 'urgente' ? 'danger' : tr === 'fe
 // -----------------------------------------------------------------------------
 // Relance WhatsApp
 // -----------------------------------------------------------------------------
-function gabarits() {
+function gabarits(reglages) {
   // t() remplace les {variables} absentes par '' : on les repasse telles quelles pour garder le gabarit.
   const garder = { client: '{client}', montant: '{montant}', jours: '{jours}', agence: '{agence}' };
-  return {
+  return gabaritsRelance(reglages, {
     douce: t('clients.relance.douce', garder),
     ferme: t('clients.relance.ferme', garder),
     urgente: t('clients.relance.urgente', garder),
-  };
+  });
 }
 
 /**
@@ -153,7 +154,7 @@ function gabarits() {
  */
 export async function relancerClient(ctx, client, metier) {
   const today = ctx.today();
-  const message = messageRelance(client, { today, nomEntreprise: ctx.reglages?.nomEntreprise ?? t('app.nom'), gabarits: gabarits() });
+  const message = messageRelance(client, { today, nomEntreprise: ctx.reglages?.nomEntreprise ?? t('app.nom'), gabarits: gabarits(ctx.reglages) });
   const lien = lienWhatsApp(client.telephone ?? '', message);
   const jours = ancienneteJours(client, today);
   const tr = tranche(jours ?? 0);
