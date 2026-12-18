@@ -1158,3 +1158,14 @@ Sous-écran `#/clients?vue=historique` (bouton « Historique » de l'écran Clie
 - Pas de « payé » par sponsoring (D9 : la dette est un solde par client) : la ligne affiche ce que le client doit encore.
 - Les lignes sont rendues par un registre `LIGNES` (type → rendu) : d'autres types de lignes pourront s'y ajouter.
 - Aucun changement de `firestore.rules` ni de `firestore.indexes.json`.
+---
+
+## 14. Clients rentables (lot 10)
+
+Sous-écran de Clients, **admin seulement** : `#/clients?vue=rentables` (bouton « Clients rentables » dans l'en-tête de Clients). Lecture seule, aucun nouveau document ni règle ni index.
+
+- **Calcul** (`core/clients-rentables.js`, pur) : `classementClients({operations, lignes, clients, du, au, seuilPct, inclureSansVente})` s'appuie sur `resultat.rentabiliteParGroupe(…, 'clientId')` (opérations réalisées `lance|verifie|termine`, `jourExecution` dans la période, coût = `usdCentsVersDzd(budget, tauxAchat)` par ligne). Chaque client : `{clientId, nom, nb, caDzd, coutDzd, margeDzd, pct (1 décimale, null si CA 0), perte, faible}`. `faible` = marge × 100 < seuil × CA (entiers, strictement sous le seuil) ; une marge négative est toujours « faible ». `lignes` accepte des lignes génériques `{clientId, caDzd, coutDzd, jour?, id?, clientNom?, libelle?}` (prévu pour les sponsors ouverts) ; elles comptent pour 1 sponsor chacune.
+- `filtrerClassement` (recherche sans accent, marge faible, à perte, tri bénéfice | CA | marge %), `totauxClassement` (sur tout l'ensemble filtré), `ventesMargeFaible` (opérations ou lignes sous le seuil, la pire d'abord), `periodeRentables` (30 / 90 / 365 jours inclus, ou tout).
+- **Seuil** : 10 % par défaut, choisi à l'écran (5, 10, 15, 20, 30). Un réglage facultatif `margeMinPct` (non écrit par l'application) est lu s'il existe ; la règle D7 (`margeMinDzdParUsd`, en DA par dollar) reste celle de la saisie d'un sponsoring.
+- **Lecture** (`data/clients-rentables.js`) : opérations dont `jourExecution ≥ début de période` (90 jours par défaut ; « depuis le début » lit tout) + clients. Pas d'index composé.
+- **Écran** (`ui/clients-rentables.js`) : `listePaginee` (7 à la fois, « Voir 7 de plus ») pour le classement et pour les ventes à marge faible ; un tap sur un client ouvre sa fiche.

@@ -7,8 +7,8 @@ import { join, dirname } from 'node:path';
 const racine = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dicos = async (lang) => {
   const noms = lang === 'fr'
-    ? ['fr', 'fr.clients', 'fr.argent', 'fr.pub', 'fr.equipe', 'fr.reglages', 'fr.suivi', 'fr.historique']
-    : ['ar', 'ar.clients', 'ar.argent', 'ar.pub', 'ar.equipe', 'ar.reglages', 'ar.suivi', 'ar.historique'];
+    ? ['fr', 'fr.clients', 'fr.argent', 'fr.pub', 'fr.equipe', 'fr.reglages', 'fr.suivi', 'fr.historique', 'fr.clients-rentables']
+    : ['ar', 'ar.clients', 'ar.argent', 'ar.pub', 'ar.equipe', 'ar.reglages', 'ar.suivi', 'ar.historique', 'ar.clients-rentables'];
   const r = {};
   for (const n of noms) Object.assign(r, (await import(`../../src/i18n/${n}.js`)).default);
   return r;

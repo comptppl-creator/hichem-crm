@@ -29,6 +29,7 @@ import frPub from './fr.pub.js';
 import frEquipe from './fr.equipe.js';
 import frReglages from './fr.reglages.js';
 import frSuivi from './fr.suivi.js';
+import frRentables from './fr.clients-rentables.js';
 import arClients from './ar.clients.js';
 import arArgent from './ar.argent.js';
 import arPub from './ar.pub.js';
@@ -37,10 +38,11 @@ import arReglages from './ar.reglages.js';
 import arSuivi from './ar.suivi.js';
 import frHistorique from './fr.historique.js';
 import arHistorique from './ar.historique.js';
+import arRentables from './ar.clients-rentables.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

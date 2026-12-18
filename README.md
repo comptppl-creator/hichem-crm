@@ -27,6 +27,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Sponsor OUVERT (budget $ par jour, sans date de fin) : Nouveau sponsoring › Ouvert, écran du sponsor, jours à confirmer, clôture automatique (D20) (⚠ `firestore.rules` modifié : à republier ; `firestore.indexes.json` inchangé)
 - [x] Suivi des paiements et des frais (Argent › « Qui me doit ? » / « Suivi des frais ») : lecture seule, listes de 7, filtres, totaux sur l'ensemble
 - [x] Clients › Historique des sponsors (7 par 7, filtres, totaux, lecture seule)
+- [x] Clients rentables (Clients › « Clients rentables », admin) : classement par bénéfice réel, 7 par 7, filtres, ventes à marge faible (aucun changement de règles ni d'index)
 - [ ] Rapport final
 
 ## Périmètre
