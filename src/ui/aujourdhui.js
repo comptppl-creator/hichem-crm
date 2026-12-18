@@ -16,6 +16,7 @@ import { formatDzd } from '../core/money.js';
 import { chiffresAccueil, casADecider, aFaire } from '../core/dashboard.js';
 import { comptesEnAlerte } from '../core/ad-accounts.js';
 import { boutonAlertes, ligneAlertesUrgentes } from './alertes.js';
+import { alertesStudio, tacheStudio } from '../core/studio.js';
 
 const ACTIONS = {
   passation: { libelle: 'bouton.passation', ton: 'alerte' },
@@ -27,6 +28,7 @@ const ACTIONS = {
   cloturer: { libelle: 'bouton.cloturer', ton: 'neutre' },
   renouveler: { libelle: 'bouton.voir', ton: 'info' },
   confirmer_ouverts: { libelle: 'bouton.voir', ton: 'info' },
+  studio: { libelle: 'bouton.voir', ton: 'alerte' },
 };
 /** Tâches récapitulatives (une ligne) → un filtre de Clients. */
 const LIENS_TACHES = {
@@ -45,7 +47,10 @@ export async function afficher(conteneur, ctx) {
       metier = m;
       const today = ctx.today();
       const now = ctx.now();
+      // Studio : une seule ligne « À faire » de plus ; une panne de lecture ne bloque pas l'accueil.
+      const studio = import('../data/studio.js').then((M) => M.chargerAlertesStudio(today)).catch(() => null);
       const d = await chargerAccueil(today, ctx.session.membre ?? null);
+      const alertes = await studio;
       if (!actif) return;
       const aDecider = ctx.estAdmin
         ? casADecider({ today, operations: d.operations, clients: d.clients, reclamations: d.reclamations, services: d.services, reglages: ctx.reglages,
@@ -58,6 +63,8 @@ export async function afficher(conteneur, ctx) {
       const taches = aFaire({ now, today, membre: ctx.session.membre ?? null, operations: d.operations, clients: d.clients,
         comptesPub: d.comptesPub, servicesDuJour: d.servicesDuJour, reglages: ctx.reglages,
         sponsorsOuverts: d.sponsorsOuverts ?? [], lignesSo: d.lignesSo ?? [] });
+      const ligneStudio = alertes ? tacheStudio(alertesStudio({ today, ...alertes })) : null;
+      if (ligneStudio) taches.push(ligneStudio);
       // (Node.append écrirait « null » : on filtre les sections absentes.)
       C.vider(conteneur).append(...[
         entete(ctx, charger),
@@ -171,7 +178,9 @@ function sectionAFaire(ctx, taches, d, metier, recharger, enTete = null) {
     const { titre, detail } = texteTache(tache);
     const conf = ACTIONS[tache.type] ?? { libelle: 'bouton.voir', ton: 'neutre' };
     // « À renouveler » : une seule ligne récapitulative → le filtre « À renouveler » de Clients
-    const lien = LIENS_TACHES[tache.type] ?? lienFiche(tache.ref, d);
+    const lien = tache.type === 'studio'
+      ? `#/clients?vue=studio&onglet=${tache.vars.retard + tache.vars.bientot > 0 && tache.vars.aujourdhui + tache.vars.demain + tache.vars.solde === 0 ? 'shooting' : 'rdv'}`
+      : (LIENS_TACHES[tache.type] ?? lienFiche(tache.ref, d));
     return C.ligneCliquable({
       titre, detail, ton: conf.ton, lien,
       action: { libelle: t(conf.libelle), variante: tache.type === 'lancer' ? 'principal' : 'secondaire',

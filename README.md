@@ -31,6 +31,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Clients rentables (Clients › « Clients rentables », admin) : classement par bénéfice réel, 7 par 7, filtres, ventes à marge faible (aucun changement de règles ni d'index)
 - [x] Alertes et suivi (Aujourd'hui › Alertes et suivi) : alertes automatiques, notes de l'équipe, compte « assistant » limité aux alertes (⚠ `firestore.rules` modifié : à republier)
 - [x] Réglages complétés : infos légales, paiements (CCP/BaridiMob/RedotPay), messages de relance, seuils d'alerte (accueil en 5 groupes courts ; rules inchangées)
+- [x] Studio (Clients › Studio) : rendez-vous sans chevauchement, shooting produits, versements = encaissements, alerte « À faire » (⚠ `firestore.rules` modifié : à republier)
 - [ ] Rapport final
 
 ## Périmètre
