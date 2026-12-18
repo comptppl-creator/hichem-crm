@@ -15,6 +15,24 @@ export function traduireErreur(e) {
   return new ErreurMetier('inconnue', { cause: code || msg });
 }
 
+/** Vrai si la requête a échoué faute d'index composé publié (Firestore : `failed-precondition`). */
+export function estIndexManquant(e) {
+  const cause = String(e?.details?.cause ?? e?.code ?? e?.message ?? '');
+  return /failed-precondition|requires an index/i.test(cause);
+}
+
+/**
+ * Lecture « triée » avec repli : si l'index composé n'est pas (encore) publié, on relit sans tri serveur
+ * (champ unique, indexé automatiquement) et on trie côté client. Rien n'est écrit, aucune donnée n'est perdue.
+ * `trier` reçoit la liste et la renvoie triée.
+ */
+export async function lireAvecRepli(principale, repli, trier) {
+  try { return await principale(); } catch (e) {
+    if (!estIndexManquant(e)) throw e;
+    return trier(await repli());
+  }
+}
+
 /** Un Timestamp Firestore (donnée saisie à la main) devient des millisecondes. */
 export function depuisFirestore(v) {
   if (v === null || v === undefined) return v ?? null;

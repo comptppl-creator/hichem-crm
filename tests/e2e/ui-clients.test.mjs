@@ -732,6 +732,26 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await contexte.close();
   });
 
+  it('formulaire : une exception inattendue affiche un message clair, jamais « Corrigez les champs »', async () => {
+    const { page, contexte, erreurs, aller } = await nouvellePage(navigateur, base, { width: 390, height: 844 });
+    await aller('#/clients');
+    await seConnecter(page, 'admin@test.dz');
+    await page.locator('#btn-client-nouveau').waitFor();
+    // Même instance du module que l'application : un formulaire dont l'envoi lève une exception sans code connu.
+    await page.evaluate(async () => {
+      const C = await import('/src/ui/composants.js');
+      const champ = C.champ({ nom: 'x', libelle: 'X' });
+      const f = C.formulaire({ champs: [champ], id: 'form-test-exception', onEnvoyer: async () => { throw new Error('boom imprévu'); } });
+      document.body.append(f.el);
+    });
+    await page.locator('#form-test-exception button[type=submit]').dispatchEvent('click');
+    const resume = page.locator('#form-test-exception .form-resume');
+    await resume.getByText('Une erreur inattendue est survenue. Réessayez.').waitFor();
+    assert.doesNotMatch(await resume.textContent(), /Corrigez/);
+    assert.deepEqual(erreurs, [], `erreurs JavaScript : ${erreurs.join(' | ')}`);
+    await contexte.close();
+  });
+
   it('ordinateur : liste et fiche', async () => {
     const { page, contexte, erreurs, aller } = await nouvellePage(navigateur, base, { width: 1280, height: 800 });
     const nadia = await idClient('Nadia Boutique');

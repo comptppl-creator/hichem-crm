@@ -495,7 +495,16 @@ export function formulaire({ champs, libelleEnvoyer = t('bouton.enregistrer'), o
       await onEnvoyer?.(v);
     } catch (e) {
       const champErr = e?.details?.champ;
-      api.afficherErreurs([{ champ: champErr ?? '_', code: e?.code ?? 'inconnue', message: messageErreur(e) }]);
+      if (champErr && champs.some((c) => c.nom === champErr)) {
+        api.afficherErreurs([{ champ: champErr, code: e?.code ?? 'inconnue', message: messageErreur(e) }]);
+      } else {
+        // Erreur qui ne concerne aucun champ (lecture, réseau, exception inattendue) : seulement un message clair,
+        // jamais « Corrigez les champs signalés en rouge ».
+        api.afficherErreurs([]);
+        resume.append(el('strong', { text: messageErreur(e) }));
+        resume.hidden = false;
+        resume.focus();
+      }
     } finally {
       if (envoyer.isConnected) occuper(envoyer, false);
     }

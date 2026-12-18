@@ -5,7 +5,7 @@ import * as S from './sdk.js';
 import { db } from './firebase.js';
 import { CATEGORIES_PAIE } from '../core/constants.js';
 import { bornesMois, moisDe, ajouterJours } from '../core/dates.js';
-import { depuisFirestore, traduireErreur } from './outils.js';
+import { depuisFirestore, traduireErreur, lireAvecRepli } from './outils.js';
 
 function sansDoublons(...listes) {
   const m = new Map();
@@ -54,10 +54,13 @@ export async function chargerARenouveler(today) {
 
 export async function chargerFicheClient(clientId) {
   const filtre = { where: [['clientId', '==', clientId]], orderBy: [['date', 'desc']] };
+  const simple = { where: [['clientId', '==', clientId]] };
+  // Repli si l'index composé (clientId, date) n'est pas publié : lecture sans tri serveur puis tri ici (date décroissante).
+  const parDate = (l) => [...l].sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
+  const lister = (repo) => lireAvecRepli(() => repo.list(filtre), () => repo.list(simple), parDate);
   const [client, operations, ventes, encaissements, reclamations] = await Promise.all([
     repos.clients.get(clientId),
-    repos.operations.list(filtre), repos.ventes.list(filtre),
-    repos.encaissements.list(filtre), repos.reclamations.list(filtre),
+    lister(repos.operations), lister(repos.ventes), lister(repos.encaissements), lister(repos.reclamations),
   ]);
   return { client, operations, ventes, encaissements, reclamations };
 }
