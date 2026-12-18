@@ -75,6 +75,8 @@ export default {
   'commun.envoi': 'Enregistrement…',
   'commun.erreur_titre': 'Un problème est survenu',
   'commun.formulaire_erreurs': 'Corrigez les champs signalés en rouge.',
+  'commun.voir_plus': 'Voir {n} de plus',
+  'commun.affiches': '{n} affiché(s) sur {total}',
   'commun.enregistre': 'C’est enregistré.',
   'commun.bonjour': 'Bonjour {nom}',
   'commun.details': 'Détails',

@@ -1123,3 +1123,14 @@ On ne modifie que les fichiers de son lot. Un besoin hors de son lot se traite d
 - **D17 — Non repris volontairement** : espace client public, prospects, devis et avoirs, RH détaillée, Meta Live, emails Meta, OCR, assistant IA, sponsors ouverts. Ces fonctions sortent du périmètre « 6 entrées » ; leurs effets sur l'argent sont conservés par l'alignement de l'import.
 - **D19 — Primes évaluées, en plus des deux modes** (§7.20) : système ajouté, sans toucher aux modes Équipe / classique ni à leurs données. Il ne modifie la paie que si l'admin coche « utiliser pour la paie ». Productivité = même comptage que les primes actuelles (sponsorings **réalisés** par la personne + tâches manuelles), pas le comptage de l'ancien CRM (toute transaction portant un `employeeId`, quel que soit son type) : on mesure du travail fait, pas des lignes saisies. C'est la cause de l'écart constaté entre ancien et nouveau CRM (ex. 1 750 « tâches » de Wissem dans l'ancien).
 - **D18 — Le cache de solde** est le seul chiffre stocké. Il est écrit uniquement en transaction et réparable par `recalculerSoldesClients`. Le contrôle `ecartsSoldes` est affiché à l'admin dans Réglages.
+
+---
+
+## 14. Historique des sponsors (Clients › Historique)
+
+Sous-écran `#/clients?vue=historique` (bouton « Historique » de l'écran Clients), **lecture seule**. Logique pure : `src/core/historique.js` (période, tri, filtres, totaux) ; lecture : `src/data/historique.js` (sponsorings de la période, `limit` 500, clients, encaissements) ; écran : `src/ui/historique.js` (liste `listePaginee`, 7 lignes à la fois).
+- Période par défaut : mois en cours ; 30 j / 90 j / tout pour élargir (relecture). Filtres : nom du client, statut, plateforme, exécutant, client qui doit / à jour.
+- Totaux sur l'**ensemble filtré** : nombre, CA (hors sponsorings en problème), encaissé (encaissements de la période des clients de la liste).
+- Pas de « payé » par sponsoring (D9 : la dette est un solde par client) : la ligne affiche ce que le client doit encore.
+- Les lignes sont rendues par un registre `LIGNES` (type → rendu) : d'autres types de lignes pourront s'y ajouter.
+- Aucun changement de `firestore.rules` ni de `firestore.indexes.json`.
