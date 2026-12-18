@@ -19,6 +19,7 @@
 // Textes : src/i18n/fr.argent.js / ar.argent.js (clés « argent. »).
 // =============================================================================
 import * as C from './composants.js';
+import { champClient } from './recherche-client.js';
 import { t, aCle, formatDate, formatHeure } from '../i18n/index.js';
 import { formatDzd, formatUsd, formatTaux, lireDzd, lireUsdCents, lireTaux, usdCentsVersDzd } from '../core/money.js';
 import { CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, TAUX_PLAUSIBLE } from '../core/constants.js';
@@ -276,8 +277,7 @@ function formulaireRecu(R) {
   const depuis = R.reglages?.caisses?.depuis ?? null;
   const clients = (d.clients ?? []).filter((c) => !c.archive);
   const idDoc = nouvelId('enc');
-  const cClient = C.champ({ nom: 'clientId', libelle: t('argent.recus.client'), type: 'select', requis: true,
-    options: clients.map((c) => ({ valeur: c.id, libelle: c.nom })) });
+  const cClient = champClient({ nom: 'clientId', libelle: t('argent.recus.client'), requis: true, clients });
   const cMontant = champMontant('montantDzd', t('argent.recus.montant'), { requis: false, aide: t('argent.recus.montant_aide'), placeholder: '12000' });
   const cCaisse = C.champ({ nom: 'caisse', libelle: t('argent.champ.caisse'), type: 'select', requis: true, options: optionsCaisses(CAISSES) });
   const cUsd = champMontant('montantUsd', t('argent.champ.montant_usd'), { aide: t('argent.recus.usd_aide'), placeholder: '100' });

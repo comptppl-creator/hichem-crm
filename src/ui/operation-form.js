@@ -15,6 +15,7 @@
 // opération + encaissement éventuel + solde du client + journal).
 // =============================================================================
 import * as C from './composants.js';
+import { champClient } from './recherche-client.js';
 import { t } from '../i18n/index.js';
 import { formatDzd, formatTaux, margeParDollar } from '../core/money.js';
 import { ErreurMetier } from '../core/erreurs.js';
@@ -61,8 +62,8 @@ export async function afficher(conteneur, ctx) {
 
   // -- Champs -----------------------------------------------------------------
   const montant = (n) => C.isoler(formatDzd(n));
-  const client = C.champ({ nom: 'client', libelle: t('sponso.client'), type: 'select', requis: true, valeur: clientsOk.some((c) => c.id === idClient) ? idClient : '',
-    options: clientsOk.map((c) => ({ valeur: c.id, libelle: c.nom })) });
+  const client = champClient({ nom: 'client', libelle: t('sponso.client'), requis: true, valeur: clientsOk.some((c) => c.id === idClient) ? idClient : '',
+    clients: clientsOk });
   const offre = C.champ({ nom: 'offre', libelle: t('sponso.offre'), type: 'select', requis: true, valeur: '', aide: offres.length ? undefined : t('sponso.offre_aucune'),
     options: [...offres.map((o) => ({ valeur: o.id, libelle: `${o.nom} — ${formatDzd(o.prixDzd)}` })), { valeur: 'perso', libelle: t('sponso.offre_perso') }] });
   const libelle = C.champ({ nom: 'libelle', libelle: t('sponso.libelle'), longueurMax: 80, placeholder: t('sponso.libelle_exemple') });

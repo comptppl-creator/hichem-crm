@@ -553,3 +553,10 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
   .document-ecran .no-print { display: none !important; }
   .document-feuille { max-width: none; border: 0; border-radius: 0; padding: 0; }
 }
+
+/* ---- Recherche de client et sélection multiple (À vérifier) ------------------- */
+.ver-barre { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: var(--marge); }
+.ver-select { display: flex; align-items: center; gap: 10px; min-height: var(--haut-btn); padding-inline: 4px; font-weight: 700; }
+.ver-select[hidden] { display: none; }
+.ver-case { width: 26px; height: 26px; accent-color: var(--primaire); }
+select[size] { height: auto; }

@@ -17,6 +17,7 @@
 // La garde par rôle d'app.js (SOUS_ROUTES_ADMIN) est doublée ici : paie et primes refusent l'équipe.
 // =============================================================================
 import * as C from './composants.js';
+import { champClient } from './recherche-client.js';
 import { t, formatDate, formatHeure } from '../i18n/index.js';
 import { EXECUTANTS } from '../core/constants.js';
 import { formatDzd, lireDzd } from '../core/money.js';
@@ -431,10 +432,57 @@ async function ecranVerifier(conteneur, ctx) {
       };
     },
     rendre: ({ lancees, verifiees }, d, recharger) => {
+      // Sélection multiple : « Sélectionner » affiche des cases ; « Tout sélectionner » coche toutes les lignes vérifiables.
+      const verifiables = lancees.filter((o) => !(membre !== null && membre === o.executePar));
+      const choisies = new Set();
+      let modeSelection = false;
+      const barre = C.el('div', { class: 'ver-barre', id: 'ver-barre' });
+      const cases = new Map();
+      const btnMode = C.bouton({ libelle: t('equipe.verif.selectionner'), variante: 'secondaire', id: 'btn-selectionner', onClick: () => { modeSelection = !modeSelection; if (!modeSelection) choisies.clear(); maj(); } });
+      const btnTout = C.bouton({ libelle: t('equipe.verif.tout'), variante: 'secondaire', id: 'btn-tout-selectionner',
+        onClick: () => { if (choisies.size === verifiables.length) choisies.clear(); else for (const o of verifiables) choisies.add(o.id); maj(); } });
+      const btnLot = C.bouton({ libelle: t('equipe.verif.verifier_n', { n: 0 }), variante: 'principal', id: 'btn-verifier-selection',
+        onClick: async () => {
+          const ops = verifiables.filter((o) => choisies.has(o.id));
+          if (!ops.length) return;
+          let verifiePar = membre;
+          if (!verifiePar) {
+            const executants = new Set(ops.map((o) => o.executePar).filter(Boolean));
+            const choix = C.selecteurExecutant({ nom: 'verifiePar', libelle: t('champ.verifie_par'), aide: t('champ.verifie_par_aide'), exclure: executants.size < 4 ? [...executants] : [] });
+            const v = await C.ouvrirModale({
+              titre: t('equipe.verif.modale'), contenu: [C.el('p', { class: 'modale-texte', text: t('equipe.verif.lot_texte', { n: ops.length }) }), choix.el],
+              boutons: [
+                { libelle: t('bouton.verifier'), variante: 'principal', valeur: 'ok',
+                  avant: async () => { if (choix.lire()) return true; choix.erreur(t('erreur.verificateur_requis')); choix.focus(); return false; } },
+                { libelle: t('bouton.annuler'), valeur: null, variante: 'discret' }],
+            });
+            if (v !== 'ok') return;
+            verifiePar = choix.lire();
+          } else if (!(await ctx.confirmer(t('equipe.verif.lot_texte', { n: ops.length }), { ok: t('bouton.verifier') }))) return;
+          let ok = 0; let ignores = 0;
+          for (const o of ops) {
+            if (o.executePar && o.executePar === verifiePar) { ignores++; continue; }
+            try { await d.metier.changerStatut(o.id, 'verifie', { verifiePar }); ok++; } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+          }
+          if (ok) ctx.toast(t('equipe.verif.lot_ok', { n: ok }), 'succes');
+          if (ignores) ctx.toast(t('equipe.verif.lot_ignores', { n: ignores }), 'alerte');
+          await recharger();
+        } });
+      const maj = () => {
+        const poser = (b, texte) => { const l = b.querySelector('.btn-libelle'); if (l) l.textContent = texte; };
+        poser(btnMode, modeSelection ? t('equipe.verif.terminer') : t('equipe.verif.selectionner'));
+        btnTout.hidden = !modeSelection || verifiables.length === 0;
+        poser(btnTout, choisies.size === verifiables.length && verifiables.length > 0 ? t('equipe.verif.aucun') : t('equipe.verif.tout'));
+        btnLot.hidden = !modeSelection;
+        btnLot.disabled = choisies.size === 0;
+        poser(btnLot, t('equipe.verif.verifier_n', { n: choisies.size }));
+        for (const [id, c] of cases) { c.hidden = !modeSelection; c.querySelector('input').checked = choisies.has(id); }
+      };
+      barre.append(btnMode, btnTout, btnLot);
       const lignes = lancees.map((o) => {
         const sonPropre = membre !== null && membre === o.executePar;
         const detail = t('equipe.verif.detail', { libelle: o.libelle, executant: C.libelleExecutant(o.executePar) || t('executant.inconnu'), heure: formatHeure(o.dateExecution) });
-        return C.ligneCliquable({
+        const ligne = C.ligneCliquable({
           id: `verif-${o.id}`, titre: o.clientNom, ton: 'info',
           detail: sonPropre ? `${detail} — ${t('equipe.verif.pas_soi')}` : detail,
           action: sonPropre ? null : { libelle: t('bouton.verifier'), variante: 'principal',
@@ -444,10 +492,17 @@ async function ecranVerifier(conteneur, ctx) {
               try { await d.metier.changerStatut(o.id, 'verifie', { verifiePar }); ctx.toast(t('equipe.verif.ok'), 'succes'); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
             } },
         });
+        if (sonPropre) return ligne;
+        const entree = C.el('input', { type: 'checkbox', id: `sel-${o.id}`, class: 'ver-case', aria: { label: o.clientNom } });
+        entree.addEventListener('change', () => { if (entree.checked) choisies.add(o.id); else choisies.delete(o.id); maj(); });
+        const etiquette = C.el('label', { class: 'ver-select', attrs: { for: `sel-${o.id}` }, hidden: true }, entree, C.el('span', { text: t('equipe.verif.choisir_ligne') }));
+        cases.set(o.id, etiquette);
+        return C.el('div', { class: 'pile' }, etiquette, ligne);
       });
+      maj();
       return [
         C.carte({ id: 'carte-a-verifier', titre: t('equipe.verif.a_verifier'), sousTitre: t('equipe.verif.regle'),
-          enfants: [C.liste(lignes, { vide: C.etatVide({ titre: t('equipe.verif.vide'), icone: 'check' }), etiquette: t('equipe.verif.a_verifier') })] }),
+          enfants: [lancees.length ? barre : '', C.liste(lignes, { vide: C.etatVide({ titre: t('equipe.verif.vide'), icone: 'check' }), etiquette: t('equipe.verif.a_verifier') })] }),
         verifiees.length ? C.carte({ id: 'carte-verifiees', titre: t('equipe.verif.deja'),
           enfants: [C.liste(verifiees.map((o) => C.ligneCliquable({
             id: `verifiee-${o.id}`, titre: o.clientNom, ton: 'bon',
@@ -472,8 +527,7 @@ async function ecranReclamations(conteneur, ctx) {
     rendre: ({ reclamations, clients }, d, recharger, corps) => {
       const noms = new Map(clients.map((c) => [c.id, c.nom]));
       // ----- Nouvelle réclamation -----
-      const cClient = C.champ({ nom: 'clientId', libelle: t('equipe.recl.client'), type: 'select', requis: true,
-        options: clients.map((c) => ({ valeur: c.id, libelle: c.nom })) });
+      const cClient = champClient({ nom: 'clientId', libelle: t('equipe.recl.client'), requis: true, clients });
       const cOp = C.champ({ nom: 'operationId', libelle: t('equipe.recl.operation'), aide: t('equipe.recl.operation_aide'), type: 'select', options: [] });
       const cExec = C.selecteurExecutant({ nom: 'executePar', libelle: t('equipe.recl.executant'), aide: t('equipe.recl.executant_aide'), requis: false });
       const cMotif = C.champ({ nom: 'motif', libelle: t('equipe.recl.motif'), type: 'textarea', lignes: 3, requis: true, longueurMax: 300 });
