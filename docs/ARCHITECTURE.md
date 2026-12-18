@@ -1148,3 +1148,13 @@ On ne modifie que les fichiers de son lot. Un besoin hors de son lot se traite d
 
 ## Suivi des paiements et des frais (lot 8)
 Sous-écrans d'Argent, lecture seule : `#/argent/paiements` et `#/argent/frais` (boutons dans l'en-tête d'Argent), code dans `src/ui/suivi-argent.js`, logique pure dans `src/core/suivi-argent.js`. Paiements : reste à payer par client (cache `soldeDzd`, plus grand d'abord), ancienneté (`detteDepuis`), promesses (`promesse`), avances (solde < 0), retards (> 30 jours ou promesse dépassée), derniers encaissements ; filtres recherche, période, caisse, mode. Frais : dépenses de la période par catégorie (parts en %), budgets mensuels (Réglages › Budgets) quand la période est un mois entier, liste filtrée (catégorie, caisse, libellé) ; la paie n'est pas comptée pour l'équipe. Lectures limitées à la période (`date` entre deux bornes). Listes de 7 par `listePaginee` ; totaux sur l'ensemble filtré. Aucune règle ni index modifié.
+---
+
+## 14. Historique des sponsors (Clients › Historique)
+
+Sous-écran `#/clients?vue=historique` (bouton « Historique » de l'écran Clients), **lecture seule**. Logique pure : `src/core/historique.js` (période, tri, filtres, totaux) ; lecture : `src/data/historique.js` (sponsorings de la période, `limit` 500, clients, encaissements) ; écran : `src/ui/historique.js` (liste `listePaginee`, 7 lignes à la fois).
+- Période par défaut : mois en cours ; 30 j / 90 j / tout pour élargir (relecture). Filtres : nom du client, statut, plateforme, exécutant, client qui doit / à jour.
+- Totaux sur l'**ensemble filtré** : nombre, CA (hors sponsorings en problème), encaissé (encaissements de la période des clients de la liste).
+- Pas de « payé » par sponsoring (D9 : la dette est un solde par client) : la ligne affiche ce que le client doit encore.
+- Les lignes sont rendues par un registre `LIGNES` (type → rendu) : d'autres types de lignes pourront s'y ajouter.
+- Aucun changement de `firestore.rules` ni de `firestore.indexes.json`.

@@ -37,6 +37,10 @@ export async function afficher(conteneur, ctx) {
     const m = await import('./clients-ouverts.js');
     return m.afficherConfirmer(conteneur, ctx);
   }
+  if (ctx.route?.params?.vue === 'historique') {
+    const m = await import('./historique.js');
+    return m.afficher(conteneur, ctx);
+  }
   let actif = true;
   const etat = {
     clients: [], metier: null,
@@ -86,7 +90,10 @@ export async function afficher(conteneur, ctx) {
 
   function entete() {
     return C.titreEcran(t('ecran.clients'), {
-      actions: [C.lienBouton({ libelle: t('clients.offres'), lien: '#/clients?vue=offres', variante: 'discret', id: 'btn-offres' })],
+      actions: [
+        C.lienBouton({ libelle: t('histo.bouton'), lien: '#/clients?vue=historique', variante: 'discret', id: 'btn-historique' }),
+        C.lienBouton({ libelle: t('clients.offres'), lien: '#/clients?vue=offres', variante: 'discret', id: 'btn-offres' }),
+      ],
     });
   }
 
