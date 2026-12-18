@@ -14,3 +14,8 @@ Règles :
 - « port taken » : attendre 60 s, réessayer (5 fois max).
 - Les hôtes Firebase réels sont bloqués dans le conteneur : émulateurs seulement.
 - Ne jamais écrire « testé » sans avoir lancé : citer les compteurs réels.
+
+## Économiser
+- En cours de travail: seulement le fichier de test touché (`node --test tests/unit/<x>.test.js`, ou un seul e2e avec le verrou).
+- Avant commit: `npm test`. Les suites règles + e2e complètes une seule fois avant un push.
+- Ne pas relancer ce qui vient de passer sans changement de code.
