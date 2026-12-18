@@ -237,11 +237,16 @@ export async function afficher(conteneur, ctx) {
 
     // Créneaux libres du jour choisi (lus à la demande : le jour peut sortir de la période affichée).
     let duJour = [];
+    let tour = 0;
     const majIndice = async () => {
       const d = date.lire();
+      const moi = ++tour;
       C.vider(indice);
       if (!d) return;
-      try { duJour = await etat.M.chargerRdv({ du: d, au: d }); } catch { duJour = []; }
+      let lus = [];
+      try { lus = await etat.M.chargerRdv({ du: d, au: d }); } catch { lus = []; }
+      if (moi !== tour) return;                       // une lecture plus récente est en cours
+      duJour = lus;
       const min = dureeEnMinutes(duree.lire());
       const libres = creneauxLibres(d, Number.isFinite(min) ? min : cfg.dureeDefautMin, duJour, cfg, { ignorer: r?.id ?? null });
       indice.append(C.el('p', { class: 'texte-discret', text: libres.length ? t('studio.creneaux_libres', { date: formatDate(d) }) : t('studio.aucun_creneau') }));
@@ -273,7 +278,7 @@ export async function afficher(conteneur, ctx) {
         const erreurs = validerRdv(s).erreurs.map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ }));
         if (!erreurs.length) {
           const c = conflitRdv({ id: r?.id ?? null, ...s }, duJour, cfg);
-          if (c) erreurs.push({ champ: 'heure', code: 'doublon', message: creneauPris(c) });
+          if (c) erreurs.push({ champ: 'heure', code: 'doublon', message: creneauPris(c, duJour) });
         }
         return erreurs;
       },
@@ -297,7 +302,7 @@ export async function afficher(conteneur, ctx) {
     }
   }
 
-  function creneauPris(c) {
+  function creneauPris(c, duJour) {
     const autre = duJour.find((x) => x.id === c.id) ?? c;
     return cfgUnParJour() ? t('studio.un_par_jour_pris', { client: autre.clientNom ?? '' })
       : t('studio.creneau_pris', { client: autre.clientNom ?? '', debut: heureDeMinutes(autre.debut ?? 0), fin: heureDeMinutes(autre.fin ?? 0) });

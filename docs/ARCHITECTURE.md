@@ -1123,3 +1123,27 @@ On ne modifie que les fichiers de son lot. Un besoin hors de son lot se traite d
 - **D17 — Non repris volontairement** : espace client public, prospects, devis et avoirs, RH détaillée, Meta Live, emails Meta, OCR, assistant IA, sponsors ouverts. Ces fonctions sortent du périmètre « 6 entrées » ; leurs effets sur l'argent sont conservés par l'alignement de l'import.
 - **D19 — Primes évaluées, en plus des deux modes** (§7.20) : système ajouté, sans toucher aux modes Équipe / classique ni à leurs données. Il ne modifie la paie que si l'admin coche « utiliser pour la paie ». Productivité = même comptage que les primes actuelles (sponsorings **réalisés** par la personne + tâches manuelles), pas le comptage de l'ancien CRM (toute transaction portant un `employeeId`, quel que soit son type) : on mesure du travail fait, pas des lignes saisies. C'est la cause de l'écart constaté entre ancien et nouveau CRM (ex. 1 750 « tâches » de Wissem dans l'ancien).
 - **D18 — Le cache de solde** est le seul chiffre stocké. Il est écrit uniquement en transaction et réparable par `recalculerSoldesClients`. Le contrôle `ecartsSoldes` est affiché à l'admin dans Réglages.
+
+---
+
+## 14. Section Studio (lot 11) — Clients › Studio
+
+Portage de l'ancien CRM (`assets/js/studio.js`) : mêmes règles, mêmes libellés, mêmes alertes ; les globals (`Ext`, `appState`, HTML Tailwind en chaînes, `onclick` globaux) sont remplacés par `src/core/studio.js` (logique pure, testée), `src/data/studio.js` (transactions) et `src/ui/clients-studio.js` (écran). Correspondances : `findConflict` → `conflitRdv`, `freeSlots` → `creneauxLibres`, `payInfo` → `etatPaiement`, `dueBadge` → `etatRemise`, `GuardsAlerts` → `alertesStudio` + `tacheStudio`.
+Non repris : réservations du site client (`studio-site-sync.js`, `studio-crm-link.js` : espace public, hors périmètre D17) ; calendrier mensuel (remplacé par les filtres jour / semaine / mois et la liste de 7) ; création de client dans le formulaire (se fait dans Clients).
+
+**Route** : `#/clients?vue=studio&onglet=rdv|shooting` (bouton « Studio » de l'écran Clients ; aucune entrée de menu ajoutée).
+
+**Collections**
+- `rdvStudio/{id}` : `clientId, clientNom, telephone, date (jour), heure ('HH:MM'), dureeMin (15–720), debut, fin (minutes, fin = debut + dureeMin ≤ 1440), type, prixDzd (int ≥ 0), versements [], statut ('confirme'|'termine'|'annule'), venteId?, note`, + métadonnées.
+- `rdvStudioJours/{jour}` : `{creneaux: {rdvId: {debut, fin}}}` — index des créneaux actifs du jour (confirmés et terminés).
+- `shootingsStudio/{id}` : `clientId, clientNom, telephone, produit, dateShooting?, dateRemise, prixDzd, versements [], statut ('a_faire'|'shooting_fait'|'retouche'|'livre'), livreLe?, venteId?, note`, + métadonnées.
+- `studioReglages/general` (admin) : `ouverture, fermeture, dureeDefautMin, unParJour`.
+- Un versement : `{encaissementId, montantDzd, date, caisse}`.
+
+**Anti-chevauchement** : deux rendez-vous non annulés ne se superposent pas le même jour (bout à bout permis) ; option « un seul rendez-vous par jour ». Vérifié dans l'écran, puis DANS la transaction (`creerRdv`, `modifierRdv`, réactivation) qui relit l'index du jour : deux téléphones ne peuvent pas réserver le même créneau. Garde-fou des règles : un rendez-vous actif doit figurer dans l'index avec les mêmes minutes (même lot), un annulé ne doit pas y figurer, l'index ne change qu'une entrée à la fois et ne garde qu'une entrée si `unParJour`. Le chevauchement lui-même n'est pas recalculé par les règles (pas de boucle possible).
+
+**D20 — Argent du studio** : un versement est un **encaissement** ordinaire du client (même validation, même verrou de date, même cache de solde) écrit dans la même transaction que sa trace sur la fiche. La **vente** (`ventes`, type `studio` / `shooting`) n'est créée qu'au passage à « Terminé » (rendez-vous) ou « Livré » (shooting), si le prix est fixé, datée de ce jour. Avant cela, un acompte apparaît comme une avance du client ; une annulation ne supprime rien (l'argent reste compté, le cas se règle comme une avance). Après la vente, prix et client sont figés (règles). Suppression : admin seulement, sans versement ni vente.
+
+**Accueil** : une seule ligne « À faire » (`afaire.studio`, priorité 6) résume rendez-vous du jour / demain, rendez-vous proches (≤ J+2) avec solde, remises en retard ou sous 2 jours. Les 5 chiffres ne changent pas. Une panne de lecture du studio ne bloque pas l'accueil.
+
+**Lectures bornées** (aucun index composé) : rendez-vous de la période affichée (`date` entre `du` et `au`, 500 max) ; shootings ouverts + remises du mois ; accueil : rendez-vous de J à J+2 et shootings ouverts.
