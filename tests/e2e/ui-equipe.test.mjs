@@ -118,7 +118,7 @@ describe('Équipe (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 
     await seConnecter(page, 'admin@test.dz');
     await page.getByRole('heading', { level: 1, name: 'Équipe' }).waitFor();
     await page.locator('#carte-passation').waitFor();
-    assert.equal(await page.locator('[id^="equipe-lien-"]').count(), 7, 'admin : 5 écrans + paie + primes');
+    assert.equal(await page.locator('[id^="equipe-lien-"]').count(), 8, 'admin : 5 écrans + paie + primes + RH');
     assert.match(norm(await page.locator('#carte-passation').textContent()), /Entre 16:00 et 16:30/);
     await controlesMiseEnPage(page);
     await capture(page, 'equipe-01-accueil-admin');
