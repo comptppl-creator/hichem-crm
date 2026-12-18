@@ -583,3 +583,76 @@ select[size] { height: auto; }
 .combo-option:hover, .combo-option.combo-actif { background: var(--primaire-clair); outline: 2px solid var(--focus); outline-offset: -2px; }
 .combo-option[aria-selected="true"] { font-weight: 700; }
 .combo-plus { color: var(--primaire-fonce); font-weight: 700; justify-content: center; }
+
+/* ---- Carte résultat (lot 22, ui/carte-resultat.js) : badge d'état, ⋮, titre, 3 chiffres, bandeau ---- */
+.carte-res {
+  position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre);
+  padding: 12px 14px; overflow: hidden;
+}
+.carte-res-cliquable { cursor: pointer; }
+.carte-res-cliquable:hover { border-color: var(--primaire); }
+.carte-res-cliquable:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+.carte-res-haut { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.carte-res-etat { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1rem; color: var(--texte-doux); }
+.carte-res-pastille { width: 12px; height: 12px; border-radius: 50%; background: var(--desactive-texte); flex: 0 0 auto; }
+.carte-res-etat.ton-danger { color: var(--danger); } .carte-res-etat.ton-danger .carte-res-pastille { background: var(--danger); }
+.carte-res-etat.ton-alerte { color: var(--alerte); } .carte-res-etat.ton-alerte .carte-res-pastille { background: #E8890C; }
+.carte-res-etat.ton-bon { color: var(--bon); } .carte-res-etat.ton-bon .carte-res-pastille { background: #1E9E5A; }
+.carte-res-etat.ton-info { color: var(--info); } .carte-res-etat.ton-info .carte-res-pastille { background: var(--accent); }
+.carte-res-menu {
+  position: relative; z-index: 2; width: var(--haut-btn); height: var(--haut-btn); margin: -8px; margin-inline-end: -10px;
+  border: 0; border-radius: 50%; background: none; color: var(--texte-doux); font-size: 1.5rem; line-height: 1; cursor: pointer;
+}
+.carte-res-menu:hover { background: var(--surface-2); }
+.carte-res-entete { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.carte-res-vignette {
+  flex: 0 0 auto; width: 44px; height: 44px; border-radius: var(--rayon-petit); display: grid; place-items: center;
+  background: var(--degrade); color: var(--sur-primaire); font-weight: 800; font-size: 1rem;
+}
+.carte-res-textes { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.carte-res-lien {
+  display: block; min-height: 28px; padding: 0; border: 0; background: none; font: inherit; text-align: start;
+  color: var(--texte); text-decoration: none; cursor: pointer;
+}
+.carte-res-lien:focus-visible { outline: none; }
+/* Toute la carte est la zone du lien (le ⋮ reste au-dessus). */
+.carte-res-cliquable .carte-res-lien::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: var(--rayon); }
+.carte-res-statique { cursor: default; }
+.carte-res-titre { font-weight: 800; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.carte-res-cliquable:hover .carte-res-titre { color: var(--primaire-fonce); }
+.carte-res-sous { color: var(--texte-doux); font-size: 1rem; overflow-wrap: anywhere; }
+.carte-res-chiffres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.carte-res-chiffres[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.carte-res-chiffres[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
+.carte-res-chiffre { display: flex; flex-direction: column-reverse; min-width: 0; }
+.carte-res-chiffre + .carte-res-chiffre { border-inline-start: 1px solid var(--bord); padding-inline-start: 8px; }
+.carte-res-valeur { margin: 0; font-weight: 800; font-size: 1.125rem; color: var(--texte); overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.carte-res-legende { color: var(--texte-doux); font-size: 1rem; overflow-wrap: anywhere; }
+.carte-res-chiffre.ton-danger .carte-res-valeur { color: var(--danger); }
+.carte-res-chiffre.ton-bon .carte-res-valeur { color: var(--bon); }
+.carte-res-chiffre.ton-alerte .carte-res-valeur { color: var(--alerte); }
+.carte-res-bandeau {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px;
+  margin: 0 -14px -12px; padding: 8px 14px; font-weight: 700; font-size: 1rem;
+  background: var(--info-fond); color: var(--info); border-top: 1px solid var(--info-bord);
+}
+.carte-res-bandeau-texte { min-width: 0; overflow-wrap: anywhere; }
+.carte-res-bandeau .icone { flex: 0 0 auto; }
+.carte-res-bandeau.ton-danger { background: var(--danger-fond); color: var(--danger); border-top-color: var(--danger-bord); }
+.carte-res-bandeau.ton-alerte { background: var(--alerte-fond); color: var(--alerte); border-top-color: var(--alerte-bord); }
+.carte-res-bandeau.ton-bon { background: var(--bon-fond); color: var(--bon); border-top-color: var(--bon-bord); }
+.carte-res-bandeau.ton-neutre { background: var(--surface-2); color: var(--texte-doux); border-top-color: var(--bord); }
+
+/* ---- Fiche client en sections (lot 16) ---------------------------------------- */
+/* 390 px : « Dépensé chez nous » sur toute la largeur, les deux compteurs côte à côte ; 3 colonnes dès 560 px. */
+.fiche-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fiche-stats > :first-child { grid-column: 1 / -1; }
+@media (min-width: 560px) { .fiche-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } .fiche-stats > :first-child { grid-column: auto; } }
+.fiche-stats .chiffre { min-height: 0; }
+.fiche-stats .chiffre-libelle { overflow-wrap: anywhere; }
+.fiche-onglets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 560px) { .fiche-onglets { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fiche-onglets .btn { padding-inline: 8px; }
+.fiche-section[hidden] { display: none; }
+.ligne-stats { color: var(--primaire-fonce); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }

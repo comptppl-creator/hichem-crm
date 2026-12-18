@@ -37,6 +37,7 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │   │   ├── ids.js              Génération d'identifiants
 │   │   ├── validation.js       Validation structurelle des saisies
 │   │   ├── debts.js            Soldes clients, dettes, relances, historique client
+│   │   ├── etat-fin.js         État de fin de la carte résultat, chiffres d'un client (§16, §17)
 │   │   ├── ledger.js           Caisses : mouvements, soldes, livre, comptage
 │   │   ├── expenses.js         Dépenses, catégories, charges fixes
 │   │   ├── resultat.js         Chiffre d'affaires, coût, résultat d'une période
@@ -444,6 +445,7 @@ Firestore indexe automatiquement chaque champ seul, ce qui suffit aux requêtes 
 | pubPaiements | comptePubId ↑, date ↓ | historique d'un compte pub |
 | absences | employeId ↑, date ↑ | paie |
 | tachesPerf | employeId ↑, date ↑ | primes |
+| operations | clientId ↑, statut ↑ | lot 16 : « Dépensé chez nous » (`sum(prixDzd)` des réalisés d'un client) |
 
 Toute **nouvelle requête composée** exige d'ajouter son index ici, dans le même commit.
 
@@ -940,7 +942,8 @@ Toutes les fonctions : (1) valident avec `core/validation` (une erreur lève `Er
 | `chargerLignesOuvertes(clientId?)` / `chargerSponsorsOuverts()` / `chargerSponsorOuvert(id)` | sponsorsOuverts et lignesSponsorOuvert (`clientId ==`, `statut in` vivants, `statut == 'estime'`, `sponsorId ==` : index simples) ; refus de lecture ⇒ vide (D20). `chargerAccueil` et `chargerFicheClient` y ajoutent `sponsorsOuverts`, `lignesSo` (et `lignesOuvertes` pour la fiche) |
 | `chargerClients()` | clients (tous, triés côté client par `nomRecherche`) |
 | `chargerFicheClient(clientId)` | client ; opérations, ventes, encaissements et réclamations `where clientId ==` triés par `date desc` |
-| `chargerEnteteFiche(clientId)` / `fluxClient(col, clientId, {filtre})` (lot 15) | client + sponsors ouverts ; puis flux à curseur `clientId ==`, `date ↓, createdAt ↓` (réclamations : `date ↓`), documents marqués `__col` (§15). `chargerFicheClient` reste pour reçu, relevé, offres complètes et formulaires |
+| `statsClientServeur(clientId)` / `totalEncaisseClient(clientId, du)` (lot 16) | 3 chiffres d'un client par `count()`/`sum()` (§16) ; total reçu sur une période (`sum(montantDzd)`) |
+| `chargerEnteteFiche(clientId)` / `fluxClient(col, clientId, {filtre, du})` (lot 15, `du` lot 16) | client + sponsors ouverts ; puis flux à curseur `clientId ==`, `date ↓, createdAt ↓` (réclamations : `date ↓`), documents marqués `__col` (§15). `chargerFicheClient` reste pour reçu, relevé, offres complètes et formulaires |
 | `fluxClients({studio, tri, archives})` / `compterClients({studio, archives})` / `chargerClientsNonSoldes()` (lot 15) | liste Clients à curseur (§15) ; nombre par `count()` ; clients `soldeDzd != 0` (Qui me doit ?, filtre Dettes) |
 | `chargerCaisses(reglages)` | encaissements, dépenses, achatsUsd, mouvementsCaisse `date ≥ depuis` ; opérations `jourExecution ≥ depuis` |
 | `chargerPeriode(du, au)` | opérations `jourExecution` dans la période ; ventes, dépenses, encaissements `date` dans la période |
@@ -1295,3 +1298,24 @@ Non repris : réservations du site client (`studio-site-sync.js`, `studio-crm-li
 - *Besoin de tout l'ensemble* (C) : Qui me doit ? (compteurs dettes / retards / promesses / avances → seulement les clients `soldeDzd ≠ 0`, plus les clients à jour) ; filtre Dettes et « À relancer » (clients qui doivent seulement) ; Argent › Dépensé (dépenses du mois seulement : catégories, budgets, paie) ; Mon encaissé (ses reçus de la semaine / du mois) ; Suivi des frais (période) ; Clients rentables, Résultat (calculs sur la période) ; **caisses** (`chargerCaisses` : tout depuis `caisses.depuis`, nécessaire aux soldes — à remplacer plus tard par des `sum()` par caisse) ; liste complète des clients pour la recherche par nom et le champ « Client » (une lecture par écran qui en a besoin).
 
 **Index ajoutés** (`firestore.indexes.json`, à publier) : operations (clientId, date ↓, createdAt ↓), (date ↓, createdAt ↓), (statut | plateforme | executePar, date ↓, createdAt ↓), (statut | plateforme | executePar | clientId, date ↑) pour les compteurs, (statut, verifieLe ↓) ; ventes (clientId, date ↓, createdAt ↓) ; encaissements (clientId, date ↓, createdAt ↓), (date ↓, createdAt ↓), (clientId, date ↑). Tant qu'ils ne sont pas publiés, les écrans fonctionnent par repli (lecture simple ou bornée) : rien ne casse, seulement plus de lectures.
+
+## 16. Fiche client en sections et chiffres du client (lot 16)
+
+**Demande** : « chaque client ajoute dans ses informations le total d'argent dépensé chez nous et le nombre de fois qu'on a créé pour lui un sponsor ou reçu une réclamation », dans la fiche et dans la liste.
+
+- **En tête de fiche** (`ui/client-fiche.js`, `blocStats`) : 3 chiffres — *Dépensé chez nous* = Σ `prixDzd` des opérations du client `statut ∈ {lance, verifie, termine}` (CA §6.3 : jamais « problème » ni « en attente », toutes dates) ; *Sponsors créés* = nombre de ses opérations (tous statuts, récapitulatifs de sponsors ouverts clôturés compris ; les sponsors ouverts encore vivants sont signalés à part « + N ouvert(s) en cours ») ; *Réclamations* = nombre de ses réclamations (ouvertes et résolues). Logique pure : `core/etat-fin.requetesStatsClient` / `statsClient` ; lecture : `data/chargements.statsClientServeur` (3 agrégats `count()`/`sum()`, **aucun document téléchargé**). En cas d'échec (index pas encore publié, réseau) : « — », rien ne casse.
+- **Onglets courts** (role=tablist, flèches clavier, 2 × 2 sur téléphone) : *Résumé* (historique avec solde, offres, coordonnées — ouvert par défaut, comme avant), *Sponsors* (cartes résultat §17, filtres période + statut, tap = détail du sponsoring avec Reçu et Gérer/Annuler, menu ⋮), *Paiements* (période, total reçu calculé par le serveur, Reçu par ligne), *Réclamations* (période + statut). Chaque onglet ne lit ses 8 premiers documents qu'à **sa première ouverture**, la suite seulement au clic (`listeCurseur`). Période : `date >=` dans la requête (même index que l'historique) ; statut : filtre local (`creerFlux({filtre})`, lots de 20), donc **aucun nouvel index** pour les listes. Les réclamations ne sont plus dans « Détails ».
+- **Liste Clients** (`ui/clients.js`, `ajouterStats`) : sous chaque ligne affichée, « Dépensé … · N sponsor(s) · N réclamation(s) », mêmes 3 agrégats, **seulement pour les lignes affichées**, une fois par client et par visite (cache en mémoire de l'écran).
+
+**Choix : compteurs serveur, pas de champs dénormalisés.** Option la plus sûre : aucune écriture nouvelle, aucun champ ajouté aux clients, aucune règle modifiée, aucune donnée existante à rattraper (les anciens imports sont comptés tels quels). Coût : 3 agrégats par client affiché (≈ 1 lecture facturée chacun, jusqu'à 1 000 entrées d'index), soit ~21 pour une page de 7 clients, contre la lecture de toutes les opérations. Si le volume l'exige un jour, des compteurs `stats` facultatifs sur `clients/{id}` (mis à jour dans les transactions de `data/metier.js`, rattrapables par Réglages › Contrôle) pourront remplacer ces agrégats sans changer l'affichage.
+
+**Index ajouté** (à publier) : `operations (clientId ↑, statut ↑)` pour la somme des réalisés. Sans lui : « — » à la place du total dépensé.
+
+## 17. Carte résultat (lot 22) — style « Meta Ads Manager »
+
+`ui/carte-resultat.js` : `carteResultat({id, lien | onClick, etat, titre, initiales, statut, sousTitre, chiffres[≤3], bandeau, menu})`. De haut en bas : badge d'état (pastille ronde + texte, couleur d'urgence : rouge `danger`, orange `alerte`, vert `bon`, bleu `info`, gris `neutre`) et menu ⋮ facultatif (48 px, actions dans une fenêtre) ; vignette d'initiales (dégradé indigo → bleu) + titre + « Statut • plateforme · … » ; 3 chiffres en colonnes (grand chiffre + légende) ; bandeau d'information en bas avec chevron. **Toute la carte est cliquable** : un vrai lien `<a>` (ou `<button>`) dont la zone `::after` couvre la carte (role=link natif, Entrée au clavier, nom = titre, `aria-describedby` = état, sous-titre, chiffres, bandeau) ; le ⋮ reste au-dessus. CSS : bloc « Carte résultat » de `assets/app.css` (tokens existants, coins `--rayon`, textes ≥ 16 px, RTL par propriétés logiques).
+
+Logique pure (`core/etat-fin.js`, testée) : `etatFin(debut, fin, today, {termine})` → `{clef, jours, urgence}` — `aujourdhui` (« Se termine aujourd'hui », orange), `restants` (« N jours restants », orange si ≤ 2, vert sinon), `retard` (« En retard de N j », rouge), `termine` (gris), `a_venir` (bleu), `en_cours` (sans fin, vert) ; `etatOperation(op, today)` (campagne §7.12 : jour d'exécution + durée − 1 ; `en_attente` = « À lancer » orange le jour même puis rouge ; `probleme` rouge ; lancé/vérifié dont la fin est passée = « En retard » = à clôturer) ; `etatSponsorOuvert(so, today)` (actif sans fin = « En cours », arrêté et fini / clôturé / annulé = « Terminé »).
+
+Utilisée par : fiche client › Sponsors (chiffres prix, budget pub, durée ; bandeau problème / à clôturer / pas encore lancé / exécutant), Clients › Historique des sponsors (bandeau « Dette N DA » du client ou « Client à jour », clic = fiche), sponsors ouverts (fiche et Clients › Ouverts, désormais 7 par 7 : budget du jour, jours diffusés, jours à confirmer). Pas encore branchée : portail de suivi client, Meta / TikTok.
+

@@ -5,7 +5,7 @@
 // « Nouveau sponsoring » → relance WhatsApp, promesse de paiement, vente studio/shooting,
 // modifier les coordonnées → historique, plus récent d'abord, 7 lignes à la fois (solde après chaque ligne)
 // avec « Annuler » (confirmation) → offres du client → « Détails » replié (reçus / factures imprimables et
-// relevé de compte, solde d'ouverture, réclamations, archivage).
+// relevé de compte, solde d'ouverture, archivage). Réclamations : onglet « Réclamations » (lot 16).
 //
 // Annulations : le responsable supprime (règles : seul l'admin supprime un encaissement, une vente
 // ou une opération). Un compte équipe peut seulement déclarer un sponsoring « en problème »
@@ -15,13 +15,22 @@
 // le solde cumulé se calcule en remontant depuis le solde actuel (core/debts.soldesDepuisFin). Reçus, factures,
 // réclamations : lus seulement quand on ouvre « Détails ». Reçu, relevé et offres complètes : lecture complète
 // du client (chargerFicheClient) seulement au clic. Écritures : data/metier uniquement.
+// Lot 16 : en tête, 3 chiffres (total dépensé, sponsors créés, réclamations) calculés par le serveur (count()/sum(),
+// chargements.statsClientServeur) ; puis 4 onglets courts : Résumé (historique, offres, coordonnées), Sponsors (cartes
+// résultat, filtres période + statut), Paiements (période + total du serveur), Réclamations (période + statut). Chaque
+// onglet ne lit ses 7 premières lignes qu'à sa première ouverture ; la suite seulement au clic (curseur).
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { entier, formatDzd, formatUsd, lireDzd } from '../core/money.js';
-import { estVivant, budgetCourant, estRecapSponsorOuvert } from '../core/sponsors-ouverts.js';
+import { estVivant, estRecapSponsorOuvert } from '../core/sponsors-ouverts.js';
 import { estJour } from '../core/dates.js';
-import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE } from '../core/constants.js';
+import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE, STATUTS } from '../core/constants.js';
+import { etatOperation } from '../core/etat-fin.js';
+import { campagne } from '../core/operations.js';
+import { PERIODES_HISTORIQUE, debutPeriode } from '../core/historique.js';
+import { carteResultat } from './carte-resultat.js';
+import { carteSponsorOuvert } from './clients-ouverts.js';
 import {
   ancienneteJours, tranche, historiqueClient, controleEncaissement, soldeClient, doublonEncaissement, ligneHistorique, soldesDepuisFin,
 } from '../core/debts.js';
@@ -52,6 +61,7 @@ export async function afficher(conteneur, ctx) {
   let d = null;
   let ch = null;
   let tout = null;
+  let ongletActif = 'resume';
   const depuis = () => ctx.reglages?.caisses?.depuis ?? null;
   const montant = (n) => C.isoler(formatDzd(n));
 
@@ -378,15 +388,177 @@ export async function afficher(conteneur, ctx) {
     };
   }
 
-  /** Réclamations du client, 7 à la fois, lues à l'ouverture de « Détails ». */
-  function blocReclamations() {
-    const liste = listeCurseur({
-      id: 'recl', etiquette: t('fiche.reclamations'), vide: C.el('p', { class: 'texte-discret', text: t('fiche.reclamations_aucune') }),
-      paginateur: creerPaginateur({ flux: ch.fluxClient('reclamations', id) }),
-      rendreLigne: (r) => C.ligneCliquable({ titre: r.motif, detail: [formatDate(r.date), t(`fiche.reclamation.${r.statut}`)].filter(Boolean).join(' · '),
-        ton: r.statut === 'ouverte' ? 'alerte' : undefined }),
+  // ---------------------------------------------------------------------------
+  // Sections (lot 16) : Sponsors, Paiements, Réclamations — lues à la première ouverture, 7 à la fois
+  // ---------------------------------------------------------------------------
+  /** Boutons de période (Ce mois, 30 j, 90 j, Tout) ; `surChoix(p)` à chaque changement. */
+  function filtrePeriode(prefixe, etat, surChoix) {
+    const zone = C.el('div', { class: 'filtres', attrs: { role: 'group', 'aria-label': t('histo.periode') } });
+    const dessiner = () => C.vider(zone).append(...PERIODES_HISTORIQUE.map((p) => {
+      const b = C.bouton({ libelle: t(`histo.periode.${p}`), variante: etat.periode === p ? 'principal' : 'secondaire', plein: true, id: `${prefixe}-periode-${p}`,
+        onClick: () => { etat.periode = p; dessiner(); surChoix(); } });
+      b.setAttribute('aria-pressed', String(etat.periode === p));
+      return b;
+    }));
+    dessiner();
+    return zone;
+  }
+
+  function filtreSelect(id, libelle, valeurs, lib, etat, cle, surChoix) {
+    const ch_ = C.champ({ nom: cle, libelle, type: 'select', valeur: etat[cle], options: valeurs.map((v) => ({ valeur: v, libelle: lib(v) })) });
+    ch_.input.id = id;
+    ch_.input.firstElementChild.textContent = t('histo.tous');
+    ch_.input.addEventListener('change', () => { etat[cle] = ch_.input.value; surChoix(); });
+    return ch_.el;
+  }
+
+  /**
+   * Section générique : filtres + liste à curseur recréée quand un filtre change. `creerListe()` → listeCurseur ;
+   * `avant()` (facultatif) → nœud ou promesse de nœud affiché au-dessus (ex. total du serveur).
+   */
+  function section({ filtres, creerListe, avant }) {
+    const zoneAvant = C.el('div', { class: 'pile' });
+    const zoneListe = C.el('div', { class: 'pile' });
+    let demarre = false;
+    let numero = 0;
+    const recharger = async () => {
+      const n = ++numero;
+      const l = creerListe();
+      C.vider(zoneListe).append(l.el);
+      if (avant) {
+        C.vider(zoneAvant);
+        Promise.resolve().then(avant).then((x) => { if (n === numero && x) C.vider(zoneAvant).append(x); }).catch(() => { /* total facultatif */ });
+      }
+      await l.demarrer();
+    };
+    return {
+      el: C.el('div', { class: 'pile' }, ...filtres(() => { if (demarre) recharger(); }), zoneAvant, zoneListe),
+      demarrer: () => { if (demarre) return; demarre = true; recharger(); },
+    };
+  }
+
+  /** Détail d'un sponsoring (tap sur sa carte) : dates, montants, qui ; actions selon le rôle. */
+  async function detailOperation(op) {
+    const kv = (libelle, valeur) => (valeur ? C.el('div', { class: 'kv' }, C.el('dt', { text: libelle }), C.el('dd', { text: valeur })) : null);
+    const c = campagne(op, ctx.today());
+    const actions = actionsOperation(op);
+    const k = await C.ouvrirModale({
+      titre: op.libelle || t('doc.sponsoring'),
+      contenu: C.el('dl', { class: 'kv-liste' },
+        kv(t('fsec.d_statut'), t(`statut.${op.statut}`)),
+        kv(t('fsec.d_plateforme'), op.plateforme ? t(`plateforme.${op.plateforme}`) : ''),
+        kv(t('fsec.d_commande'), formatDate(op.date)),
+        kv(t('fsec.d_lance'), c ? formatDate(c.debut) : ''),
+        kv(t('fsec.d_fin'), c ? formatDate(c.dernierJour) : ''),
+        kv(t('fsec.prix'), montant(entier(op.prixDzd))),
+        kv(t('fsec.budget'), C.isoler(formatUsd(entier(op.budgetUsdCents)))),
+        kv(t('fsec.duree'), t('fsec.jours_n', { n: entier(op.dureeJours) })),
+        kv(t('fsec.d_execute'), op.executePar ? C.libelleExecutant(op.executePar) : ''),
+        kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
+        kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
+        kv(t('fiche.note'), op.note ?? '')),
+      boutons: [
+        op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
+        ...actions.map((a, i) => ({ libelle: a.libelle, variante: a.variante ?? 'secondaire', valeur: String(i) })),
+        { libelle: t('bouton.fermer'), variante: 'discret', valeur: null },
+      ].filter(Boolean),
     });
-    return { demarrer: () => liste.demarrer(), el: liste.el };
+    if (k === 'recu') await ouvrirDocumentRecu('operation', op.id);
+    else if (k !== null && k !== undefined) await actions[Number(k)]?.onClick();
+  }
+
+  /** Actions d'un sponsoring (menu ⋮ et détail) : admin « Gérer », équipe « Annuler » tant que possible. */
+  function actionsOperation(op) {
+    if (ctx.estAdmin) return [{ libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }];
+    if (op.statut !== 'probleme' && op.statut !== 'termine') return [{ libelle: t('fiche.annuler'), variante: 'danger', onClick: () => annulerOperation(op) }];
+    return [];
+  }
+
+  function carteOperation(op) {
+    const today = ctx.today();
+    const etat = etatOperation(op, today);
+    let bandeau = null;
+    if (op.statut === 'probleme') bandeau = { texte: op.erreur?.motif || t('statut.probleme'), ton: 'danger' };
+    else if (etat.clef === 'retard') bandeau = { texte: t('fsec.bandeau_cloturer'), ton: 'danger' };
+    else if (op.statut === 'en_attente') bandeau = { texte: t('fsec.bandeau_lancer'), ton: 'alerte' };
+    else if (op.executePar) bandeau = { texte: t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }), ton: 'neutre' };
+    return carteResultat({
+      id: `fsp-${op.id}`, etat, titre: op.libelle || t('doc.sponsoring'),
+      statut: t(`statut.${op.statut}`), sousTitre: [op.plateforme ? t(`plateforme.${op.plateforme}`) : null, formatDate(op.date)].filter(Boolean).join(' · '),
+      chiffres: [
+        { valeur: montant(entier(op.prixDzd)), libelle: t('fsec.prix') },
+        { valeur: C.isoler(formatUsd(entier(op.budgetUsdCents))), libelle: t('fsec.budget') },
+        { valeur: t('fsec.jours_n', { n: entier(op.dureeJours) }), libelle: t('fsec.duree') },
+      ],
+      bandeau, onClick: () => detailOperation(op), menu: actionsOperation(op),
+    });
+  }
+
+  function sectionSponsors() {
+    const etat = { periode: 'tout', statut: '' };
+    return section({
+      filtres: (surChoix) => [filtrePeriode('fsp', etat, surChoix),
+        filtreSelect('fsp-statut', t('histo.statut'), STATUTS, (x) => t(`statut.${x}`), etat, 'statut', surChoix)],
+      creerListe: () => listeCurseur({
+        id: 'fsp', etiquette: t('fsec.sponsors'), vide: C.el('p', { class: 'texte-discret', text: t('fsec.sponsors_vide') }),
+        paginateur: creerPaginateur({ flux: ch.fluxClient('operations', id, { du: debutPeriode(etat.periode, ctx.today()),
+          filtre: etat.statut ? (o) => o.statut === etat.statut : null }) }),
+        rendreLigne: carteOperation,
+      }),
+    });
+  }
+
+  function sectionPaiements() {
+    const etat = { periode: 'tout' };
+    return section({
+      filtres: (surChoix) => [filtrePeriode('fpa', etat, surChoix)],
+      avant: async () => {
+        const r = await ch.totalEncaisseClient(id, debutPeriode(etat.periode, ctx.today()));
+        return C.grosChiffre({ id: 'fpa-total', libelle: t('fsec.paiements_total', { n: r.n }), valeur: formatDzd(r.montantDzd), ton: 'bon' });
+      },
+      creerListe: () => listeCurseur({
+        id: 'fpa', etiquette: t('fsec.paiements'), vide: C.el('p', { class: 'texte-discret', text: t('fsec.paiements_vide') }),
+        paginateur: creerPaginateur({ flux: ch.fluxClient('encaissements', id, { du: debutPeriode(etat.periode, ctx.today()) }) }),
+        rendreLigne: (e) => C.ligneCliquable({
+          id: `fpa-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
+          detail: [formatDate(e.date), e.note || null].filter(Boolean).join(' · '), badge: C.badge(`−${montant(entier(e.montantDzd))}`, 'bon'),
+          action: { libelle: t('doc.bouton_recu'), onClick: () => ouvrirDocumentRecu('encaissement', e.id) },
+        }),
+      }),
+    });
+  }
+
+  function sectionReclamations() {
+    const etat = { periode: 'tout', statut: '' };
+    return section({
+      filtres: (surChoix) => [filtrePeriode('frc', etat, surChoix),
+        filtreSelect('frc-statut', t('histo.statut'), ['ouverte', 'resolue'], (x) => t(`fiche.reclamation.${x}`), etat, 'statut', surChoix)],
+      creerListe: () => listeCurseur({
+        id: 'recl', etiquette: t('fiche.reclamations'), vide: C.el('p', { class: 'texte-discret', text: t('fiche.reclamations_aucune') }),
+        paginateur: creerPaginateur({ flux: ch.fluxClient('reclamations', id, { du: debutPeriode(etat.periode, ctx.today()),
+          filtre: etat.statut ? (r) => (r.statut ?? 'ouverte') === etat.statut : null }) }),
+        rendreLigne: (r) => C.ligneCliquable({ id: `frc-${r.id}`, titre: r.motif,
+          detail: [formatDate(r.date), t(`fiche.reclamation.${r.statut}`), r.resolution || null].filter(Boolean).join(' · '),
+          ton: r.statut === 'ouverte' ? 'alerte' : undefined }),
+      }),
+    });
+  }
+
+  /** Les 3 chiffres du client (serveur) ; « — » si le calcul échoue (ex. index pas encore publié). */
+  function blocStats(vivantsSo) {
+    const tuile = (k, libelle) => C.grosChiffre({ id: `fiche-${k}`, libelle, valeur: '…' });
+    const tuiles = { total: tuile('total', t('fsec.stat_total')), sponsors: tuile('nb-sponsors', t('fsec.stat_sponsors')), recl: tuile('nb-recl', t('fsec.stat_recl')) };
+    const ecrire = (tuile_, valeur, detail) => {
+      const v = tuile_.querySelector('.chiffre-valeur'); if (v) v.textContent = valeur;
+      if (detail) tuile_.append(C.el('span', { class: 'chiffre-detail', text: detail }));
+    };
+    ch.statsClientServeur(id).then((st) => {
+      ecrire(tuiles.total, formatDzd(st.totalDzd));
+      ecrire(tuiles.sponsors, String(st.nbSponsors), vivantsSo ? t('fsec.stat_ouverts', { n: vivantsSo }) : null);
+      ecrire(tuiles.recl, String(st.nbReclamations));
+      if (st.nbReclamations > 0) tuiles.recl.classList.add('ton-alerte');
+    }).catch(() => { for (const x of Object.values(tuiles)) ecrire(x, '—'); });
+    return C.el('div', { class: 'fiche-stats', id: 'fiche-stats' }, tuiles.total, tuiles.sponsors, tuiles.recl);
   }
 
   // ---------------------------------------------------------------------------
@@ -483,16 +655,8 @@ export async function afficher(conteneur, ctx) {
     const carteOuverts = !vivantsSo.length ? boutonOuvert : C.carte({
       id: 'fiche-ouverts', titre: t('so.titre_fiche'),
       enfants: [
-        C.liste(vivantsSo.map((x) => {
-          const p = budgetCourant(x, today);
-          const n = estimeesParSo.get(x.id) ?? 0;
-          return C.ligneCliquable({
-            id: `so-${x.id}`, lien: lienSponsorOuvert(x.id), ton: x.statut === 'actif' ? 'info' : 'alerte',
-            titre: [t(`sponso.plateforme.${x.plateforme}`), p ? t('so.par_jour_court', { budget: C.isoler(formatUsd(p.budgetUsdCents)) }) : null].filter(Boolean).join(' · '),
-            detail: [t('so.depuis', { date: formatDate(x.debut) }), n ? t('so.n_a_confirmer', { n }) : null].filter(Boolean).join(' · '),
-            badge: C.badge(t(`so.statut.${x.statut}`), x.statut === 'actif' ? 'bon' : 'alerte'),
-          });
-        }), { etiquette: t('so.titre_fiche') }),
+        C.liste(vivantsSo.map((x) => carteSponsorOuvert(x, { today, aConfirmer: estimeesParSo.get(x.id) ?? 0, titre: t(`sponso.plateforme.${x.plateforme}`), id: `so-${x.id}` })),
+          { etiquette: t('so.titre_fiche') }),
         boutonOuvert,
       ].filter(Boolean),
     });
@@ -595,7 +759,6 @@ export async function afficher(conteneur, ctx) {
 
     // -- Détails (repliés ; reçus et réclamations lus seulement à l'ouverture) --
     const docs = blocDocuments();
-    const recl = blocReclamations();
     const details = C.blocDetails(t('commun.details'), [
       ...docs.noeuds,
       C.el('dl', { class: 'kv-liste' }, kv(t('fiche.ouverture'), montant(entier(client.soldeOuvertureDzd)))),
@@ -603,18 +766,56 @@ export async function afficher(conteneur, ctx) {
         ? C.bouton({ libelle: t('fiche.ouverture_bouton'), variante: 'secondaire', plein: true, id: 'btn-ouverture', onClick: corrigerOuverture })
         : C.el('p', { class: 'texte-discret', text: t('fiche.ouverture_admin') }),
       client.promesse ? C.bouton({ libelle: t('fiche.promesse_effacer'), variante: 'secondaire', plein: true, id: 'btn-promesse-effacer', onClick: effacerPromesse }) : null,
-      C.el('h3', { class: 'carte-titre', text: t('fiche.reclamations') }), recl.el,
       C.bouton({ libelle: client.archive ? t('fiche.reactiver') : t('fiche.archiver'), variante: client.archive ? 'secondaire' : 'danger', plein: true, id: 'btn-archiver', onClick: basculerArchive }),
     ].filter(Boolean));
-    details.addEventListener('toggle', () => { if (details.open) { docs.demarrer(); recl.demarrer(); } });
+    details.addEventListener('toggle', () => { if (details.open) docs.demarrer(); });
+
+    // -- Onglets (lot 16) : Résumé | Sponsors | Paiements | Réclamations — une section n'est lue qu'à sa 1re ouverture --
+    const sections = {
+      resume: { el: C.el('div', { class: 'pile' }, historique, offres, coordonnees), demarrer: () => {} },
+      sponsors: sectionSponsors(), paiements: sectionPaiements(), reclamations: sectionReclamations(),
+    };
+    const panneaux = {};
+    const boutonsOnglets = {};
+    const choisir = (k) => {
+      ongletActif = k;
+      for (const [cle, b] of Object.entries(boutonsOnglets)) {
+        const oui = cle === k;
+        b.className = b.className.replace(/btn-(principal|secondaire)/, oui ? 'btn-principal' : 'btn-secondaire');
+        b.setAttribute('aria-selected', String(oui));
+        b.tabIndex = oui ? 0 : -1;
+        panneaux[cle].hidden = !oui;
+      }
+      sections[k].demarrer();
+    };
+    const ordre = Object.keys(sections);
+    const onglets = C.el('div', { class: 'fiche-onglets', attrs: { role: 'tablist', 'aria-label': t('fsec.onglets') } },
+      ordre.map((k) => {
+        const b = C.bouton({ libelle: t(`fsec.onglet.${k}`), variante: 'secondaire', plein: true, id: `onglet-${k}`, onClick: () => choisir(k) });
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-controls', `section-${k}`);
+        b.addEventListener('keydown', (ev) => {
+          const pas = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+          if (!pas) return;
+          const sensRtl = document.documentElement.dir === 'rtl' ? -1 : 1;
+          const suivant = ordre[(ordre.indexOf(k) + pas * sensRtl + ordre.length) % ordre.length];
+          choisir(suivant); boutonsOnglets[suivant].focus(); ev.preventDefault();
+        });
+        boutonsOnglets[k] = b;
+        return b;
+      }));
+    for (const k of ordre) {
+      panneaux[k] = C.el('section', { class: 'fiche-section pile', id: `section-${k}`, attrs: { role: 'tabpanel', 'aria-labelledby': `onglet-${k}` } }, sections[k].el);
+    }
 
     C.vider(conteneur).append(...[
       C.titreEcran(t('ecran.fiche_client'), {
         retour: '#/clients',
         sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
       }),
-      chiffre, ecart, ...actions, carteOuverts, historique, offres, coordonnees, details,
+      chiffre, blocStats(vivantsSo.length), ecart, ...actions, carteOuverts, onglets, ...ordre.map((k) => panneaux[k]), details,
     ].filter(Boolean));
+    choisir(sections[ongletActif] ? ongletActif : 'resume');
   }
 
   await charger();

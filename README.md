@@ -34,6 +34,8 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Studio (Clients › Studio) : rendez-vous sans chevauchement, shooting produits, versements = encaissements, alerte « À faire » (⚠ `firestore.rules` modifié : à republier)
 - [x] Champ « Client » unique (taper et choisir dans la même zone, 7 noms puis « Voir plus ») ; Argent : chaque compte équipe ne voit que ce qu'il a encaissé (« Mon encaissé », D21 ; `firestore.rules` et `firestore.indexes.json` inchangés, masquage d'écran)
 - [x] Pagination à curseur (lot 15) : listes de 7, la page suivante n'est LUE qu'au clic (fiche client, Clients, Historique, Argent › Reçu, À vérifier ; totaux par `count()`/`sum()`) (⚠ `firestore.indexes.json` modifié : à republier ; `firestore.rules` inchangé)
+- [x] Fiche client en sections (lot 16) : 3 chiffres en tête (dépensé chez nous, sponsors créés, réclamations, calculés par le serveur), onglets Résumé / Sponsors / Paiements / Réclamations lus à l'ouverture, mêmes chiffres sur chaque ligne de la liste Clients (⚠ `firestore.indexes.json` modifié : à republier ; `firestore.rules` inchangé)
+- [x] Carte résultat (lot 22, style Meta Ads Manager) : état de fin en couleur, 3 chiffres, bandeau d'alerte, carte entière cliquable — fiche › Sponsors, Historique des sponsors, sponsors ouverts
 - [ ] Rapport final
 
 ## Périmètre

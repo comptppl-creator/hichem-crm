@@ -12,7 +12,9 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
-import { entier, formatDzd } from '../core/money.js';
+import { entier, formatDzd, formatUsd } from '../core/money.js';
+import { etatOperation } from '../core/etat-fin.js';
+import { carteResultat } from './carte-resultat.js';
 import { STATUTS, PLATEFORMES, EXECUTANTS } from '../core/constants.js';
 import { PERIODES_HISTORIQUE, LIMITE_LECTURE, debutPeriode, filtrerHistorique, totauxHistorique, clientsFiltres } from '../core/historique.js';
 import { creerPaginateur, pagesMemoire, creerFlux } from '../core/pagination-curseur.js';
@@ -20,25 +22,29 @@ import { listeCurseur } from './pagination.js';
 import { estIndexManquant } from '../data/outils.js';
 import { lienFiche } from './clients-commun.js';
 
-const TON_STATUT = { en_attente: 'alerte', lance: 'info', verifie: 'info', probleme: 'danger', termine: 'bon' };
-
 /** Une fonction de rendu par type de ligne (`item.type`, « sponsoring » par défaut). */
 const LIGNES = {
-  sponsoring: (o, { clientsParId }) => {
+  // Lot 22 : carte résultat (état de fin, 3 chiffres, bandeau dette) ; toute la carte mène à la fiche client.
+  sponsoring: (o, { clientsParId, today }) => {
     const c = clientsParId.get(o.clientId);
     const solde = entier(c?.soldeDzd);
-    const detail = [
-      o.libelle ? t('histo.offre', { offre: o.libelle }) : null,
-      o.plateforme ? t(`plateforme.${o.plateforme}`) : null,
-      C.isoler(formatDzd(entier(o.prixDzd))), formatDate(o.date),
-      o.executePar ? t('histo.par', { membre: C.libelleExecutant(o.executePar) }) : null,
-      o.verifiePar ? t('histo.verifie_par', { membre: C.libelleExecutant(o.verifiePar) }) : null,
-      c ? (solde > 0 ? t('histo.reste', { montant: C.isoler(formatDzd(solde)) }) : t('histo.client_a_jour')) : null,
-    ].filter(Boolean).join(' · ');
-    return C.ligneCliquable({
-      id: `histo-${o.id}`, titre: c?.nom ?? o.clientNom ?? '—', detail,
-      ton: o.statut === 'probleme' ? 'danger' : undefined, lien: o.clientId ? lienFiche(o.clientId) : undefined,
-      badge: C.badge(t(`statut.${o.statut}`), TON_STATUT[o.statut] ?? 'neutre'),
+    let bandeau = null;
+    if (o.statut === 'probleme') bandeau = { texte: o.erreur?.motif || t('statut.probleme'), ton: 'danger' };
+    else if (c) bandeau = solde > 0 ? { texte: t('fsec.dette', { montant: C.isoler(formatDzd(solde)) }), ton: 'alerte' } : { texte: t('histo.client_a_jour'), ton: 'bon' };
+    return carteResultat({
+      id: `histo-${o.id}`, lien: o.clientId ? lienFiche(o.clientId) : undefined, etat: etatOperation(o, today),
+      titre: c?.nom ?? o.clientNom ?? '—', statut: t(`statut.${o.statut}`),
+      sousTitre: [
+        o.plateforme ? t(`plateforme.${o.plateforme}`) : null, o.libelle ? t('histo.offre', { offre: o.libelle }) : null, formatDate(o.date),
+        o.executePar ? t('histo.par', { membre: C.libelleExecutant(o.executePar) }) : null,
+        o.verifiePar ? t('histo.verifie_par', { membre: C.libelleExecutant(o.verifiePar) }) : null,
+      ].filter(Boolean).join(' · '),
+      chiffres: [
+        { valeur: C.isoler(formatDzd(entier(o.prixDzd))), libelle: t('fsec.prix') },
+        { valeur: C.isoler(formatUsd(entier(o.budgetUsdCents))), libelle: t('fsec.budget') },
+        { valeur: t('fsec.jours_n', { n: entier(o.dureeJours) }), libelle: t('fsec.duree') },
+      ],
+      bandeau,
     });
   },
 };
@@ -50,7 +56,7 @@ export async function afficher(conteneur, ctx) {
 
   const zoneTotaux = C.el('div', { class: 'pile', id: 'histo-totaux' });
   const zoneListe = C.el('div', { class: 'pile' });
-  let contexteLignes = { clientsParId: new Map() };
+  let contexteLignes = { clientsParId: new Map(), today: ctx.today() };
   let numero = 0;
 
   const select = (nom, libelle, valeurs, lib, id) => {
@@ -71,7 +77,7 @@ export async function afficher(conteneur, ctx) {
       etat.M = M;
       if (!etat.clients) etat.clients = (await ch.chargerClients()).clients;
       if (!actif) return;
-      contexteLignes = { clientsParId: new Map(etat.clients.map((c) => [c.id, c])) };
+      contexteLignes = { clientsParId: new Map(etat.clients.map((c) => [c.id, c])), today: ctx.today() };
       await rafraichir();
     } catch (e) {
       if (!actif) return;

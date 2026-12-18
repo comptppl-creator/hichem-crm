@@ -108,7 +108,7 @@ describe('Sponsor ouvert (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     // Fiche client : carte « Sponsors ouverts » + ligne d'historique
     await page.evaluate(() => { location.hash = '#/clients/cli_a'; });
     await page.getByRole('heading', { level: 1, name: 'Fiche client' }).waitFor();
-    await page.locator('#fiche-ouverts').getByText('Actif', { exact: true }).waitFor();
+    await page.locator('#fiche-ouverts .carte-res-sous').getByText(/^Actif •/).waitFor();
     await page.locator(`#h-${so.id}`).getByText('Sponsor ouvert').waitFor();
     await controlesMiseEnPage(page);
     assert.deepEqual(erreurs, []);
@@ -150,7 +150,7 @@ describe('Sponsor ouvert (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     // Clients › Ouverts
     await page.evaluate(() => { location.hash = '#/clients?filtre=ouverts'; });
     await page.locator('#sponsors-ouverts').waitFor();
-    assert.equal(await page.locator('#sponsors-ouverts .ligne').count(), 2);
+    assert.equal(await page.locator('#sponsors-ouverts .carte-res').count(), 2, 'lot 22 : une carte résultat par sponsor ouvert');
     await controlesMiseEnPage(page);
 
     // Formulaire « Ouvert » côté équipe : taux en lecture seule

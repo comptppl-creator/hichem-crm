@@ -82,10 +82,13 @@ describe('Pagination à curseur (navigateur + émulateurs)', { skip: SAUTER, tim
     const apres = await lectures(page);
     assert.equal(apres.operations - l.operations, 8, 'la page 2 de l’historique n’est lue qu’au clic');
     assert.equal(solde((await page.locator('#histo-fiche-liste .ligne').allTextContents())[13]), 17000);
-    // « Détails » ouvert → les réclamations et les reçus se lisent (une page)
+    // « Détails » ouvert → les reçus se lisent (une page)
     await page.locator('details.details summary').last().click();
     await page.locator('#docs-liste .liste-item').first().waitFor();
     assert.equal(await items(page, 'docs'), 7);
+    // Lot 16 : les réclamations ont leur onglet, lues seulement à son ouverture
+    assert.equal((await lectures(page)).reclamations ?? 0, 0);
+    await page.locator('#onglet-reclamations').click();
     await page.locator('#recl-liste').getByText('Aucune', { exact: false }).waitFor();
 
     // -- Historique des sponsors : 30 sponsorings de la période, 8 lus -----------------------------

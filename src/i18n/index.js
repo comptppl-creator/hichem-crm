@@ -47,10 +47,12 @@ import arAlertes from './ar.alertes.js';
 import arSections from './ar.sections.js';
 import frStudio from './fr.studio.js';
 import arStudio from './ar.studio.js';
+import frCartes from './fr.cartes.js';
+import arCartes from './ar.cartes.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

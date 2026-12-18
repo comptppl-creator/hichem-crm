@@ -16,6 +16,7 @@
 // 8 fiches lues à l'ouverture, 7 de plus au clic ; nombre compté par le serveur). Filtre Dettes → seulement les
 // clients qui doivent (chargerClientsNonSoldes). Recherche, « À renouveler », « Ouverts » → liste complète des
 // clients lue une fois au premier besoin (la recherche par nom se fait en mémoire). Affichage toujours 7 par 7.
+// Lot 16 : chaque ligne affichée montre « Dépensé · sponsors · réclamations » (count()/sum() du serveur, statsClientServeur).
 // Écritures : data/metier (creerClient, modifierClient, noterRelance).
 // =============================================================================
 import * as C from './composants.js';
@@ -54,6 +55,7 @@ export async function afficher(conteneur, ctx) {
   if (ctx.route?.params?.vue === 'studio') return (await import('./clients-studio.js')).afficher(conteneur, ctx);
   let actif = true;
   const etat = {
+    stats: new Map(),
     clients: null, dettes: null, ch: null, metier: null, liste: null, numero: 0,
     filtre: FILTRES.includes(ctx.route?.params?.filtre) ? ctx.route.params.filtre : 'tous',
     tri: null, recherche: '', archives: false, operations: null, ouverts: null, vueOuverts: null,
@@ -265,10 +267,28 @@ export async function afficher(conteneur, ctx) {
       c.telephone || null,
       c.promesse && c.promesse.date ? t('clients.promesse_court', { montant: C.isoler(formatDzd(entier(c.promesse.montantDzd))), date: C.varsLisibles({ date: c.promesse.date }).date }) : null,
     ].filter(Boolean).join(' · ');
-    return C.ligneCliquable({
+    const l = C.ligneCliquable({
       id: `client-${c.id}`, titre: c.nom, detail: detail || undefined, ton: s > 0 ? 'danger' : s < 0 ? 'bon' : undefined,
       lien: lienFiche(c.id), badge: badgeSolde(c),
       action: c.archive ? { libelle: t('clients.reactiver'), onClick: () => reactiver(c) } : undefined,
+    });
+    ajouterStats(l, c.id);
+    return l;
+  }
+
+  /**
+   * Lot 16 : « Dépensé · sponsors · réclamations » sous le nom, calculé par le serveur (count()/sum()) seulement pour
+   * les lignes affichées, une fois par client et par visite de l'écran (aucune opération téléchargée).
+   */
+  function ajouterStats(ligneEl, clientId) {
+    if (!etat.ch?.statsClientServeur) return;
+    const zone = C.el('span', { class: 'ligne-stats', data: { stats: clientId } });
+    ligneEl.querySelector('.ligne-textes')?.append(zone);
+    let p = etat.stats.get(clientId);
+    if (!p) { p = etat.ch.statsClientServeur(clientId).catch(() => null); etat.stats.set(clientId, p); }
+    p.then((st) => {
+      if (!st) { zone.remove(); return; }
+      zone.textContent = t('clients.stats_ligne', { montant: C.isoler(formatDzd(st.totalDzd)), n: st.nbSponsors, r: st.nbReclamations });
     });
   }
 

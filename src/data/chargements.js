@@ -10,6 +10,7 @@ import { lignesEnDette } from '../core/sponsors-ouverts.js';
 import { estErreurMetier } from '../core/erreurs.js';
 import { lecteurFirestore, fluxFirestore, totaux } from './pagination-curseur.js';
 import { comparerRecentsDabord, creerFlux, enchainerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
+import { requetesStatsClient, statsClient } from '../core/etat-fin.js';
 
 function sansDoublons(...listes) {
   const m = new Map();
@@ -180,15 +181,39 @@ export async function chargerEnteteFiche(clientId) {
  * Index composé (clientId, date ↓, createdAt ↓) ; s'il n'est pas publié : lecture simple `clientId ==` puis tri ici.
  * Réclamations : (clientId, date ↓), index existant. Chaque document porte `__col` (nom de sa collection).
  * `options.filtre` : filtre local (ex. sponsorings en problème écartés).
+ * `options.du` ('AAAA-MM-JJ', lot 16) : seulement à partir de ce jour (`date >=`, même index : inégalité sur le 1er tri).
  */
-export function fluxClient(col, clientId, options = {}) {
+export function fluxClient(col, clientId, { du = null, ...options } = {}) {
   const where = [['clientId', '==', clientId]];
+  const periode = du ? [...where, ['date', '>=', du]] : where;
   const orderBy = col === 'reclamations' ? [['date', 'desc']] : [['date', 'desc'], ['createdAt', 'desc']];
-  const lire = lecteurFirestore(col, { where, orderBy, repli: { where, trier: (l) => [...l].sort(comparerRecentsDabord) } });
+  const trier = (l) => [...l].filter((x) => !du || String(x.date ?? '') >= du).sort(comparerRecentsDabord);
+  const lire = lecteurFirestore(col, { where: periode, orderBy, repli: { where, trier } });
   return creerFlux(async (n) => {
     const r = await lire(n);
     return { ...r, docs: r.docs.map((x) => ({ ...x, __col: col })) };
   }, options);
+}
+
+/**
+ * Les 3 chiffres d'un client (lot 16) : total dépensé, sponsors créés, réclamations — count()/sum() côté serveur
+ * (core/etat-fin.requetesStatsClient), aucun document lu. Index (clientId, statut) pour la somme.
+ * Lève l'erreur traduite (l'écran affiche « — ») ; un refus de lecture des réclamations compte 0.
+ */
+export async function statsClientServeur(clientId) {
+  const q = requetesStatsClient(clientId);
+  const lire = (r) => totaux(r.collection, r.where, { sommes: r.sommes });
+  const [operations, realises, reclamations] = await Promise.all([
+    lire(q.operations), lire(q.realises),
+    lire(q.reclamations).catch((e) => { if (estErreurMetier(e) && e.code === 'refuse') return { n: 0 }; throw e; }),
+  ]);
+  return statsClient({ operations, realises, reclamations });
+}
+
+/** Total encaissé d'un client sur une période (`sum(montantDzd)`, index (clientId, date)). */
+export async function totalEncaisseClient(clientId, du = null) {
+  const where = [['clientId', '==', clientId], ...(du ? [['date', '>=', du]] : [])];
+  return totaux('encaissements', where, { sommes: ['montantDzd'] });
 }
 
 export async function chargerCaisses(reglages) {

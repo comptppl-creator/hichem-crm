@@ -10,7 +10,31 @@ import { t, formatDate } from '../i18n/index.js';
 import { entier, formatDzd, formatUsd } from '../core/money.js';
 import { normaliser } from '../core/text.js';
 import { budgetCourant } from '../core/sponsors-ouverts.js';
+import { estJour, joursEntre } from '../core/dates.js';
+import { etatSponsorOuvert } from '../core/etat-fin.js';
 import { lienSponsorOuvert, modaleSaisie, saisieUsd } from './clients-commun.js';
+import { carteResultat } from './carte-resultat.js';
+import { listePaginee } from './pagination.js';
+
+/**
+ * Carte résultat d'un sponsor ouvert (lot 22) : état (En cours / N jours restants / Terminé), budget du jour,
+ * jours de diffusion, jours à confirmer ; toute la carte mène à l'écran du sponsor. Fiche client et « Ouverts ».
+ */
+export function carteSponsorOuvert(x, { today, aConfirmer = 0, titre, sousTitre, id }) {
+  const p = budgetCourant(x, today);
+  const finVue = estJour(x.fin) && x.fin < today ? x.fin : today;
+  const jours = estJour(x.debut) && estJour(today) && x.debut <= today ? joursEntre(x.debut, finVue) + 1 : 0;
+  return carteResultat({
+    id, lien: lienSponsorOuvert(x.id), etat: etatSponsorOuvert(x, today), titre,
+    statut: t(`so.statut.${x.statut}`), sousTitre: sousTitre ?? t('so.depuis', { date: formatDate(x.debut) }),
+    chiffres: [
+      { valeur: p ? C.isoler(formatUsd(p.budgetUsdCents)) : '—', libelle: t('fsec.par_jour') },
+      { valeur: String(jours), libelle: t('fsec.jours_diffusion') },
+      { valeur: String(aConfirmer), libelle: t('fsec.a_confirmer'), ton: aConfirmer ? 'alerte' : undefined },
+    ],
+    bandeau: aConfirmer ? { texte: t('so.n_a_confirmer', { n: aConfirmer }), ton: 'alerte' } : null,
+  });
+}
 
 export const LIEN_CONFIRMER = '#/clients?filtre=ouverts&vue=confirmer';
 
@@ -25,23 +49,19 @@ export function sectionOuverts(ctx, donnees, { recherche = '' } = {}) {
     .filter((s) => !q || normaliser(nomDe(s)).includes(q))
     .sort((a, b) => String(nomDe(a)).localeCompare(String(nomDe(b))) || (a.debut < b.debut ? 1 : -1));
   const total = [...estimees.values()].reduce((a, b) => a + b, 0);
-  const lignes = liste.map((s) => {
-    const p = budgetCourant(s, ctx.today());
-    const n = estimees.get(s.id) ?? 0;
-    return C.ligneCliquable({
-      id: `ouvert-${s.id}`, lien: lienSponsorOuvert(s.id), ton: s.statut === 'actif' ? 'info' : 'alerte',
-      titre: [nomDe(s), t(`sponso.plateforme.${s.plateforme}`)].filter(Boolean).join(' — '),
-      detail: [p ? t('so.par_jour_court', { budget: C.isoler(formatUsd(p.budgetUsdCents)) }) : null,
-        t('so.depuis', { date: formatDate(s.debut) }), n ? t('so.n_a_confirmer', { n }) : null].filter(Boolean).join(' · '),
-      badge: C.badge(t(`so.statut.${s.statut}`), s.statut === 'actif' ? 'bon' : 'alerte'),
-    });
+  const today = ctx.today();
+  const rendre = (s) => carteSponsorOuvert(s, {
+    today, aConfirmer: estimees.get(s.id) ?? 0, id: `ouvert-${s.id}`, titre: nomDe(s) || t(`sponso.plateforme.${s.plateforme}`),
+    sousTitre: [t(`sponso.plateforme.${s.plateforme}`), t('so.depuis', { date: formatDate(s.debut) })].join(' · '),
   });
+  // Liste bornée (sponsors vivants, déjà en mémoire) : 7 à la fois.
+  const lp = listePaginee({ id: 'ouverts', items: liste, rendreLigne: rendre, etiquette: t('so.liste_titre', { n: liste.length }),
+    vide: C.etatVide({ titre: t('so.liste_vide'), texte: t('so.liste_vide_texte'), icone: 'vide' }) });
   return C.carte({
     id: 'sponsors-ouverts', titre: t('so.liste_titre', { n: liste.length }), sousTitre: t('so.liste_aide'),
     enfants: [
       total ? C.lienBouton({ libelle: t('so.confirmer_jours', { n: total }), lien: LIEN_CONFIRMER, variante: 'principal', plein: true, id: 'btn-vue-confirmer' }) : null,
-      C.liste(lignes, { etiquette: t('so.liste_titre', { n: liste.length }),
-        vide: C.etatVide({ titre: t('so.liste_vide'), texte: t('so.liste_vide_texte'), icone: 'vide' }) }),
+      lp.el,
     ].filter(Boolean),
   });
 }
