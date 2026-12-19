@@ -656,3 +656,9 @@ select[size] { height: auto; }
 .fiche-onglets .btn { padding-inline: 8px; }
 .fiche-section[hidden] { display: none; }
 .ligne-stats { color: var(--primaire-fonce); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+
+/* Portail « Suivi client » (lot 19) : page publique tracking.html et lien sur la fiche client. */
+.tracking { max-width: 640px; padding-bottom: calc(32px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16px; }
+.tracking-entete { flex-wrap: wrap; }
+.suivi-lien { margin: 0; font-weight: 600; overflow-wrap: anywhere; word-break: break-all; user-select: all; }
+.suivi-apercu-liste { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.25rem; overflow-wrap: anywhere; }

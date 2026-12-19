@@ -904,6 +904,12 @@ service cloud.firestore {
               'statutPlateforme', 'budgetType', 'budgetCents', 'devise', 'depenseCents', 'resultats', 'typeResultat',
               'periodeDu', 'periodeAu', 'collecteLe', 'creneau', 'qualite', 'erreur', 'source', 'createdAt', 'createdBy'];
     }
+    // Type de résultat : LISTE FERMÉE (core/observations-pub.TYPES_RESULTAT). C'est une clé traduite par la page publique
+    // du portail (lot 19) : jamais un texte libre qu'un assistant compromis pourrait faire lire au client.
+    function TYPES_RESULTAT() {
+      return ['messages', 'clics', 'prospects', 'achats', 'vues', 'interactions', 'abonnes', 'couverture', 'impressions',
+              'installations', 'autre'];
+    }
     function idExterneOuNull(v) { return v == null || (v is string && v.matches('^[A-Za-z0-9_.:-]{1,64}$')); }
     function centsObsOuNull(v) { return v == null || (v is int && v >= 0 && v <= 100000000000); }
     // Début (ms UTC) du créneau 'AAAAMMJJHH' d'Alger (UTC+1 fixe).
@@ -931,7 +937,7 @@ service cloud.firestore {
           && d.devise is string && d.devise.matches('^[A-Z]{3}$')
           && d.qualite in ['complete', 'partielle', 'periodee', 'erreur']
           && (d.qualite != 'erreur' || (d.budgetCents == null && d.depenseCents == null && d.resultats == null))
-          && (d.get('typeResultat', null) == null || texte(d.typeResultat, 40))
+          && (d.get('typeResultat', null) == null || d.typeResultat in TYPES_RESULTAT())
           && (d.get('erreur', null) == null || texte(d.erreur, 300))
           && estJour(d.periodeDu) && estJour(d.periodeAu) && d.periodeDu <= d.periodeAu
           && d.periodeAu <= jourCreneau(d.creneau)
@@ -1087,6 +1093,86 @@ service cloud.firestore {
                    && nouv().dureeDefautMin is int && nouv().dureeDefautMin >= 15 && nouv().dureeDefautMin <= 720
                    && nouv().unParJour is bool
                    && nouv().updatedBy == request.auth.uid && ms(nouv().updatedAt);
+    }
+
+    // =====================================================================
+    // Portail « Tracking client » (lot 19, ARCHITECTURE « Portail Tracking client », D24).
+    //  - trackingPublic/{code} : projection destinée au client (liste blanche stricte, core/tracking.projeterPourClient).
+    //    Lecture par `get` SEULEMENT, par n'importe qui (même sans compte) et seulement si elle est active ;
+    //    `list` interdit à TOUS (aucune énumération ni requête par champ) ; code = 128 bits aléatoires (≥ 22 car.).
+    //    Écriture : équipe et admin ; seul l'admin révoque (actif → false, contenu vidé) ; une révocation est DÉFINITIVE
+    //    (renouveler = nouveau code) ; suppression interdite à TOUS : la projection révoquée sert de pierre tombale.
+    //  - trackingLiens/{clientId} : correspondance client → code (jamais dans le document public) ; `get` équipe et admin,
+    //    `list` admin seulement (un employé ne récupère pas tous les codes d'un coup) ; suppression admin seulement si la
+    //    projection associée est révoquée ou inexistante (jamais de projection active orpheline).
+    //  Aucun rate limiting possible ici : la protection d'un lien repose sur l'entropie du code. Les règles ne vérifient que
+    //  la FORME du code ; son entropie (128 bits) dépend de l'application (core/tracking.genererCode), pas des règles.
+    // =====================================================================
+    function reCodeTracking() { return '^[A-Za-z0-9_-]{22,64}$'; }
+    function champsSponsorTracking() {
+      return ['ref', 'plateforme', 'statut', 'debut', 'fin', 'dureeJours', 'devise', 'budget', 'budgetType',
+              'depense', 'depenseEstimee', 'restant', 'tauxDzd', 'resultats', 'typeResultat', 'depensePlateforme',
+              'budgetPlateforme', 'devisePlateforme', 'periodeDu', 'periodeAu', 'fraicheur', 'observeLe'];
+    }
+    // Coût : une évaluation est plafonnée à 1 000 expressions et chaque accès à un champ en coûte plusieurs ; vérifier
+    // les 22 champs de chaque sponsor dépasse ce plafond dès 2 sponsors. Les règles garantissent donc la FORME
+    // (aucun champ en plus ni en moins à la racine et dans chaque sponsor, au plus 8 sponsors, textes libres bornés,
+    // devise, statut et typeResultat fermés) ; les autres valeurs sont validées par core/tracking.validerProjection avant l'écriture.
+    // La liste des champs est construite UNE fois (paramètre) et « size() == 22 && hasOnly » remplace « hasAll && hasOnly ».
+    function sponsorTrValide(s, ch) {
+      return s is map && s.size() == 22 && s.keys().hasOnly(ch)
+          && s.ref is string && s.ref.size() <= 80
+          && (s.typeResultat == null || s.typeResultat in TYPES_RESULTAT())
+          && s.devise in ['DZD', 'USD'] && s.statut in ['en_cours', 'a_lancer', 'arrete', 'termine'];
+    }
+    // Les règles ne bouclent pas : chacun des 8 emplacements possibles est vérifié.
+    function sponsorTrA(l, i, ch) { return l.size() <= i || sponsorTrValide(l[i], ch); }
+    function trackingValide(d) {
+      let ch = champsSponsorTracking();
+      return d.size() == 6 && d.keys().hasOnly(['v', 'actif', 'client', 'sponsors', 'autres', 'publieLe'])
+          && d.v == 1 && d.actif is bool && texte(d.client, 60)
+          && d.autres is int && d.autres >= 0 && d.autres <= 1000 && ms(d.publieLe)
+          && d.sponsors is list && d.sponsors.size() <= 8
+          && (d.actif == true || (d.sponsors.size() == 0 && d.client == '' && d.autres == 0))
+          && sponsorTrA(d.sponsors, 0, ch) && sponsorTrA(d.sponsors, 1, ch) && sponsorTrA(d.sponsors, 2, ch)
+          && sponsorTrA(d.sponsors, 3, ch) && sponsorTrA(d.sponsors, 4, ch) && sponsorTrA(d.sponsors, 5, ch)
+          && sponsorTrA(d.sponsors, 6, ch) && sponsorTrA(d.sponsors, 7, ch);
+    }
+    match /trackingPublic/{code} {
+      // `resource == null` (code inexistant) et révoqué : même refus, aucune différence observable.
+      allow get: if (resource != null && resource.data.get('actif', false) == true) || estEquipe();
+      allow list: if false;
+      allow create: if estEquipe() && code.matches(reCodeTracking()) && trackingValide(nouv()) && nouv().actif == true;
+      allow update: if estEquipe() && trackingValide(nouv()) && anc().actif == true
+                    && (nouv().actif == true || estAdmin());
+      allow delete: if false;
+    }
+
+    function cheminTrPublic(code) { return /databases/$(database)/documents/trackingPublic/$(code); }
+    function lienTrValide(d) {
+      let ch = ['code', 'actif', 'creeLe', 'majLe', 'majPar'];
+      return d.keys().hasAll(ch) && d.keys().hasOnly(ch)
+          && d.code is string && d.code.matches(reCodeTracking()) && d.actif is bool
+          && ms(d.creeLe) && ms(d.majLe) && d.majPar == request.auth.uid;
+    }
+    // Un lien actif pointe vers une projection active écrite (ou déjà présente) après le lot.
+    function lienTrPublie(d) {
+      return d.actif == false
+          || (existsAfter(cheminTrPublic(d.code)) && getAfter(cheminTrPublic(d.code)).data.actif == true);
+    }
+    // Code changé ou lien désactivé : l'ancienne projection est révoquée (ou absente) après le lot.
+    function ancienTrRevoque(n, a) {
+      return (n.code == a.code && n.actif == a.actif)
+          || !existsAfter(cheminTrPublic(a.code)) || getAfter(cheminTrPublic(a.code)).data.actif == false;
+    }
+    match /trackingLiens/{clientId} {
+      allow get: if estEquipe();
+      allow list: if estAdmin();
+      allow create: if estEquipe() && lienTrValide(nouv()) && nouv().actif == true
+                    && exists(cheminClient(clientId)) && lienTrPublie(nouv());
+      allow update: if estEquipe() && lienTrValide(nouv()) && lienTrPublie(nouv()) && ancienTrRevoque(nouv(), anc())
+                    && (estAdmin() || (anc().actif == true && changes().hasOnly(['majLe', 'majPar'])));
+      allow delete: if estAdmin() && (!exists(cheminTrPublic(anc().code)) || get(cheminTrPublic(anc().code)).data.actif == false);
     }
 
     // Tout le reste est interdit.

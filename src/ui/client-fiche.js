@@ -19,6 +19,7 @@
 // chargements.statsClientServeur) ; puis 4 onglets courts : Résumé (historique, offres, coordonnées), Sponsors (cartes
 // résultat, filtres période + statut), Paiements (période + total du serveur), Réclamations (période + statut). Chaque
 // onglet ne lit ses 7 premières lignes qu'à sa première ouverture ; la suite seulement au clic (curseur).
+// Lot 19 : bouton « Suivi client » (ui/suivi-client.js) : lien public de suivi, republié à l'ouverture de la fiche.
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
@@ -31,6 +32,7 @@ import { campagne } from '../core/operations.js';
 import { PERIODES_HISTORIQUE, debutPeriode } from '../core/historique.js';
 import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
+import { blocSuiviClient } from './suivi-client.js';
 import {
   ancienneteJours, tranche, historiqueClient, controleEncaissement, soldeClient, doublonEncaissement, ligneHistorique, soldesDepuisFin,
 } from '../core/debts.js';
@@ -634,6 +636,9 @@ export async function afficher(conteneur, ctx) {
       if (calcul !== solde) zoneEcart.append(C.el('p', { class: 'texte-discret', id: 'fiche-ecart', text: t('fiche.ecart_solde', { stocke: montant(solde), calcule: montant(calcul) }) }));
     };
 
+    // -- Suivi client (lot 19) : lien public en lecture seule, republié à l'ouverture (15 min au plus) -------
+    const suivi = blocSuiviClient(ctx, { client, base: { client, sponsorsOuverts, lignesSo: d.lignesSo ?? [] } });
+
     // -- Boutons --------------------------------------------------------------
     const actions = [
       C.bouton({ libelle: t('fiche.encaisser'), icone: 'argent', taille: 'geant', plein: true, id: 'btn-encaisser', onClick: encaisser }),
@@ -643,7 +648,9 @@ export async function afficher(conteneur, ctx) {
           onClick: async () => { if (await relancerClient(ctx, client, metier)) await charger(); } }) : null,
         C.bouton({ libelle: t('fiche.promesse_bouton'), variante: 'secondaire', plein: true, id: 'btn-promesse', onClick: promesse }),
         C.bouton({ libelle: t('fiche.vente_bouton'), variante: 'secondaire', plein: true, id: 'btn-vente', onClick: vendre }),
-        C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier })),
+        C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier }),
+        suivi.bouton),
+      suivi.zone,
     ];
 
     // -- Sponsors ouverts (D20) -----------------------------------------------
@@ -816,6 +823,7 @@ export async function afficher(conteneur, ctx) {
       chiffre, blocStats(vivantsSo.length), ecart, ...actions, carteOuverts, onglets, ...ordre.map((k) => panneaux[k]), details,
     ].filter(Boolean));
     choisir(sections[ongletActif] ? ongletActif : 'resume');
+    suivi.demarrerAuto();
   }
 
   await charger();

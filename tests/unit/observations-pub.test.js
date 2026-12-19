@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CHAMPS_OBS, CHAMPS_OBLIGATOIRES_OBS, STATUTS_PLATEFORME, QUALITES_OBS, MAX_CENTS_OBS,
+  CHAMPS_OBS, CHAMPS_OBLIGATOIRES_OBS, STATUTS_PLATEFORME, QUALITES_OBS, MAX_CENTS_OBS, TYPES_RESULTAT,
   creneauDe, msCreneau, idObservation, creneauPrevu, dernierCreneauAttendu, validerObservation, fraicheur,
   budgetCrm, comparerBudget, depenseCrmSponsorOuvert, comparerDepense, formatMontantDevise,
   derniereParSponsor, problemesConfirmes, trierObservations,
@@ -162,7 +162,16 @@ test('validerObservation : qualité « erreur » ⇒ aucun chiffre ; message d\'
   assert.ok(codes(validerObservation(obs({ qualite: 'erreur' }), { now: NOW })).includes('qualite:chiffres_interdits'));
   assert.equal(validerObservation(obs({ qualite: 'erreur', budgetType: null, budgetCents: null, depenseCents: null, resultats: null, erreur: 'Délai dépassé' }), { now: NOW }).ok, true);
   assert.ok(codes(validerObservation(obs({ erreur: 'x'.repeat(301) }), { now: NOW })).includes('erreur:trop_long'));
-  assert.ok(codes(validerObservation(obs({ typeResultat: 'x'.repeat(41) }), { now: NOW })).includes('typeResultat:trop_long'));
+  assert.ok(codes(validerObservation(obs({ typeResultat: 'x'.repeat(41) }), { now: NOW })).includes('typeResultat:valeur_invalide'));
+});
+
+test('validerObservation : typeResultat dans une LISTE FERMÉE (jamais de texte libre publiable chez le client)', () => {
+  assert.ok(TYPES_RESULTAT.length >= 5 && TYPES_RESULTAT.includes('messages') && TYPES_RESULTAT.includes('autre'));
+  for (const k of TYPES_RESULTAT) assert.equal(validerObservation(obs({ typeResultat: k }), { now: NOW }).ok, true, k);
+  for (const x of ['Appelez le 0555 00 00 00', 'Messages', 'messages ', 'promo -50%', '', 42]) {
+    assert.ok(codes(validerObservation(obs({ typeResultat: x }), { now: NOW })).includes('typeResultat:valeur_invalide'), String(x));
+  }
+  assert.equal(validerObservation(obs({ typeResultat: null }), { now: NOW }).ok, true);
 });
 
 test('validerObservation : métadonnées (createdBy texte, createdAt instant plausible)', () => {

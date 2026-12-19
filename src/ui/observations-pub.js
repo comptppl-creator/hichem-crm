@@ -15,7 +15,7 @@ import { jourDe } from '../core/dates.js';
 import { carteResultat } from './carte-resultat.js';
 import { listeCurseur } from './pagination.js';
 import {
-  fraicheur, budgetCrm, comparerBudget, comparerDepense, depenseCrmSponsorOuvert, formatMontantDevise, STATUTS_PROBLEME,
+  fraicheur, budgetCrm, comparerBudget, comparerDepense, depenseCrmSponsorOuvert, formatMontantDevise, STATUTS_PROBLEME, TYPES_RESULTAT,
 } from '../core/observations-pub.js';
 
 const TON_FRAICHEUR = { a_jour: 'bon', perime: 'alerte', jamais: 'neutre' };
@@ -24,6 +24,8 @@ const signe = (cents, devise) => C.isoler(`${cents > 0 ? '+' : ''}${formatMontan
 const quand = (o) => (Number.isSafeInteger(o?.collecteLe) ? { date: formatDate(jourDe(o.collecteLe)), heure: formatHeure(o.collecteLe) } : { date: '—', heure: '' });
 const periode = (o) => (o.periodeDu === o.periodeAu ? formatDate(o.periodeDu) : t('obs.periode_v', { du: formatDate(o.periodeDu), au: formatDate(o.periodeAu) }));
 const libelleBudget = (o) => (o.budgetType ? t(`obs.budget.${o.budgetType}`) : t('obs.budget.inconnu'));
+/** Clé de la liste fermée traduite ; une ancienne observation au texte libre reste lisible telle quelle (CRM interne). */
+const typeObs = (o) => (TYPES_RESULTAT.includes(o.typeResultat) ? t(`track.type.${o.typeResultat}`) : (o.typeResultat || null));
 const nombre = (n) => (Number.isSafeInteger(n) ? String(n) : '—');
 
 /** Texte d'une comparaison {comparable, ecart, motif} (budget ou dépense). */
@@ -58,7 +60,7 @@ export function sectionObservations(ctx, { sponsor, sponsorType = 'ouvert', lign
       o.annonceId ? [t('obs.d.annonce'), o.annonceId] : null,
       [libelleBudget(o), montant(o.budgetCents, o.devise)],
       [t('obs.d.depense', { periode: periode(o) }), montant(o.depenseCents, o.devise)],
-      [t('obs.d.resultats'), [nombre(o.resultats), o.typeResultat].filter(Boolean).join(' ')],
+      [t('obs.d.resultats'), [nombre(o.resultats), typeObs(o)].filter(Boolean).join(' ')],
       [t('obs.d.devise'), o.devise],
       [t('obs.d.collecte'), t('obs.collecte_le', q)],
       [t('obs.d.qualite'), t(`obs.qualite.${o.qualite}`)],
@@ -105,7 +107,7 @@ export function sectionObservations(ctx, { sponsor, sponsorType = 'ouvert', lign
       chiffres: [
         { valeur: formatMontantDevise(o.budgetCents, o.devise), libelle: libelleBudget(o), ton: 'info' },
         { valeur: formatMontantDevise(o.depenseCents, o.devise), libelle: t('obs.depense', { periode: periode(o) }) },
-        { valeur: nombre(o.resultats), libelle: o.typeResultat || t('obs.resultats') },
+        { valeur: nombre(o.resultats), libelle: typeObs(o) || t('obs.resultats') },
       ],
       bandeau: budget,
       onClick: () => detail(o),

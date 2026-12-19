@@ -26,6 +26,8 @@ test('admin : crée une observation (source admin)', async () => {
 test('assistant : facultatifs typeResultat et erreur acceptés ; qualité erreur sans chiffres', async () => {
   const d = observationPub(U.assistant, { typeResultat: 'messages', erreur: null });
   await ok(creer(U.assistant, chemin(d), d));
+  const d2 = observationPub(U.assistant, { typeResultat: 'achats', erreur: null });
+  await ok(creer(U.assistant, chemin(d2), d2));
   const e = observationPub(U.assistant, { qualite: 'erreur', budgetType: null, budgetCents: null, depenseCents: null, resultats: null, erreur: 'Délai dépassé' });
   await ok(creer(U.assistant, chemin(e), e));
 });
@@ -74,6 +76,8 @@ test('refusé : listes fermées et formats (plateforme, statut, type, devise, qu
     { plateforme: 'snap' }, { statutPlateforme: 'supprime' }, { sponsorType: 'client' }, { budgetType: 'mensuel' },
     { devise: 'usd' }, { devise: 'USDT' }, { qualite: 'bonne' }, { campagneId: 'a b' }, { compteExterne: 'x'.repeat(65) },
     { comptePubId: 'a/b' }, { typeResultat: 'x'.repeat(41) }, { erreur: 'x'.repeat(301) },
+    // typeResultat : liste fermée (il peut être publié chez le client) — jamais de texte libre, même court
+    { typeResultat: 'Appelez le 0555 00 00 00' }, { typeResultat: 'Messages' }, { typeResultat: 42 },
   ];
   for (const over of cas) {
     const d = observationPub(U.assistant, over);

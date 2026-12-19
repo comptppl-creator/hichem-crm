@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#4F46E5">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+  <meta name="googlebot" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <!-- Page publique « Suivi client » (lot 19). CSP plus stricte que celle d'index.html : scripts de ce site + SDK Firebase
+       à la VERSION EXACTE (gstatic, même version que src/ui/tracking-public.js) ; réseau limité à Firestore ; ni Firebase
+       Auth, ni iframe, ni formulaire. Aucun hôte d'émulateur ici : le serveur de test (tests/e2e) l'ajoute à la volée.
+       Le code secret est dans le fragment (#) : jamais envoyé au serveur ni dans un Referer. Aucun traqueur. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com/firebasejs/10.14.1/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src https://firestore.googleapis.com; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Suivi de vos sponsors</title>
+  <!-- Chemins RELATIFS uniquement : la page est servie à côté de index.html -->
+  <link rel="icon" href="assets/icone.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800&display=swap">
+  <link rel="stylesheet" href="assets/app.css">
+  <script type="module" src="src/ui/tracking-public.js"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- Remplacé dès le démarrage du module (src/ui/tracking-public.js). -->
+    <div class="page-centree">
+      <div class="etat etat-chargement" role="status">
+        <span class="roue" aria-hidden="true"></span>
+        <p class="etat-texte">Chargement…</p>
+      </div>
+    </div>
+  </div>
+  <noscript>
+    <p class="noscript">Cette page a besoin de JavaScript. Activez-le dans votre navigateur, puis rechargez la page.</p>
+  </noscript>
+</body>
+</html>

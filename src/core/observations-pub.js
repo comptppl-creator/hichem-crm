@@ -10,7 +10,8 @@
 //   statutPlateforme (STATUTS_PLATEFORME), budgetType 'quotidien'|'total'|null, budgetCents int?,
 //   devise 'AAA' (ISO), depenseCents int?, resultats int?, periodeDu/periodeAu jours (Alger, du ≤ au ≤ jour du créneau),
 //   collecteLe ms (dans [début du créneau, +2 h[), creneau 'AAAAMMJJHH' (heure d'Alger), qualite (QUALITES_OBS),
-//   source 'assistant'|'admin', createdAt ms, createdBy uid ; facultatifs typeResultat str(40), erreur str(300).
+//   source 'assistant'|'admin', createdAt ms, createdBy uid ; facultatifs typeResultat (TYPES_RESULTAT, liste fermée), erreur str(300).
+//   typeResultat est une CLÉ (jamais un texte libre) : elle peut être publiée chez le client (portail lot 19), traduite par la page.
 //
 // Trois notions JAMAIS confondues : budget CRM (ce que nous facturons), budget plateforme (configuré sur Meta/TikTok),
 // dépense réelle (cost lu sur la période). On ne compare que des notions équivalentes : budget ↔ budget de même type
@@ -28,6 +29,13 @@ export const STATUTS_PLATEFORME = Object.freeze(['actif', 'en_examen', 'en_pause
 export const STATUTS_PROBLEME = Object.freeze(['refuse', 'desactive']);
 export const TYPES_BUDGET = Object.freeze(['quotidien', 'total']);
 /**
+ * Type de résultat, aligné sur les objectifs Meta / TikTok : messages (conversations), clics (trafic), prospects (leads),
+ * achats (conversions / ventes), vues (vidéo), interactions (engagement), abonnes (mentions J'aime / abonnés), couverture (portée),
+ * impressions, installations (app), autre. LISTE FERMÉE (même liste dans firestore.rules, TYPES_RESULTAT()).
+ */
+export const TYPES_RESULTAT = Object.freeze(['messages', 'clics', 'prospects', 'achats', 'vues', 'interactions', 'abonnes', 'couverture',
+  'impressions', 'installations', 'autre']);
+/**
  * complete : tout a été lu ; partielle : certains chiffres manquent (null) ; periodee : chiffres valables
  * seulement sur periodeDu..periodeAu (pas un cumul depuis le début) ; erreur : la plateforme n'a pas répondu (aucun chiffre).
  */
@@ -39,7 +47,7 @@ export const FENETRE_CRENEAU_MS = 2 * 3_600_000;
 export const MARGE_FRAICHEUR_MIN = 60;
 export const MAX_CENTS_OBS = 100_000_000_000;
 export const MAX_RESULTATS_OBS = 1_000_000_000;
-export const LIMITES_OBS = Object.freeze({ typeResultat: 40, erreur: 300, createdBy: 128 });
+export const LIMITES_OBS = Object.freeze({ erreur: 300, createdBy: 128 });
 /** Devise du CRM pour les budgets pub (centimes USD). */
 export const DEVISE_CRM = 'USD';
 
@@ -160,10 +168,10 @@ export function validerObservation(d, { id = null, now = Date.now() } = {}) {
   if (present('budgetType') && present('budgetCents') && ((d.budgetType === null) !== (d.budgetCents === null))) err('budgetType', 'incoherent');
   if (d.qualite === 'erreur' && ['budgetCents', 'depenseCents', 'resultats'].some((k) => d[k] !== null && d[k] !== undefined)) err('qualite', 'chiffres_interdits');
 
-  for (const [k, max] of [['typeResultat', LIMITES_OBS.typeResultat], ['erreur', LIMITES_OBS.erreur]]) {
-    if (!present(k) || d[k] === null) continue;
-    if (typeof d[k] !== 'string') err(k, 'valeur_invalide');
-    else if (d[k].length > max) err(k, 'trop_long');
+  if (present('typeResultat') && d.typeResultat !== null && !TYPES_RESULTAT.includes(d.typeResultat)) err('typeResultat', 'valeur_invalide');
+  if (present('erreur') && d.erreur !== null) {
+    if (typeof d.erreur !== 'string') err('erreur', 'valeur_invalide');
+    else if (d.erreur.length > LIMITES_OBS.erreur) err('erreur', 'trop_long');
   }
 
   // Période

@@ -119,6 +119,18 @@ export async function semerBase({ caisses = { liquideDzd: 100000, baridimobDzd: 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.map': 'application/json' };
 
+/**
+ * tracking.html déployé n'autorise que Firestore en production (connect-src). Le serveur de TEST seulement ajoute l'émulateur
+ * (adresse fixe 127.0.0.1:8080 utilisée par la page, et l'hôte réel FIRESTORE_EMULATOR_HOST) : rien n'est ajouté au fichier.
+ */
+export function cspEmulateur(data) {
+  const avant = 'connect-src https://firestore.googleapis.com;';
+  const html = data.toString('utf8');
+  if (!html.includes(avant)) throw new Error('CSP de tracking.html inattendue (connect-src)');
+  const hotes = [...new Set(['127.0.0.1:8080', 'localhost:8080', FS].filter(Boolean))].map((h) => `http://${h}`).join(' ');
+  return Buffer.from(html.replace(avant, `connect-src https://firestore.googleapis.com ${hotes};`), 'utf8');
+}
+
 export function serveurStatique() {
   return new Promise((ok) => {
     const srv = http.createServer(async (req, res) => {
@@ -128,7 +140,8 @@ export function serveurStatique() {
         if (p === '' || p === '.') p = 'index.html';
         const fichier = path.join(RACINE, p);
         if (!fichier.startsWith(RACINE + path.sep) || fichier.includes(`${path.sep}node_modules${path.sep}`)) { res.writeHead(403).end(); return; }
-        const data = await fs.readFile(fichier);
+        let data = await fs.readFile(fichier);
+        if (p === 'tracking.html') data = cspEmulateur(data);
         res.writeHead(200, { 'content-type': TYPES[path.extname(fichier)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
         res.end(data);
       } catch { res.writeHead(404).end(); }
