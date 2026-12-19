@@ -116,6 +116,8 @@ export async function afficher(conteneur, ctx) {
       const today = ctx.today();
       donnees = await api.chargerAlertes(today);
       if (!actif) return;
+      await controler(today);
+      if (!actif) return;
       const autos = alertesAutomatiques({ today, now: ctx.now(), clients: donnees.clients, operations: donnees.operations,
         comptesPub: donnees.comptesPub, reclamations: donnees.reclamations, services: donnees.services, reglages: ctx.reglages });
       toutes = [...donnees.stockees, ...autos];
@@ -125,6 +127,16 @@ export async function afficher(conteneur, ctx) {
       if (!actif) return;
       C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: charger }));
     }
+  }
+
+  // Contrôle interne (lot 17) : admin seulement, jamais bloquant ; relit les alertes stockées si le contrôle a écrit.
+  async function controler(today) {
+    if (!ctx.estAdmin) return;
+    try {
+      const ctl = await import('../data/controle-interne.js');
+      const r = await ctl.executerControle({ today, now: ctx.now(), clients: donnees.clients });
+      if (r.creations + r.majs > 0) donnees.stockees = await api.listerAlertesStockees();
+    } catch { /* le contrôle ne doit jamais empêcher d'ouvrir les alertes */ }
   }
 
   // ----- filtres -----
@@ -145,7 +157,7 @@ export async function afficher(conteneur, ctx) {
       selectFiltre('statut', t('alertes.champ.statut'), FILTRES_STATUT, 'alertes.statut.', filtres.statut),
       selectFiltre('niveau', t('alertes.champ.niveau'), NIVEAUX_ALERTE, 'alertes.niveau.'),
       selectFiltre('categorie', t('alertes.champ.categorie'), CATEGORIES_ALERTE, 'alertes.categorie.'),
-      selectFiltre('source', t('alertes.champ.source'), ['equipe', 'assistant', 'auto'], 'alertes.source.'),
+      selectFiltre('source', t('alertes.champ.source'), ['equipe', 'assistant', 'auto', ...(ctx.estAdmin ? ['controle'] : [])], 'alertes.source.'),
     ], { ouvert: true });
   }
 

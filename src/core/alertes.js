@@ -2,7 +2,7 @@
 // et alertes AUTOMATIQUES calculées à l'ouverture à partir des données (jamais stockées). Logique pure.
 //
 // Document `alertes/{id}` (stocké) :
-//   titre str(120), texte str(2000), source 'equipe'|'assistant', niveau 'urgent'|'attention'|'info',
+//   titre str(120), texte str(2000), source 'equipe'|'assistant'|'controle', niveau 'urgent'|'attention'|'info',
 //   categorie 'compte'|'pub'|'paiement'|'rappel'|'suivi', lien null|{type, id, nom}, cle str?|null,
 //   statut 'nouvelle'|'en_cours'|'confirmee'|'ignoree'|'resolue' (anciens 'ouvert'/'regle' lus comme nouvelle/resolue),
 //   visibilite 'equipe'|'admin' (l'équipe ne voit jamais une alerte 'admin'),
@@ -20,7 +20,7 @@ import { campagnesARenouveler } from './operations.js';
 
 export const NIVEAUX_ALERTE = ['urgent', 'attention', 'info'];          // ordre = urgence décroissante
 export const CATEGORIES_ALERTE = ['compte', 'pub', 'paiement', 'rappel', 'suivi'];
-export const SOURCES_ALERTE = ['equipe', 'assistant'];                  // stockées ; 'auto' = calculées
+export const SOURCES_ALERTE = ['equipe', 'assistant', 'controle'];      // stockées ; 'auto' = calculées ; 'controle' = contrôle interne (admin, lot 17)
 export const STATUTS_ALERTE = ['nouvelle', 'en_cours', 'confirmee', 'ignoree', 'resolue'];
 export const STATUTS_ACTIFS = ['nouvelle', 'en_cours', 'confirmee'];   // à traiter
 export const STATUTS_CLOS = ['ignoree', 'resolue'];                   // qui et quand sont tracés

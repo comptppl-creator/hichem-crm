@@ -208,6 +208,38 @@ test('admin : ne crée pas d\'alerte « assistant »', async () => {
   await ko(creer(U.admin, pathAssistant(d), d));
 });
 
+// ------------------------------------------------------------------ contrôle interne (lot 17)
+const ctl = (uid, over = {}) => F.alerte(uid, { source: 'controle', visibilite: 'admin', niveau: 'attention', categorie: 'suivi', auteurNom: null, ...over });
+test('contrôle : l\'admin crée une alerte source controle (id ctl_…, visibilité admin) : autorisé', async () => {
+  await ok(creer(U.admin, P(`ctl_prix_ecart_fort_${nid('ope')}`), ctl(U.admin)));
+});
+test('contrôle : l\'admin la met à jour (contenu, rouvre) : autorisé', async () => {
+  const id = `ctl_doublon_${nid('ope')}`; await seed(P(id), ctl(U.admin));
+  await ok(modifier(U.admin, P(id), { texte: 'Valeur changée', ...maj(U.admin) }));
+  await ok(modifier(U.admin, P(id), regle(U.admin)));
+});
+test('contrôle : id hors motif ctl_, clé, visibilité équipe : refusés', async () => {
+  await ko(creer(U.admin, P(nid('alr')), ctl(U.admin)));
+  await ko(creer(U.admin, P(`cle_x`), ctl(U.admin)));
+  await ko(creer(U.admin, P(`ctl_a_${nid('ope')}`), ctl(U.admin, { cle: 'x' })));
+  await ko(creer(U.admin, P(`ctl_a_${nid('ope')}`), ctl(U.admin, { visibilite: 'equipe' })));
+  await ko(creer(U.admin, P("ctl_a b"), ctl(U.admin)));
+});
+test('contrôle : un compte équipe ou assistant ne la crée pas, ne la lit pas, ne la modifie pas : refusé', async () => {
+  await ko(creer(U.douaa, P(`ctl_x_${nid('ope')}`), ctl(U.douaa)));
+  await ko(creer(U.assistant, P(`ctl_x_${nid('ope')}`), ctl(U.assistant)));
+  const id = `ctl_y_${nid('ope')}`; await seed(P(id), ctl(U.admin));
+  await ko(lire(U.douaa, P(id)));
+  await ko(lire(U.assistant, P(id)));
+  await ko(modifier(U.douaa, P(id), { statut: 'ignoree', resoluPar: U.douaa, resoluLe: Date.now(), ...maj(U.douaa) }));
+  await ko(supprimer(U.douaa, P(id)));
+});
+test('contrôle : source ou clé jamais modifiables', async () => {
+  const id = `ctl_z_${nid('ope')}`; await seed(P(id), ctl(U.admin));
+  await ko(modifier(U.admin, P(id), { source: 'equipe', ...maj(U.admin) }));
+  await ko(modifier(U.admin, P(id), { cle: 'x', ...maj(U.admin) }));
+});
+
 // ------------------------------------------------------------------ users : création du compte assistant
 test('admin : crée un compte assistant (sans membre) : autorisé', async () => {
   await ok(creer(U.admin, `users/${nid('u')}`, F.userDoc(U.admin, { role: 'assistant', membre: null })));

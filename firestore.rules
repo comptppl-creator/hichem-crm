@@ -822,7 +822,7 @@ service cloud.firestore {
           && d.keys().hasAll(['titre', 'texte', 'source', 'niveau', 'categorie', 'lien', 'cle', 'statut', 'visibilite', 'date',
                               'resoluPar', 'resoluLe', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
           && texteRequis(d.titre, 120) && texte(d.texte, 2000)
-          && d.source in ['equipe', 'assistant']
+          && d.source in ['equipe', 'assistant', 'controle']
           && d.visibilite in ['equipe', 'admin']
           && d.niveau in ['urgent', 'attention', 'info']
           && d.categorie in ['compte', 'pub', 'paiement', 'rappel', 'suivi']
@@ -852,7 +852,10 @@ service cloud.firestore {
       return alerteValide(d) && metaCreation() && d.statut == 'nouvelle'
           && ((role == 'assistant' && d.source == 'assistant' && d.cle != null && id == 'cle_' + d.cle)
               || (role in ['admin', 'equipe'] && d.source == 'equipe' && d.cle == null && !id.matches('^cle_.*')
-                  && (role == 'admin' || d.visibilite == 'equipe')));
+                  && (role == 'admin' || d.visibilite == 'equipe'))
+              // Contrôle interne (lot 17) : l'admin seul écrit, toujours réservé à l'admin, id 'ctl_…' stable, sans clé.
+              || (role == 'admin' && d.source == 'controle' && d.cle == null && d.visibilite == 'admin'
+                  && id.matches('^ctl_[A-Za-z0-9_-]{1,120}$')));
     }
     function alerteMaj(role, d, a) {
       let ch = d.diff(a).affectedKeys();
