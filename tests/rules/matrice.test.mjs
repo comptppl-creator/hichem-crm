@@ -116,7 +116,7 @@ for (const s of SPECS) {
 
 // Requêtes (list) : mêmes droits que la lecture
 for (const [col, roles] of [['operations', E], ['clients', E], ['contratsPaie', A], ['journal', A], ['chargesFixes', A],
-  ['users', E], ['settings', E], ['encaissements', E], ['employes', E], ['paieMois', A]]) {
+  ['users', E], ['settings', A], ['encaissements', E], ['employes', E], ['paieMois', A]]) {
   for (const role of ROLES) {
     test(`${col} — requête par ${role} : ${roles.includes(role) ? 'autorisée' : 'refusée'}`, async () => {
       const q = query(collection(await db(ROLE_UID[role]), col));

@@ -89,13 +89,16 @@ function resumeLigne(a) {
 // Écran
 // -----------------------------------------------------------------------------
 export async function afficher(conteneur, ctx) {
+  // Sous-écran « Supervision » (admin, route #/alertes/supervision ; la coquille refuse déjà l'équipe).
+  if (ctx.route?.sous === 'supervision') return (await import('./supervision.js')).afficher(conteneur, ctx);
   let actif = true;
   let api = null;
   let donnees = null;
   let toutes = [];
   const filtres = { statut: 'actives', niveau: 'tous', categorie: 'tous', source: 'tous', q: '' };
   const entete = () => C.titreEcran(t('alertes.titre'), { sousTitre: t('alertes.sous_titre'), retour: '#/aujourdhui',
-    actions: [C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: () => charger(), id: 'btn-actualiser-alertes' })] });
+    actions: [ctx.estAdmin ? C.bouton({ libelle: t('supervision.bouton'), variante: 'secondaire', icone: 'reglages', id: 'btn-supervision', onClick: () => ctx.aller('#/alertes/supervision') }) : null,
+      C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: () => charger(), id: 'btn-actualiser-alertes' })].filter(Boolean) });
 
   const resume = C.el('p', { class: 'texte-discret', id: 'alertes-resume', attrs: { role: 'status' }, aria: { live: 'polite' } });
   const liste = listePaginee({ id: 'alertes', etiquette: t('alertes.liste'), rendreLigne: (a) => ligne(a),
@@ -136,7 +139,10 @@ export async function afficher(conteneur, ctx) {
       const ctl = await import('../data/controle-interne.js');
       const r = await ctl.executerControle({ today, now: ctx.now(), clients: donnees.clients });
       if (r.creations + r.majs > 0) donnees.stockees = await api.listerAlertesStockees();
-    } catch { /* le contrôle ne doit jamais empêcher d'ouvrir les alertes */ }
+    } catch {
+      // le contrôle ne doit jamais empêcher d'ouvrir les alertes ; l'échec est tracé pour la supervision (1 erreur, constats inconnus)
+      try { await (await import('../data/supervision.js')).noterControle({ now: ctx.now(), nbConstats: null, nbErreurs: 1 }); } catch { /* rien */ }
+    }
   }
 
   // ----- filtres -----

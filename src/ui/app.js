@@ -53,7 +53,7 @@ export const ROUTES = {
   // Sponsor ouvert (D20) : #/sponsor-ouvert/{id}, menu actif « Clients » (pas de 7e entrée de menu).
   'sponsor-ouvert': { module: () => import('./sponsor-ouvert.js'), menu: 'clients', titre: 'ecran.sponsor_ouvert',
     moduleId: () => import('./sponsor-ouvert.js'), titreId: 'ecran.sponsor_ouvert' },
-  'alertes': { module: () => import('./alertes.js'), menu: 'aujourdhui', titre: 'ecran.alertes' },
+  'alertes': { module: () => import('./alertes.js'), menu: 'aujourdhui', titre: 'ecran.alertes', sousRoutes: true },
   'argent': { module: () => import('./argent.js'), menu: 'argent', titre: 'menu.argent', sousRoutes: true },
   'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
   'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },
@@ -66,6 +66,7 @@ export const SOUS_ROUTES_ADMIN = new Set([
   'reglages/taux', 'reglages/entreprise', 'reglages/budgets', 'reglages/passation', 'reglages/caisses', 'reglages/primes', 'reglages/utilisateurs',
   'reglages/legal', 'reglages/paiements', 'reglages/relances', 'reglages/alertes',
   'reglages/membres', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle',
+  'alertes/supervision',
   'argent/dollars', 'argent/caisses', 'argent/resultat', 'argent/dollars-achat', 'argent/ajustement',
 ]);
 

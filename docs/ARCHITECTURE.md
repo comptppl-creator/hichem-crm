@@ -1232,6 +1232,18 @@ Contrôle **déterministe** (aucune IA, aucun appel externe) des sponsorings et 
 - **Écran** : filtre « Origine » › « Contrôle » (admin), liste 7 par 7 comme les autres alertes ; détail : règle, valeur saisie, valeur attendue, période ; boutons Résoudre / Ignorer / Voir le client.
 - Tests : `tests/unit/controle-interne.test.js`, `tests/e2e/ui-controle-interne.test.mjs`.
 
+## Supervision admin (lot 21)
+
+Sous-écran **admin seulement** d'Alertes (bouton « Supervision », route `#/alertes/supervision` ; `alertes/supervision` ∈ `SOUS_ROUTES_ADMIN`, l'équipe voit « Réservé au responsable » ; aucune entrée de menu). Lectures bornées, listes 7 par 7 (`listePaginee`). Logique pure : `src/core/supervision.js` ; données : `src/data/supervision.js` ; écran : `src/ui/supervision.js` ; textes `src/i18n/{fr,ar}.supervision.js`.
+
+1. **Santé des alertes** : nombre par état (anciens états lus), par niveau et par origine (équipe / assistant / automatique / contrôle), et les plus anciennes alertes **actives** non traitées (≤ 21, 7 par 7). Alertes stockées : mêmes bornes que l'écran Alertes (actives ≤ 300, closes ≤ 100) ; l'origine « automatique » ajoute le nombre d'alertes calculées.
+2. **Fraîcheur de l'assistant** : dernière écriture (max de `updatedAt`/`createdAt`) des alertes `source == 'assistant'` (≤ 300, égalité seule, sans index). États « à jour » (âge ≤ seuil, pile au seuil inclus), « en retard », « jamais reçu » (aucune alerte datée : rien n'est inventé). Seuil par défaut **6 h**, réglable (entier 1–168) dans l'écran et gardé dans `settings/controle.seuilAssistantHeures`.
+3. **Dernier contrôle interne** : le lot 17 n'ayant pas de journal, un document facultatif **`settings/controle`** `{dernierLe, nbConstats, nbErreurs, seuilAssistantHeures}` est écrit par l'admin à chaque exécution (`executerControle` : constats trouvés, 0 erreur ; si le contrôle échoue : `nbErreurs` 1, `nbConstats` null). Sans document : « Jamais exécuté ».
+4. **Matrice des rôles** (lecture seule) : calculée par `matriceRoles` à partir de `ROLES_COMPTES`, `MENU` et `SOUS_ROUTES_ADMIN` (écrans visibles, réservés à l'admin, refusés à l'équipe ; l'assistant n'a aucun écran, il n'écrit que des alertes par l'API).
+
+**Règles** (⚠ `firestore.rules` modifié, à republier ; `firestore.indexes.json` inchangé) : `settings/controle` lu et écrit par l'admin seul (champs bornés, aucun champ inconnu) ; `settings` : lecture d'un document (`get`) pour l'équipe sauf `controle`, **liste de la collection réservée à l'admin** (l'app ne lit que `settings/general`). Tests autorisé et refusé dans `tests/rules/alertes.test.mjs` ; `tests/rules/matrice.test.mjs` ajusté (requête `settings` : admin seul).
+Tests : `tests/unit/supervision.test.js`, `tests/e2e/ui-supervision.test.mjs`.
+
 ## Réglages complétés (lot 12)
 
 Réglages ajoutés **sans rien changer** aux clés existantes (aucun défaut ni sens modifié) ; tous facultatifs, validés par `validerReglages`, fusionnés avec les défauts par `fusionnerReglages` (un ancien `settings/general` sans ces clés reste valide). **Aucun changement de `firestore.rules` ni de `firestore.indexes.json`** (les règles n'imposent pas de liste de clés).

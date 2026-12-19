@@ -137,7 +137,18 @@ service cloud.firestore {
     // settings/{doc} — réglages (doc unique 'general')
     // =====================================================================
     match /settings/{docId} {
-      allow read: if estEquipe();
+      allow get: if estEquipe() && docId != 'controle';
+      // La liste de la collection est réservée à l'admin (elle contiendrait settings/controle) ; l'app ne lit que settings/general.
+      allow list: if estAdmin();
+      // settings/controle (supervision admin) : lu et écrit par l'admin seul, champs facultatifs bornés.
+      allow get: if estAdmin() && docId == 'controle';
+      allow write: if estAdmin() && docId == 'controle'
+                   && nouv().keys().hasOnly(['dernierLe', 'nbConstats', 'nbErreurs', 'seuilAssistantHeures'])
+                   && (nouv().get('dernierLe', null) == null || nouv().dernierLe is int)
+                   && (nouv().get('nbConstats', null) == null || (nouv().nbConstats is int && nouv().nbConstats >= 0 && nouv().nbConstats <= 100000))
+                   && (nouv().get('nbErreurs', null) == null || (nouv().nbErreurs is int && nouv().nbErreurs >= 0 && nouv().nbErreurs <= 100000))
+                   && (nouv().get('seuilAssistantHeures', null) == null
+                       || (nouv().seuilAssistantHeures is int && nouv().seuilAssistantHeures >= 1 && nouv().seuilAssistantHeures <= 168));
       allow write: if estAdmin() && docId == 'general'
                    && taux(nouv().tauxAchat) && taux(nouv().tauxUsdt) && taux(nouv().tauxVente)
                    && nouv().caisses is map && estJour(nouv().caisses.depuis)

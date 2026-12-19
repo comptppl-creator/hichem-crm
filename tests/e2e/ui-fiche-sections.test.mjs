@@ -6,7 +6,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SAUTER, playwright, adminSet, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, controlesMiseEnPage,
+  SAUTER, playwright, adminSet, adminList, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, controlesMiseEnPage,
 } from './lot-ui-c-outils.mjs';
 import { ajouterJours } from '../../src/core/dates.js';
 
@@ -162,6 +162,13 @@ describe('Fiche client en sections et carte résultat (navigateur + émulateurs)
     await controlesMiseEnPage(page);
     await page.locator('#btn-langue').click();
     await page.waitForFunction(() => document.documentElement.dir !== 'rtl');
+    // Le retour au français est enregistré sur le profil en tâche de fond : on l'attend, sinon le test suivant
+    // (même compte) pourrait s'ouvrir en arabe.
+    for (let i = 0; i < 50; i += 1) {
+      const u = (await adminList('users')).find((x) => x.email === 'admin@test.dz');
+      if (u?.langue === 'fr') break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

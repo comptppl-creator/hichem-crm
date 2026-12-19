@@ -37,6 +37,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Fiche client en sections (lot 16) : 3 chiffres en tête (dépensé chez nous, sponsors créés, réclamations, calculés par le serveur), onglets Résumé / Sponsors / Paiements / Réclamations lus à l'ouverture, mêmes chiffres sur chaque ligne de la liste Clients (⚠ `firestore.indexes.json` modifié : à republier ; `firestore.rules` inchangé)
 - [x] Carte résultat (lot 22, style Meta Ads Manager) : état de fin en couleur, 3 chiffres, bandeau d'alerte, carte entière cliquable — fiche › Sponsors, Historique des sponsors, sponsors ouverts
 - [x] Contrôle interne déterministe (lot 17, sans IA) : à l'ouverture des Alertes l'admin voit les anomalies des 30 derniers jours (filtre « Contrôle », certain / à vérifier / inhabituel), sans rien modifier (⚠ `firestore.rules` modifié : à republier ; `firestore.indexes.json` inchangé)
+- [x] Supervision admin (lot 21, Alertes › Supervision) : santé des alertes, fraîcheur de l'assistant (seuil 6 h réglable), dernier contrôle interne, matrice des rôles (⚠ `firestore.rules` modifié : à republier ; `firestore.indexes.json` inchangé)
 - [ ] Rapport final
 
 ## Périmètre

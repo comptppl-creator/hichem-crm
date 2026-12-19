@@ -313,3 +313,25 @@ test('assistant : ne lit pas une note admin de l\'équipe', async () => {
 });
 
 void TODAY;
+
+// ------------------------------------------------------------------ supervision admin : settings/controle
+const CTL = { dernierLe: NOW, nbConstats: 3, nbErreurs: 0 };
+test('settings/controle : l\'admin l\'écrit et le lit : autorisé', async () => {
+  await ok(creer(U.admin, 'settings/controle', CTL));
+  await ok(creer(U.admin, 'settings/controle', { ...CTL, seuilAssistantHeures: 12 }));
+  await ok(lire(U.admin, 'settings/controle'));
+});
+test('settings/controle : valeurs invalides ou champ inconnu : refusé', async () => {
+  await ko(creer(U.admin, 'settings/controle', { ...CTL, nbConstats: -1 }));
+  await ko(creer(U.admin, 'settings/controle', { ...CTL, seuilAssistantHeures: 0 }));
+  await ko(creer(U.admin, 'settings/controle', { ...CTL, seuilAssistantHeures: 500 }));
+  await ko(creer(U.admin, 'settings/controle', { ...CTL, intrus: 'x' }));
+});
+test('settings/controle : équipe et assistant ne lisent ni n\'écrivent : refusé', async () => {
+  await seed('settings/controle', CTL);
+  for (const u of [U.douaa, U.assistant]) {
+    await ko(lire(u, 'settings/controle'));
+    await ko(creer(u, 'settings/controle', CTL));
+    await ko(modifier(u, 'settings/controle', { nbErreurs: 9 }));
+  }
+});

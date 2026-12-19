@@ -8,6 +8,7 @@ import { sessionRequise } from './session.js';
 import { ajouterJours } from '../core/dates.js';
 import { controlerPeriode, planifierPublication, SEUILS_CONTROLE } from '../core/controle-interne.js';
 import { traduireErreur, versDoc, versFirestore } from './outils.js';
+import { noterControle } from './supervision.js';
 
 export const MAX_OPERATIONS = 300;     // opérations de la période
 export const MAX_HISTORIQUE = 30;      // opérations passées lues par client
@@ -49,5 +50,7 @@ export async function executerControle({ today, now, clients, seuils } = {}) {
     if (ecrites++ >= MAX_ECRITURES) break;
     try { await S.updateDoc(S.doc(db, 'alertes', id), versFirestore(patch)); } catch (e) { throw traduireErreur(e); }
   }
+  // Supervision (lot 21) : trace de l'exécution (date, nombre de constats, 0 erreur) ; n'échoue jamais.
+  await noterControle({ now, nbConstats: constats.length, nbErreurs: 0 });
   return { constats, creations: plan.creations.length, majs: plan.majs.length, inchanges: plan.inchanges };
 }
