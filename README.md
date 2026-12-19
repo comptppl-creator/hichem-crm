@@ -38,6 +38,7 @@ Site statique (aucune étape de build), base de données **Firestore** (projet `
 - [x] Carte résultat (lot 22, style Meta Ads Manager) : état de fin en couleur, 3 chiffres, bandeau d'alerte, carte entière cliquable — fiche › Sponsors, Historique des sponsors, sponsors ouverts
 - [x] Contrôle interne déterministe (lot 17, sans IA) : à l'ouverture des Alertes l'admin voit les anomalies des 30 derniers jours (filtre « Contrôle », certain / à vérifier / inhabituel), sans rien modifier (⚠ `firestore.rules` modifié : à republier ; `firestore.indexes.json` inchangé)
 - [x] Supervision admin (lot 21, Alertes › Supervision) : santé des alertes, fraîcheur de l'assistant (seuil 6 h réglable), dernier contrôle interne, matrice des rôles (⚠ `firestore.rules` modifié : à republier ; `firestore.indexes.json` inchangé)
+- [x] Observations pub (lot 18, mode observation) : l'assistant écrit à 9 h, 11 h et 13 h ce qu'il lit sur Meta / TikTok ; « Dernière observation » sur l'écran du sponsor ouvert (fraîcheur, budget plateforme, dépensé, résultats, écart avec le CRM ou « Non comparable »), historique 7 par 7, alerte « Annonce refusée / Compte désactivé » (⚠ `firestore.rules` et `firestore.indexes.json` modifiés : à republier)
 - [ ] Rapport final
 
 ## Périmètre

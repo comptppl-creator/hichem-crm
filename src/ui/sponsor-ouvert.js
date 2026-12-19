@@ -15,6 +15,7 @@ import { ajouterJours, joursEntre, estJour, jourDe } from '../core/dates.js';
 import { etatSponsor, estVivant, parametres, budgetCourant } from '../core/sponsors-ouverts.js';
 import { validerChangementBudget } from '../core/validation.js';
 import { modaleSaisie, saisieUsd, saisieTaux, lienFiche, lienNouveauOuvert, relancerClient } from './clients-commun.js';
+import { sectionObservations } from './observations-pub.js';
 
 const TON_STATUT = { actif: 'bon', arrete: 'alerte', cloture: 'neutre', annule: 'neutre' };
 
@@ -24,6 +25,8 @@ export async function afficher(conteneur, ctx) {
   let d = null;
   let sod = null;
   let metier = null;
+  let obsData = null;
+  let pagObs = null; // historique des observations pub (lot 18) : lu une fois par visite de l'écran
   const montant = (n) => C.isoler(formatDzd(n));
   const usd = (c) => C.isoler(formatUsd(c));
   const entete = (sousTitre) => C.titreEcran(t('ecran.sponsor_ouvert'), { retour: d?.client ? lienFiche(d.client.id) : '#/clients?filtre=ouverts', sousTitre });
@@ -32,8 +35,9 @@ export async function afficher(conteneur, ctx) {
     if (!actif) return;
     C.vider(conteneur).append(entete(), C.chargement());
     try {
-      const [ch, s, m] = await Promise.all([import('../data/chargements.js'), import('../data/sponsors-ouverts.js'), import('../data/metier.js')]);
-      sod = s; metier = m;
+      const [ch, s, m, o] = await Promise.all([import('../data/chargements.js'), import('../data/sponsors-ouverts.js'), import('../data/metier.js'),
+        import('../data/observations-pub.js')]);
+      sod = s; metier = m; obsData = o;
       if (rattraper) {
         // Rattrapage visible : jours terminés manquants, puis clôture si le délai est écoulé (jamais bloquant).
         await sod.genererLignes({ sponsorId: id }).catch(() => null);
@@ -250,8 +254,15 @@ export async function afficher(conteneur, ctx) {
       entete([client?.nom ?? sp.clientNom, plateforme].filter(Boolean).join(' — ')),
       pastilles, resume, chiffres, maj, ...alertes,
       actions.length ? C.el('div', { class: 'actions-grille', id: 'so-actions' }, actions) : null,
-      recap, blocJours, blocBudgets,
+      recap, blocObservations(sp, lignes), blocJours, blocBudgets,
     ].filter(Boolean));
+  }
+
+  // -- Dernière observation Meta / TikTok (lot 18, lecture seule) -------------
+  function blocObservations(sp, lignes) {
+    if (!obsData) return null;
+    if (!pagObs) pagObs = obsData.paginateurObservations(sp.id);
+    return sectionObservations(ctx, { sponsor: sp, sponsorType: 'ouvert', lignes, paginateur: pagObs });
   }
 
   await charger();

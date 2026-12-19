@@ -75,6 +75,11 @@ const SPECS = [
     id: (data) => (data.cle ? `cle_${data.cle}` : nid('alr')),
     patch: (uid) => ({ texte: 'Mis à jour', ...maj(uid) }),
     lecture: EA, creation: EA, modif: EA, suppr: A },
+  // Observations pub (lot 18) : l'assistant (et l'admin) CRÉENT seulement, id {sponsorId}_{AAAAMMJJHH} ; historique jamais
+  // modifié ; lecture équipe + admin (l'assistant ne lit qu'un id inexistant : voir observations-pub.test.mjs).
+  { col: 'observationsPub', fab: (uid) => F.observationPub(uid), id: F.idObs,
+    patch: () => ({ statutPlateforme: 'en_pause' }),
+    lecture: E, creation: ['admin', 'assistant'], modif: AUCUN, suppr: A },
 ];
 
 await env();
@@ -116,7 +121,7 @@ for (const s of SPECS) {
 
 // Requêtes (list) : mêmes droits que la lecture
 for (const [col, roles] of [['operations', E], ['clients', E], ['contratsPaie', A], ['journal', A], ['chargesFixes', A],
-  ['users', E], ['settings', A], ['encaissements', E], ['employes', E], ['paieMois', A]]) {
+  ['users', E], ['settings', A], ['encaissements', E], ['employes', E], ['paieMois', A], ['observationsPub', E]]) {
   for (const role of ROLES) {
     test(`${col} — requête par ${role} : ${roles.includes(role) ? 'autorisée' : 'refusée'}`, async () => {
       const q = query(collection(await db(ROLE_UID[role]), col));

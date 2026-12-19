@@ -76,7 +76,7 @@ export function dernierControle(doc) {
  * Matrice des rôles, calculée (rien de recopié) :
  *  - `roles` (ROLES_COMPTES), `menu` (clés du menu, MENU) et `sousRoutesAdmin` (SOUS_ROUTES_ADMIN) ;
  *  - 'admin' : tous les écrans + les écrans réservés ; 'equipe' : les écrans du menu, les réservés lui sont refusés ;
- *  - 'assistant' : aucun écran du CRM, il écrit seulement des alertes par l'API (`api: true`).
+ *  - 'assistant' : aucun écran du CRM, il écrit seulement des alertes et des observations pub par l'API (`api: true`).
  * → [{ role, crm, api, ecrans, ecransAdmin, refuse }]
  */
 export function matriceRoles({ roles = [], menu = [], sousRoutesAdmin = [] } = {}) {

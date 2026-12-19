@@ -891,6 +891,66 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // observationsPub/{sponsorId}_{AAAAMMJJHH} — observations Meta/TikTok (lot 18, mode observation).
+    // Même contrat que src/core/observations-pub.js (validerObservation).
+    //  - Création SEULE par l'assistant (source 'assistant') ou l'admin (source 'admin') ; id déterministe
+    //    sponsorId + '_' + créneau (heure d'Alger) ; collecte dans les 2 h du créneau, jamais dans le futur.
+    //  - HISTORIQUE : jamais modifié (personne) ; suppression admin seulement.
+    //  - Lecture : admin + équipe (données publicitaires seulement, aucun secret) ; l'assistant ne lit qu'un id
+    //    INEXISTANT (réponse 404 = créneau libre), jamais une observation existante ; aucune requête.
+    // =====================================================================
+    function CHAMPS_OBS() {
+      return ['sponsorId', 'sponsorType', 'plateforme', 'comptePubId', 'compteExterne', 'campagneId', 'annonceId',
+              'statutPlateforme', 'budgetType', 'budgetCents', 'devise', 'depenseCents', 'resultats', 'typeResultat',
+              'periodeDu', 'periodeAu', 'collecteLe', 'creneau', 'qualite', 'erreur', 'source', 'createdAt', 'createdBy'];
+    }
+    function idExterneOuNull(v) { return v == null || (v is string && v.matches('^[A-Za-z0-9_.:-]{1,64}$')); }
+    function centsObsOuNull(v) { return v == null || (v is int && v >= 0 && v <= 100000000000); }
+    // Début (ms UTC) du créneau 'AAAAMMJJHH' d'Alger (UTC+1 fixe).
+    function msCreneau(c) {
+      return timestamp.date(int(c[0:4]), int(c[4:6]), int(c[6:8])).toMillis() - 3600000 + int(c[8:10]) * 3600000;
+    }
+    function jourCreneau(c) { return c[0:4] + '-' + c[4:6] + '-' + c[6:8]; }
+    function obsValide(id, d) {
+      return d.keys().hasOnly(CHAMPS_OBS())
+          && d.keys().hasAll(['sponsorId', 'sponsorType', 'plateforme', 'comptePubId', 'compteExterne', 'campagneId', 'annonceId',
+                              'statutPlateforme', 'budgetType', 'budgetCents', 'devise', 'depenseCents', 'resultats',
+                              'periodeDu', 'periodeAu', 'collecteLe', 'creneau', 'qualite', 'source', 'createdAt', 'createdBy'])
+          && d.sponsorId is string && d.sponsorId.matches('^[A-Za-z0-9_-]{1,100}$')
+          && d.creneau is string && d.creneau.matches('^20[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])$')
+          && id == d.sponsorId + '_' + d.creneau
+          && d.sponsorType in ['ouvert', 'operation']
+          && d.plateforme in ['meta', 'tiktok']
+          && (d.comptePubId == null || (d.comptePubId is string && d.comptePubId.matches('^[A-Za-z0-9_-]{1,128}$')))
+          && idExterneOuNull(d.compteExterne) && idExterneOuNull(d.campagneId) && idExterneOuNull(d.annonceId)
+          && d.statutPlateforme in ['actif', 'en_examen', 'en_pause', 'refuse', 'desactive', 'termine', 'inconnu']
+          && (d.budgetType == null) == (d.budgetCents == null)
+          && (d.budgetType == null || d.budgetType in ['quotidien', 'total'])
+          && centsObsOuNull(d.budgetCents) && centsObsOuNull(d.depenseCents)
+          && (d.resultats == null || (d.resultats is int && d.resultats >= 0 && d.resultats <= 1000000000))
+          && d.devise is string && d.devise.matches('^[A-Z]{3}$')
+          && d.qualite in ['complete', 'partielle', 'periodee', 'erreur']
+          && (d.qualite != 'erreur' || (d.budgetCents == null && d.depenseCents == null && d.resultats == null))
+          && (d.get('typeResultat', null) == null || texte(d.typeResultat, 40))
+          && (d.get('erreur', null) == null || texte(d.erreur, 300))
+          && estJour(d.periodeDu) && estJour(d.periodeAu) && d.periodeDu <= d.periodeAu
+          && d.periodeAu <= jourCreneau(d.creneau)
+          && ms(d.collecteLe)
+          && d.collecteLe >= msCreneau(d.creneau) && d.collecteLe < msCreneau(d.creneau) + 7200000
+          && d.createdBy == request.auth.uid && ms(d.createdAt);
+    }
+    function obsCreation(role, id, d) {
+      return role in ['assistant', 'admin'] && d.get('source', '') == role && obsValide(id, d);
+    }
+    match /observationsPub/{id} {
+      allow get: if estEquipe() || (roleActif() == 'assistant' && resource == null);
+      allow list: if estEquipe();
+      allow create: if obsCreation(roleActif(), id, nouv());
+      allow update: if false;
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
     // Section Studio (lot 11, ARCHITECTURE §14) : rendez-vous studio, shooting produits.
     //  - Équipe : lecture, création, modification ; admin seul : suppression (sans versement ni vente).
     //  - Les versements sont des ENCAISSEMENTS (collection existante) écrits dans la même transaction ;

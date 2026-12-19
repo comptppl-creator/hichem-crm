@@ -6,6 +6,7 @@ import * as S from './sdk.js';
 import { repos } from './repo.js';
 import { sessionRequise, sessionCourante } from './session.js';
 import { chargerARenouveler } from './chargements.js';
+import { observationsRecentes } from './observations-pub.js';
 import { nouvelId } from '../core/ids.js';
 import { jourDe, ajouterJours } from '../core/dates.js';
 import { ErreurMetier } from '../core/erreurs.js';
@@ -44,15 +45,16 @@ export async function listerAlertesStockees() {
 
 /** Tout ce qu'il faut à l'écran « Alertes et suivi » : alertes stockées + données des alertes automatiques. */
 export async function chargerAlertes(today) {
-  const [stockees, clients, { operations }, comptesPub, reclamations, services] = await Promise.all([
+  const [stockees, clients, { operations }, comptesPub, reclamations, services, observations] = await Promise.all([
     listerAlertesStockees(),
     repos.clients.list(),
     chargerARenouveler(today),
     repos.comptesPub.list(),
     repos.reclamations.list({ where: [['statut', '==', 'ouverte']] }),
     repos.services.list({ where: [['jour', '>=', ajouterJours(today, -JOURS_SERVICES)]] }),
+    observationsRecentes(), // lot 18 : jamais bloquant (vide en cas de refus ou d'erreur)
   ]);
-  return { stockees, clients, operations, comptesPub, reclamations, services };
+  return { stockees, clients, operations, comptesPub, reclamations, services, observations };
 }
 
 /**
@@ -61,12 +63,13 @@ export async function chargerAlertes(today) {
  */
 export async function nbAlertesUrgentes({ today, now, d, reglages }) {
   try {
-    const [ouvertes, services] = await Promise.all([
+    const [ouvertes, services, observations] = await Promise.all([
       actives(),
       repos.services.list({ where: [['jour', '>=', ajouterJours(today, -JOURS_SERVICES)]] }),
+      observationsRecentes(now),
     ]);
     const autos = alertesAutomatiques({ today, now, clients: d?.clients, operations: d?.operations, comptesPub: d?.comptesPub,
-      reclamations: d?.reclamations, services, reglages });
+      reclamations: d?.reclamations, services, reglages, observations });
     return nbUrgentesOuvertes([...dedoublonner(ouvertes), ...autos]);
   } catch {
     return 0;

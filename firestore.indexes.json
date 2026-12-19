@@ -245,6 +245,14 @@
         { "fieldPath": "clientId", "order": "ASCENDING" },
         { "fieldPath": "statut", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "observationsPub",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sponsorId", "order": "ASCENDING" },
+        { "fieldPath": "collecteLe", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

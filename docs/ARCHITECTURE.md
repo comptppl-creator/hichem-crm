@@ -402,6 +402,7 @@ Id **déterministe** (un seul document par sponsor et par jour : deux onglets ne
 | evaluationsPrimes | **admin** | admin | admin (brouillon ; mois validé : réouverture tracée seulement) | — (jamais) |
 | sponsorsOuverts | équipe | équipe (`actif`, sans arrêt ni récap, début ≥ verrou) | équipe : budget (paliers ajoutés, taux du dernier palier), arrêt, reprise, annulation sans ligne, clôture (J+7, avec l'opération récap dans le même lot) ; **taux : admin** ; `plateforme`, client, début, exécutant immuables ; figé une fois `cloture`/`annule` | — (jamais) |
 | lignesSponsorOuvert | équipe | équipe (jour terminé, montants du palier, sponsor vivant) | équipe (confirmation : `usdCents`, `dzd`, statut) tant que le sponsor est vivant | — (jamais) |
+| observationsPub (lot 18) | équipe ; assistant : un id **inexistant** seulement (404) | assistant (`source: 'assistant'`), admin (`source: 'admin'`), id `{sponsorId}_{AAAAMMJJHH}` | — (jamais, admin compris) | admin |
 | journal | admin | équipe (uid = soi) | — | — |
 | imports | admin | admin | admin | admin |
 
@@ -1153,6 +1154,7 @@ On ne modifie que les fichiers de son lot. Un besoin hors de son lot se traite d
 - **D21 — Argent : chaque compte équipe ne voit que ce qu'il a encaissé** (§4.2, §6.4) — Auteur d'un encaissement = `createdBy` (uid, imposé par les règles ; les versements du studio aussi). Équipe : Argent › Reçu devient « Mon encaissé » (`src/core/mon-encaisse.js` : période jour / semaine depuis dimanche / mois, total et total par mode `liquide` / `baridimob` / `usdt`, liste de SES reçus 7 par 7) ; Dépensé ne montre que SES dépenses, sans budgets ; « Suivi des frais » réservé ; « Qui me doit ? » garde les dettes clients mais seulement SES encaissements ; la tuile « Reçu » de l'accueil ne compte que les siens. Aucun solde de caisse, fonds, résultat, paie ni total global n'est affiché à l'équipe. L'admin voit tout comme avant. **Règles inchangées, risque restant** : `encaissements`, `depenses`, `achatsUsd`, `mouvementsCaisse` restent lisibles par toute l'équipe, car l'accueil (`chargerAccueil` : reçus du mois), la fiche client (historique des paiements par `clientId`), l'historique des sponsors et le contrôle de doublon lisent les encaissements de tous ; une règle `createdBy == uid` ferait échouer ces requêtes. Un employé qui ouvre la console du navigateur peut donc encore lire ces chiffres : c'est un masquage d'écran, pas un secret. Vraie solution (coût estimé : 1 à 2 jours + republier règles et index) : soit filtrer toutes les requêtes d'équipe sur `createdBy` (index composé `createdBy` + `date`) et servir l'historique client depuis un résumé admin ; soit déplacer les totaux sensibles dans des documents réservés à l'admin (Cloud Function ou écriture admin).
 - **D18 — Le cache de solde** est le seul chiffre stocké. Il est écrit uniquement en transaction et réparable par `recalculerSoldesClients`. Le contrôle `ecartsSoldes` est affiché à l'admin dans Réglages.
 - **D22 — Contrôle interne sans IA** (« Contrôle interne », lot 17) — règles explicites et seuils configurables plutôt qu'un modèle : chaque constat dit la règle, la valeur saisie, la valeur attendue et la période, et une statistique reste « À vérifier » (jamais « erreur »). L'admin décide ; le contrôle ne corrige rien. Nouvelle source d'alerte `controle` (admin seulement) plutôt que de se faire passer pour `equipe`, pour pouvoir filtrer et pour que l'équipe ne puisse jamais les voir ni les modifier. Pas de déclenchement à la création d'une opération (aucun risque pour l'enregistrement).
+- **D23 — Observations pub en mode observation** (« Observations publicitaires », lot 18) — le CRM ne parle JAMAIS à Meta ni à TikTok : un agent externe (compte `assistant`, lecture seule sur les pubs) écrit ce qu'il lit dans `observationsPub`, historisé (création seule, id `{sponsorId}_{AAAAMMJJHH}`). Budget CRM, budget plateforme et dépense réelle restent trois notions distinctes ; une comparaison n'est faite qu'à périmètre identique (même type de budget et même devise ; dépense : même période exacte et jours CRM complets), sinon « Non comparable : motif ». Aucune conversion de devise, aucune estimation.
 
 ## Suivi des paiements et des frais (lot 8)
 Sous-écrans d'Argent, lecture seule : `#/argent/paiements` et `#/argent/frais` (boutons dans l'en-tête d'Argent), code dans `src/ui/suivi-argent.js`, logique pure dans `src/core/suivi-argent.js`. Paiements : reste à payer par client (cache `soldeDzd`, plus grand d'abord), ancienneté (`detteDepuis`), promesses (`promesse`), avances (solde < 0), retards (> 30 jours ou promesse dépassée), derniers encaissements ; filtres recherche, période, caisse, mode. Frais : dépenses de la période par catégorie (parts en %), budgets mensuels (Réglages › Budgets) quand la période est un mois entier, liste filtrée (catégorie, caisse, libellé) ; la paie n'est pas comptée pour l'équipe. Lectures limitées à la période (`date` entre deux bornes). Listes de 7 par `listePaginee` ; totaux sur l'ensemble filtré. Aucune règle ni index modifié.
@@ -1213,7 +1215,7 @@ Sous-écran d'**Aujourd'hui** (route `#/alertes`, aucune entrée de menu ajouté
 **Règle de la clé** : id = `'cle_' + cle`. Même clé = même alerte : l'agent lit d'abord le document (404 = libre), le crée (`currentDocument.exists=false`), sinon le met à jour avec un `updateMask` (sans toucher `createdAt/createdBy/source/cle`). Aucun doublon possible.
 
 ### Droits (firestore.rules, bloc `alertes`)
-- **assistant** : lit ses alertes et celles de visibilité `equipe` (un document absent est lisible : 404) ; crée avec `source: 'assistant'`, `statut: 'nouvelle'`, id dérivé de la clé, visibilité `equipe` ou `admin` ; met à jour SES alertes seulement ; ne supprime jamais ; **refusé sur toutes les autres collections** (matrice des règles), ne modifie même pas sa langue ; ne lit que son propre profil (connexion). Dans le navigateur, ce compte voit un simple message (pas de CRM).
+- **assistant** : lit ses alertes et celles de visibilité `equipe` (un document absent est lisible : 404) ; crée avec `source: 'assistant'`, `statut: 'nouvelle'`, id dérivé de la clé, visibilité `equipe` ou `admin` ; met à jour SES alertes seulement ; ne supprime jamais ; **refusé sur toutes les autres collections** sauf la création d'observations `observationsPub` (lot 18) (matrice des règles), ne modifie même pas sa langue ; ne lit que son propre profil (connexion). Dans le navigateur, ce compte voit un simple message (pas de CRM).
 - **équipe** : lit et requête seulement `visibilite == 'equipe'` (les requêtes doivent porter ce filtre) ; crée des notes (`equipe`, sans clé, id hors `cle_…`) ; change l'état de toute alerte visible ; modifie le contenu des notes de l'équipe.
 - **admin** : tout, dont supprimer et la visibilité `admin` ; jamais la source, la clé ni la création.
 
@@ -1243,6 +1245,40 @@ Sous-écran **admin seulement** d'Alertes (bouton « Supervision », route `#/al
 
 **Règles** (⚠ `firestore.rules` modifié, à republier ; `firestore.indexes.json` inchangé) : `settings/controle` lu et écrit par l'admin seul (champs bornés, aucun champ inconnu) ; `settings` : lecture d'un document (`get`) pour l'équipe sauf `controle`, **liste de la collection réservée à l'admin** (l'app ne lit que `settings/general`). Tests autorisé et refusé dans `tests/rules/alertes.test.mjs` ; `tests/rules/matrice.test.mjs` ajusté (requête `settings` : admin seul).
 Tests : `tests/unit/supervision.test.js`, `tests/e2e/ui-supervision.test.mjs`.
+
+## Observations publicitaires (lot 18, mode observation)
+
+**But** : l'agent externe (compte `assistant`, déjà limité aux alertes) écrit à **09 h, 11 h et 13 h (Alger)** ce qu'il LIT sur Meta / TikTok pour chaque sponsor suivi ; le CRM l'affiche et le compare, sans jamais appeler une plateforme (D23). Le guide détaillé de l'agent (schéma, créneaux, requêtes REST) est remis hors dépôt, en complément de celui des alertes.
+
+### Schéma `observationsPub/{sponsorId}_{AAAAMMJJHH}` (historisé : création seule)
+| Champ | Type | Sens |
+|---|---|---|
+| sponsorId | str(`[A-Za-z0-9_-]{1,100}`) | sponsor ouvert (`so_…`) ou opération |
+| sponsorType | `'ouvert'` \| `'operation'` | |
+| plateforme | `'meta'` \| `'tiktok'` | |
+| comptePubId | str?(id CRM ≤ 128) | |
+| compteExterne, campagneId, annonceId | str?(`[A-Za-z0-9_.:-]{1,64}`) | identifiants plateforme |
+| statutPlateforme | `'actif'`\|`'en_examen'`\|`'en_pause'`\|`'refuse'`\|`'desactive'`\|`'termine'`\|`'inconnu'` | |
+| budgetType, budgetCents | `'quotidien'`\|`'total'`\|null, int?(0..10¹¹) | budget **configuré sur la plateforme** ; null ensemble |
+| devise | `[A-Z]{3}` | devise du compte pub, jamais convertie |
+| depenseCents, resultats | int?(0..10¹¹), int?(0..10⁹) | dépense **réelle** et résultats sur la période |
+| typeResultat, erreur | facultatifs str(40 / 300) | |
+| periodeDu, periodeAu | jours (Alger) | du ≤ au ≤ jour du créneau |
+| collecteLe | ms | dans `[début du créneau, +2 h[`, ≤ maintenant + 5 min |
+| creneau | `'AAAAMMJJHH'` (heure d'Alger) | 09, 11 ou 13 prévus |
+| qualite | `'complete'`\|`'partielle'`\|`'periodee'`\|`'erreur'` | `erreur` ⇒ aucun chiffre |
+| source | `'assistant'` \| `'admin'` | = rôle du compte qui crée |
+| createdAt, createdBy | ms, uid | |
+
+**Logique pure** (`src/core/observations-pub.js`, `tests/unit/observations-pub.test.js`) : `validerObservation` (miroir des règles), `creneauDe`/`msCreneau`/`idObservation`/`creneauPrevu`, `dernierCreneauAttendu(now, {margeMin: 60})`, `fraicheur` → `a_jour` (collectée depuis le début du dernier créneau dû, créneau + 60 min) / `perime` / `jamais` (rien d'inventé) ; `budgetCrm` (sponsor ouvert : palier du jour, quotidien USD ; opération : `budgetUsdCents`, total USD) ; `comparerBudget` et `comparerDepense` → `{comparable, ecart: {cents, pourcent, sens}, motif}` — motifs `aucune_observation`, `qualite_erreur`, `observation_invalide`, `budget_plateforme_absent`, `budget_crm_absent`, `type_budget_different`, `devise_differente`, `depense_plateforme_absente`, `depense_crm_absente`, `periode_differente`, `periode_incomplete` (un jour de la période n'a pas encore sa ligne CRM, toujours le cas du jour en cours) ; `depenseCrmSponsorOuvert(lignes, du, au)` ; `problemesConfirmes`.
+
+**Règles** (bloc `observationsPub`) : création par l'assistant ou l'admin seulement, source = rôle, id = `sponsorId + '_' + creneau`, champs stricts et bornés (aucun champ inconnu, donc aucun secret), `createdBy` = soi ; **update interdit à tous**, delete admin seulement ; lecture (`get`, `list`) équipe + admin ; l'assistant peut seulement `get` un id **inexistant** (404 = créneau libre), jamais lire une observation existante ni lister — l'option la plus restrictive qui garde l'idempotence. Un second envoi au même créneau est refusé (pas d'écrasement). Tests : `tests/rules/observations-pub.test.mjs` (autorisé ET refusé : admin, équipe, assistant, anonyme, sans profil, désactivés) et la matrice (`tests/rules/matrice.test.mjs`).
+
+**Écran** : écran du sponsor ouvert (`#/sponsor-ouvert/{id}`, aucune entrée de menu), carte « Dernière observation » (`src/ui/observations-pub.js`) : carte résultat (§17) avec fraîcheur (vert à jour, orange périmée, gris jamais ; rouge si annonce refusée / compte désactivé), statut plateforme, 3 chiffres (budget plateforme, dépensé sur la période, résultats), bandeau d'écart de budget CRM ↔ plateforme ou « Budget non comparable : motif », une ligne pour la dépense, détail complet au clic ; historique 7 par 7 (`listeCurseur`, 8 documents lus à l'ouverture, la suite au clic ; index `observationsPub (sponsorId ↑, collecteLe ↓)`, repli sans index). Lecture refusée (règles pas encore publiées) : « Observations indisponibles », l'écran marche. Sponsorings à date fixe : logique prête (`sponsorType: 'operation'`), affichage pas encore branché.
+
+**Alerte automatique** : `alertesAutomatiques({…, observations})` ajoute `auto_observation_{sponsorId}` (urgent, catégorie pub, visible par l'équipe) quand la DERNIÈRE observation lisible (qualité ≠ erreur) d'un sponsor dit `refuse` ou `desactive` ; une observation plus récente « actif » l'efface ; id stable = jamais de doublon ; lien vers le sponsor ouvert. Lecture `observationsRecentes` : 26 dernières heures, ≤ 300, filtre sur un seul champ (aucun index composé), vide en cas d'erreur (écran Alertes, Supervision et compteur de l'accueil).
+
+⚠ `firestore.rules` modifié (à republier) ; `firestore.indexes.json` modifié (index `observationsPub`, à publier). Test navigateur : `tests/e2e/ui-observations-pub.test.mjs` (création REST par l'assistant, écran 360 px, alerte).
 
 ## Réglages complétés (lot 12)
 

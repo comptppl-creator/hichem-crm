@@ -101,11 +101,13 @@ export default {
   'alertes.auto.reclamation.detail': '{motif} · منذ {jours} يوم',
   'alertes.auto.passation': 'تسليم غير مؤكد: {membre}',
   'alertes.auto.passation.detail': 'يوم {jour}، إلى {vers}',
+  'alertes.auto.observation': '{probleme} على {plateforme}: {campagne}',
+  'alertes.auto.observation.detail': 'حسب آخر ملاحظة للمساعد · يجب التحقق',
 
   'alertes.assistant.titre': 'حساب المساعد',
-  'alertes.assistant.texte': 'هذا الحساب مخصص للمساعد لكتابة التنبيهات فقط. لا يفتح البرنامج.',
-  'reglages.role.assistant': 'مساعد (تنبيهات فقط)',
-  'reglages.users.role_aide_assistant': 'المساعد: برنامج خارجي يكتب التنبيهات فقط. لا يرتبط بأي عضو.',
+  'alertes.assistant.texte': 'هذا الحساب مخصص للمساعد لكتابة التنبيهات وملاحظات الإعلانات فقط. لا يفتح البرنامج.',
+  'reglages.role.assistant': 'مساعد (تنبيهات وملاحظات إعلانات)',
+  'reglages.users.role_aide_assistant': 'المساعد: برنامج خارجي يكتب التنبيهات وملاحظات الإعلانات فقط. لا يرتبط بأي عضو.',
 
   'controle.detail': '{regle} المُدخل: {saisi}. المتوقع: {attendu}. الفترة: {periode}.',
   'controle.periode': 'من {du} إلى {au}',

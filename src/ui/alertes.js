@@ -50,6 +50,8 @@ export function afficherCompteAssistant(racine, { deconnexion }) {
 function varsAuto(a) {
   const v = C.varsLisibles(a.vars ?? {});
   if (a.vars?.vers) v.vers = C.libelleExecutant(a.vars.vers);
+  if (a.vars?.probleme) v.probleme = t(`obs.statut.${a.vars.probleme}`);
+  if (a.vars?.plateforme) v.plateforme = t(`obs.plateforme.${a.vars.plateforme}`);
   return v;
 }
 export function titreAlerte(a) {
@@ -61,6 +63,7 @@ function texteAlerte(a) {
 function lienRoute(a) {
   const l = a.lien;
   if (a.type === 'reclamation') return '#/equipe/reclamations';
+  if (a.type === 'observation') return a.sponsorType === 'ouvert' && l?.id ? `#/sponsor-ouvert/${encodeURIComponent(l.id)}` : null;
   if (!l) return null;
   if (l.type === 'client' && l.id) return `#/clients/${encodeURIComponent(l.id)}`;
   if (l.type === 'compte') return '#/pub';
@@ -122,7 +125,7 @@ export async function afficher(conteneur, ctx) {
       await controler(today);
       if (!actif) return;
       const autos = alertesAutomatiques({ today, now: ctx.now(), clients: donnees.clients, operations: donnees.operations,
-        comptesPub: donnees.comptesPub, reclamations: donnees.reclamations, services: donnees.services, reglages: ctx.reglages });
+        comptesPub: donnees.comptesPub, reclamations: donnees.reclamations, services: donnees.services, reglages: ctx.reglages, observations: donnees.observations });
       toutes = [...donnees.stockees, ...autos];
       C.vider(conteneur).append(entete(), resume, sectionAjout(), sectionFiltres(), C.carte({ id: 'carte-alertes', enfants: [liste.el] }));
       appliquer();

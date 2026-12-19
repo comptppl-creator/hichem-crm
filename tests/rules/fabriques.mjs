@@ -125,3 +125,24 @@ export const alerteAssistant = (uid, over = {}) => alerte(uid, {
   source: 'assistant', cle: `test:${process.pid}:${++nCle}:${Math.random().toString(16).slice(2, 8)}`,
   titre: 'Compte proche du seuil', texte: 'Meta 1 à 85 %', niveau: 'attention', categorie: 'pub', auteurNom: null, ...over,
 });
+
+// observationsPub/{sponsorId}_{AAAAMMJJHH} (lot 18) : observation Meta/TikTok écrite par l'assistant (ou l'admin).
+// Créneau = heure d'Alger en cours (la collecte doit tomber dans les 2 h du créneau, jamais dans le futur).
+export const creneauAlger = (ms = Date.now()) => {
+  const iso = new Date(ms + 3_600_000).toISOString();
+  return iso.slice(0, 4) + iso.slice(5, 7) + iso.slice(8, 10) + iso.slice(11, 13);
+};
+let nObs = 0;
+export const observationPub = (uid, over = {}) => {
+  const now = Date.now();
+  const creneau = creneauAlger(now);
+  const jour = `${creneau.slice(0, 4)}-${creneau.slice(4, 6)}-${creneau.slice(6, 8)}`;
+  return {
+    sponsorId: `so_obs${process.pid}x${++nObs}x${Math.random().toString(16).slice(2, 8)}`, sponsorType: 'ouvert', plateforme: 'meta',
+    comptePubId: 'pub_1', compteExterne: 'act_123', campagneId: '1202', annonceId: null, statutPlateforme: 'actif',
+    budgetType: 'quotidien', budgetCents: 1000, devise: 'USD', depenseCents: 850, resultats: 12,
+    periodeDu: jour, periodeAu: jour, collecteLe: now, creneau, qualite: 'complete',
+    source: uid === 'u_admin' ? 'admin' : 'assistant', createdAt: now, createdBy: uid, ...over,
+  };
+};
+export const idObs = (d) => `${d.sponsorId}_${d.creneau}`;

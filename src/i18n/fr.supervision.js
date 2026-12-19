@@ -29,7 +29,7 @@ export default {
   'supervision.role.assistant': 'Assistant',
   'supervision.droits.admin': 'Voit et modifie tout, y compris les alertes réservées et le contrôle.',
   'supervision.droits.equipe': 'Saisit et consulte ; ne voit pas les alertes réservées à l’admin.',
-  'supervision.droits.assistant': 'Écrit seulement des alertes par l’API ; n’ouvre pas le CRM.',
+  'supervision.droits.assistant': 'Écrit seulement des alertes et des observations pub par l’API ; n’ouvre pas le CRM.',
   'supervision.voit': 'Écrans',
   'supervision.reserve': 'Réservé à l’admin',
   'supervision.refuse': 'Refusé',

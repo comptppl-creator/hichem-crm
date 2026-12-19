@@ -17,6 +17,7 @@ import { normaliser } from './text.js';
 import { ancienneteJours, tranche } from './debts.js';
 import { comptesEnAlerte, pourcentAffiche } from './ad-accounts.js';
 import { campagnesARenouveler } from './operations.js';
+import { problemesConfirmes } from './observations-pub.js';
 
 export const NIVEAUX_ALERTE = ['urgent', 'attention', 'info'];          // ordre = urgence décroissante
 export const CATEGORIES_ALERTE = ['compte', 'pub', 'paiement', 'rappel', 'suivi'];
@@ -231,7 +232,7 @@ const auto = (type, refId, { niveau, categorie, lien = null, vars = {}, date, ts
  * (ou à payer), campagnes à renouveler, signalements et réclamations ouverts, passations non confirmées.
  * Les `services` passés doivent être récents (la couche data lit les 7 derniers jours).
  */
-export function alertesAutomatiques({ today, now, clients, operations, comptesPub, reclamations, services, reglages } = {}) {
+export function alertesAutomatiques({ today, now, clients, operations, comptesPub, reclamations, services, reglages, observations } = {}) {
   if (!estJour(today)) return [];
   const r = [];
   const clientsParId = new Map(liste(clients).map((c) => [c.id, c]));
@@ -290,6 +291,15 @@ export function alertesAutomatiques({ today, now, clients, operations, comptesPu
     r.push(auto('passation', s.id ?? `${s.jour}_${s.membre}`, { niveau: s.jour < today ? 'urgent' : 'attention', categorie: 'suivi',
       lien: { type: 'employe', id: p.versMembre ?? null, nom: '' },
       vars: { membre: s.membre ?? null, vers: p.versMembre ?? null, jour: s.jour }, date: s.jour, ts: entier(p.faiteLe) }));
+  }
+  // Pub (lot 18) : annonce refusée / compte désactivé CONFIRMÉS par la dernière observation lisible du sponsor.
+  // Id stable `auto_observation_{sponsorId}` : jamais de doublon ; une observation « actif » plus récente l'efface.
+  for (const p of problemesConfirmes(observations)) {
+    const o = p.observation;
+    r.push({ ...auto('observation', p.sponsorId, { niveau: 'urgent', categorie: 'pub',
+      lien: { type: 'autre', id: p.sponsorId, nom: o.campagneId ?? o.annonceId ?? '' },
+      vars: { probleme: p.probleme, plateforme: o.plateforme ?? '', campagne: o.campagneId ?? o.annonceId ?? o.sponsorId },
+      date: Number.isSafeInteger(o.collecteLe) ? jourDe(o.collecteLe) : today, ts: entier(o.collecteLe) }), sponsorType: p.sponsorType ?? null });
   }
   void now;
   return r;
