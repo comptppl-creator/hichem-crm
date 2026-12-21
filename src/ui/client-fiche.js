@@ -33,6 +33,9 @@ import { PERIODES_HISTORIQUE, debutPeriode } from '../core/historique.js';
 import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
 import { blocSuiviClient } from './suivi-client.js';
+import { ouvrirLienCampagne, texteResume } from './campagne-lien.js';
+import { chargerComptesCampagnes } from '../data/campagnes-pub.js';
+import { lienDeOperation, resumeLien, parserAlias } from '../core/campagnes.js';
 import {
   ancienneteJours, tranche, historiqueClient, controleEncaissement, soldeClient, doublonEncaissement, ligneHistorique, soldesDepuisFin,
 } from '../core/debts.js';
@@ -205,13 +208,17 @@ export async function afficher(conteneur, ctx) {
     const plafond = C.champ({ nom: 'creditMaxDzd', libelle: t('fiche.plafond'), inputmode: 'decimal', aide: t('fiche.plafond_aide'),
       valeur: c.creditMaxDzd ? String(c.creditMaxDzd) : '' });
     const notes = C.champ({ nom: 'notes', libelle: t('fiche.notes'), type: 'textarea', valeur: c.notes ?? '', longueurMax: 2000 });
+    // Lot 23 : noms des campagnes du client sur la plateforme (alias, facultatif) — proposent la bonne campagne
+    const alias = C.champ({ nom: 'alias', libelle: t('campagnes.alias'), type: 'textarea', lignes: 3, valeur: (c.aliasCampagnes ?? []).join('\n'),
+      aide: t('campagnes.alias_aide') });
     const ok = await modaleSaisie({
-      titre: t('fiche.modifier_titre'), champs: [nom, tel, insta, type, plafond, notes],
-      valider: (v) => validerClient({ nom: v.nom, telephone: v.telephone ?? '', instagram: v.instagram ?? '', notes: v.notes ?? '', creditMaxDzd: saisieDzd(v.creditMaxDzd) }).erreurs,
+      titre: t('fiche.modifier_titre'), champs: [nom, tel, insta, type, plafond, alias, notes],
+      valider: (v) => validerClient({ nom: v.nom, telephone: v.telephone ?? '', instagram: v.instagram ?? '', notes: v.notes ?? '', creditMaxDzd: saisieDzd(v.creditMaxDzd),
+        aliasCampagnes: parserAlias(v.alias ?? '') }).erreurs.map((e) => (e.champ === 'aliasCampagnes' ? { ...e, champ: 'alias' } : e)),
       onValider: async (v) => {
         await metier.modifierClient(c.id, {
           nom: v.nom, telephone: v.telephone ?? '', instagram: v.instagram ?? '', notes: v.notes ?? '',
-          studio: v.type === 'studio', creditMaxDzd: saisieDzd(v.creditMaxDzd),
+          studio: v.type === 'studio', creditMaxDzd: saisieDzd(v.creditMaxDzd), aliasCampagnes: parserAlias(v.alias ?? ''),
         });
       },
     });
@@ -444,6 +451,14 @@ export async function afficher(conteneur, ctx) {
     const kv = (libelle, valeur) => (valeur ? C.el('div', { class: 'kv' }, C.el('dt', { text: libelle }), C.el('dd', { text: valeur })) : null);
     const c = campagne(op, ctx.today());
     const actions = actionsOperation(op);
+    // Lot 23 : campagne(s) liée(s) (noms lus dans campagnesPub seulement s'il y a un lien ; sinon identifiants)
+    const lienOp = lienDeOperation(op);
+    let texteLien = '';
+    if (lienOp) {
+      const { comptes } = await chargerComptesCampagnes();
+      texteLien = `${texteResume(resumeLien(op, comptes))} (${t(`campagnes.statut.${lienOp.statutLien}`)})`;
+    }
+    const peutLier = (op.plateforme === 'meta' || op.plateforme === 'tiktok') && (ctx.estAdmin || op.statut !== 'termine');
     const k = await C.ouvrirModale({
       titre: op.libelle || t('doc.sponsoring'),
       contenu: C.el('dl', { class: 'kv-liste' },
@@ -458,15 +473,29 @@ export async function afficher(conteneur, ctx) {
         kv(t('fsec.d_execute'), op.executePar ? C.libelleExecutant(op.executePar) : ''),
         kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
         kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
+        kv(t('campagnes.lie'), texteLien),
         kv(t('fiche.note'), op.note ?? '')),
       boutons: [
         op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
+        peutLier ? { libelle: t(lienOp ? 'campagnes.bouton_modifier' : 'campagnes.bouton'), variante: 'secondaire', valeur: 'lien' } : null,
         ...actions.map((a, i) => ({ libelle: a.libelle, variante: a.variante ?? 'secondaire', valeur: String(i) })),
         { libelle: t('bouton.fermer'), variante: 'discret', valeur: null },
       ].filter(Boolean),
     });
     if (k === 'recu') await ouvrirDocumentRecu('operation', op.id);
+    else if (k === 'lien') await confirmerLienOperation(op, lienOp);
     else if (k !== null && k !== undefined) await actions[Number(k)]?.onClick();
+  }
+
+  /** Lot 23 : « Confirmer le lien de la campagne » depuis la fiche d'un sponsoring existant (équipe et admin). */
+  async function confirmerLienOperation(op, lienOp) {
+    const lien = await ouvrirLienCampagne({
+      clientNom: d.client.nom, aliases: d.client.aliasCampagnes ?? [], lienActuel: lienOp,
+      sponsor: [d.client.nom, op.libelle].filter(Boolean).join(' — '),
+    });
+    if (!lien) return;
+    const { resume: _resume, ...champsLien } = lien;
+    try { await metier.lierCampagneOperation(op.id, champsLien); await apres(t('campagnes.lie_ok')); } catch (e) { erreur(e); }
   }
 
   /** Actions d'un sponsoring (menu ⋮ et détail) : admin « Gérer », équipe « Annuler » tant que possible. */
@@ -677,6 +706,7 @@ export async function afficher(conteneur, ctx) {
         kv(t('fiche.instagram'), client.instagram ? `@${client.instagram}` : '—'),
         kv(t('clients.champ_type'), client.studio ? t('clients.type_studio') : t('clients.type_normal')),
         client.creditMaxDzd > 0 ? kv(t('fiche.plafond'), montant(client.creditMaxDzd)) : null,
+        client.aliasCampagnes?.length ? kv(t('campagnes.alias_fiche'), client.aliasCampagnes.join(' · ')) : null,
         client.notes ? kv(t('fiche.notes'), client.notes) : null)],
     });
 

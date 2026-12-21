@@ -80,6 +80,11 @@ const SPECS = [
   { col: 'observationsPub', fab: (uid) => F.observationPub(uid), id: F.idObs,
     patch: () => ({ statutPlateforme: 'en_pause' }),
     lecture: E, creation: ['admin', 'assistant'], modif: AUCUN, suppr: A },
+  // Campagnes d'un compte pub (lot 23) : écrites par l'assistant (ou l'admin), lues par l'équipe, l'admin et l'assistant ;
+  // suppression admin seulement. Détails : tests/rules/campagnes.test.mjs.
+  { col: 'campagnesPub', fab: (uid) => F.campagnesPub(uid), id: () => `meta_act_${nid('m')}`,
+    patch: () => ({ compteNom: 'Renommé' }),
+    lecture: EA, creation: ['admin', 'assistant'], modif: ['admin', 'assistant'], suppr: A },
 ];
 
 await env();
@@ -121,7 +126,7 @@ for (const s of SPECS) {
 
 // Requêtes (list) : mêmes droits que la lecture
 for (const [col, roles] of [['operations', E], ['clients', E], ['contratsPaie', A], ['journal', A], ['chargesFixes', A],
-  ['users', E], ['settings', A], ['encaissements', E], ['employes', E], ['paieMois', A], ['observationsPub', E]]) {
+  ['users', E], ['settings', A], ['encaissements', E], ['employes', E], ['paieMois', A], ['observationsPub', E], ['campagnesPub', EA]]) {
   for (const role of ROLES) {
     test(`${col} — requête par ${role} : ${roles.includes(role) ? 'autorisée' : 'refusée'}`, async () => {
       const q = query(collection(await db(ROLE_UID[role]), col));

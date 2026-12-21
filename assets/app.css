@@ -662,3 +662,14 @@ select[size] { height: auto; }
 .tracking-entete { flex-wrap: wrap; }
 .suivi-lien { margin: 0; font-weight: 600; overflow-wrap: anywhere; word-break: break-all; user-select: all; }
 .suivi-apercu-liste { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.25rem; overflow-wrap: anywhere; }
+
+/* « Confirmer le lien de la campagne » (lot 23) : liste de campagnes à cocher, défilante, cibles ≥ 48 px. */
+.lien-camp-liste { display: flex; flex-direction: column; max-height: 40dvh; overflow-y: auto; border: 1px solid var(--bord); border-radius: var(--rayon-petit); padding: 4px 8px; }
+.lien-camp-ligne { flex-wrap: nowrap; padding-block: 6px; border-block-end: 1px solid var(--bord); }
+.lien-camp-ligne:last-child { border-block-end: 0; }
+.lien-camp-textes { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.lien-camp-nom { font-weight: 700; overflow-wrap: anywhere; }
+.lien-camp-textes .texte-discret { overflow-wrap: anywhere; }
+.lien-camp-propose { margin: 0; }
+.lien-camp-resume { display: flex; flex-direction: column; gap: 8px; }
+.lien-camp-resume p { margin: 0; overflow-wrap: anywhere; }

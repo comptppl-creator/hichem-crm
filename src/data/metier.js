@@ -42,6 +42,7 @@ import {
 } from '../core/validation.js';
 import { nouveauSolde, soldesClients } from '../core/debts.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
+import { construireLien } from '../core/campagnes.js';
 import { totalDzdAchat } from '../core/usd-purchases.js';
 import { depensesChargesFixes } from '../core/expenses.js';
 import { apresPaiement } from '../core/ad-accounts.js';
@@ -182,7 +183,7 @@ export async function creerClient(saisie) {
   });
 }
 
-const CHAMPS_CLIENT = ['nom', 'telephone', 'instagram', 'notes', 'studio', 'archive', 'creditMaxDzd', 'promesse'];
+const CHAMPS_CLIENT = ['nom', 'telephone', 'instagram', 'notes', 'studio', 'archive', 'creditMaxDzd', 'promesse', 'aliasCampagnes'];
 
 export async function modifierClient(id, patch) {
   const { uid, now } = contexte();
@@ -282,6 +283,23 @@ export async function changerStatut(opId, vers, params = {}) {
     tx.update(ref('operations', opId), versFirestore(patch));
     if (client) appliquerSolde(tx, client, delta, ctx);
     journaliser(tx, `operation.${vers}`, 'operations', opId, { de: op.statut, delta });
+  });
+}
+
+/**
+ * Lot 23 — « Confirmer le lien de la campagne » : pose (ou remplace) le lien d'un sponsoring avec des campagnes d'un
+ * compte pub (identifiants, jamais des noms). Aucun montant touché, aucune dette recalculée ; le lien se pose par
+ * modification (jamais à la création : limite des règles, voir ARCHITECTURE §20). Équipe et admin.
+ */
+export async function lierCampagneOperation(opId, lien) {
+  const ctx = contexte();
+  const champs = construireLien(lien);
+  return transaction(async (tx) => {
+    await lireOperation(tx, opId);
+    tx.update(ref('operations', opId), versFirestore({ ...champs, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'operation.lien_campagne', 'operations', opId, {
+      compte: champs.compteId, nb: champs.campagnesLiees.length, statut: champs.statutLien,
+    });
   });
 }
 

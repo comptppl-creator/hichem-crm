@@ -6,6 +6,7 @@ import {
 } from './constants.js';
 import { estErreurMetier } from './erreurs.js';
 import { jourDe, estJour, estMois, estHeure, ajouterJours } from './dates.js';
+import { validerAlias } from './campagnes.js';
 
 // validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
 // reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
@@ -101,6 +102,10 @@ export function validerClient(s) {
   texte(c, 'notes', s.notes, { max: 2000 });
   if (s.creditMaxDzd !== null && s.creditMaxDzd !== undefined) {
     montant(c, 'creditMaxDzd', s.creditMaxDzd, { min: 0 });
+  }
+  // Lot 23 : noms sous lesquels les campagnes du client existent sur la plateforme (facultatif)
+  if (s.aliasCampagnes !== null && s.aliasCampagnes !== undefined) {
+    for (const e of validerAlias(s.aliasCampagnes).erreurs) c.err(e.champ, e.code);
   }
   return c.resultat();
 }

@@ -146,3 +146,10 @@ export const observationPub = (uid, over = {}) => {
   };
 };
 export const idObs = (d) => `${d.sponsorId}_${d.creneau}`;
+
+// campagnesPub/{plateforme}_{compteId} (lot 23) : liste des campagnes d'un compte pub, écrite par l'assistant (ou l'admin).
+export const idCampagnesPub = (d, plateforme = 'meta') => `${plateforme}_${d.compteId ?? 'act_1'}`;
+export const campagnesPub = (uid, over = {}) => ({
+  compteNom: 'Compte Test', maj: new Date(),
+  campagnes: [{ id: '120001', nom: 'Promo Ramadan', statut: 'ACTIVE' }, { id: '120002', nom: 'Soldes', statut: 'PAUSED' }], ...over,
+});

@@ -159,6 +159,12 @@ service cloud.firestore {
     // =====================================================================
     // clients/{id}
     // =====================================================================
+    function aliasNomValide(l, i) { return l.size() <= i || (l[i] is string && l[i].size() >= 1 && l[i].size() <= 80); }
+    function aliasCampagnesValides(l) {
+      return l is list && l.size() <= 10
+          && aliasNomValide(l, 0) && aliasNomValide(l, 1) && aliasNomValide(l, 2) && aliasNomValide(l, 3) && aliasNomValide(l, 4)
+          && aliasNomValide(l, 5) && aliasNomValide(l, 6) && aliasNomValide(l, 7) && aliasNomValide(l, 8) && aliasNomValide(l, 9);
+    }
     function clientValide(d) {
       return texteRequis(d.nom, 80) && texte(d.nomRecherche, 80)
           && texte(d.telephone, 30) && texte(d.telKey, 9) && texte(d.instagram, 60)
@@ -168,6 +174,8 @@ service cloud.firestore {
           && (d.creditMaxDzd == null || entierPos(d.creditMaxDzd))
           && (d.derniereRelance == null || estJour(d.derniereRelance))
           && (d.promesse == null || (d.promesse is map && estJour(d.promesse.date) && entierPos(d.promesse.montantDzd)))
+          // Lot 23 : noms des campagnes du client sur la plateforme (facultatif, ≤ 10 noms de 1 à 80 caractères)
+          && (!d.keys().hasAny(['aliasCampagnes']) || aliasCampagnesValides(d.aliasCampagnes))
           && d.keys().size() <= 30;
     }
     match /clients/{id} {
@@ -209,6 +217,25 @@ service cloud.firestore {
     function CHAMPS_ETAT_OPERATION() {
       return ['statut', 'executePar', 'dateExecution', 'jourExecution', 'verifiePar',
               'verifieParUid', 'verifieLe', 'erreur', 'nbErreurs', 'termineLe'];
+    }
+    // Lot 23 — lien de campagne FACULTATIF (tout ou rien : les 4 champs ensemble). Identifiants de la plateforme seulement,
+    // jamais des noms : `campagnesLiees` = 1 à 10 ids distincts. Même contrat que core/campagnes.validerLien.
+    function CHAMPS_LIEN_CAMPAGNE() { return ['lienPlateforme', 'compteId', 'campagnesLiees', 'statutLien']; }
+    function idExterne(v) { return v is string && v.matches('^[A-Za-z0-9_.:-]{1,64}$'); }
+    // Le lien se pose par une MODIFICATION (écran « Confirmer le lien de la campagne »), jamais à la création : la
+    // création d'une opération évalue déjà près de 1000 expressions (limite du moteur), 10 identifiants la dépassent
+    // (mesuré à l'émulateur). Une valeur qui n'est pas du texte fait échouer `matches` : refus.
+    function idListeValide(l, i) { return l.size() <= i || l[i].matches('^[A-Za-z0-9_.:-]{1,64}$'); }
+    function lienCampagneValide(d) {
+      return d.keys().hasAll(CHAMPS_LIEN_CAMPAGNE())
+          && d.lienPlateforme in ['meta', 'tiktok'] && idExterne(d.compteId)
+          && d.statutLien in ['propose', 'confirme']
+          && d.campagnesLiees is list && d.campagnesLiees.size() >= 1 && d.campagnesLiees.size() <= 10
+          && d.campagnesLiees.toSet().size() == d.campagnesLiees.size()
+          && idListeValide(d.campagnesLiees, 0) && idListeValide(d.campagnesLiees, 1) && idListeValide(d.campagnesLiees, 2)
+          && idListeValide(d.campagnesLiees, 3) && idListeValide(d.campagnesLiees, 4) && idListeValide(d.campagnesLiees, 5)
+          && idListeValide(d.campagnesLiees, 6) && idListeValide(d.campagnesLiees, 7) && idListeValide(d.campagnesLiees, 8)
+          && idListeValide(d.campagnesLiees, 9);
     }
     // Champs descriptifs : chacun validé seulement s'il fait partie de `ch` (clés modifiées).
     function opChampsValides(ch, d) {
@@ -289,7 +316,8 @@ service cloud.firestore {
       return role in ['admin', 'equipe']
           // Aucun champ retiré ; seul 'ancien' peut apparaître (admin) : le document reste complet
           && df.removedKeys().size() == 0
-          && df.addedKeys().hasOnly(['ancien'])
+          && df.addedKeys().hasOnly(['ancien'].concat(CHAMPS_LIEN_CAMPAGNE()))
+          && (!ch.hasAny(CHAMPS_LIEN_CAMPAGNE()) || lienCampagneValide(d))
           && !ch.hasAny(['enregistrePar', 'createdBy', 'createdAt', 'source'])
           && d.updatedBy == request.auth.uid && ms(d.updatedAt)
           // Équipe : ni montants, ni client, ni exécutant, ni historique importé ; pas après 'termine' ;
@@ -953,6 +981,32 @@ service cloud.firestore {
       allow list: if estEquipe();
       allow create: if obsCreation(roleActif(), id, nouv());
       allow update: if false;
+      allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // campagnesPub/{plateforme}_{compteId} — liste des campagnes d'un compte pub (lot 23, « Confirmer le lien de la campagne »).
+    // Écrite par l'assistant (ou l'admin) qui LIT Meta/TikTok ; le navigateur ne fait que la lire. Contrat :
+    // core/campagnes.js (validerCampagnesPub). Aucun secret : 3 champs exactement.
+    //  - id = 'meta_' ou 'tiktok_' + identifiant du compte ([A-Za-z0-9_.:-], 1 à 64) ;
+    //  - compteNom (1..80), maj (timestamp, jamais dans le futur), campagnes : liste ≤ 200 de {id, nom, statut}.
+    //  Limite des règles (pas de boucle) : la FORME de la liste est vérifiée ici (liste, ≤ 200) ; chaque entrée
+    //  (id ≤ 64, nom ≤ 120, statut ≤ 30, 3 champs) l'est par core/campagnes.js avant tout affichage (entrée invalide
+    //  écartée, texte rendu en textContent) — l'agent suit le guide (schema-campagnes.md).
+    //  - Lecture : équipe, admin ET assistant (il compare avant de réécrire). Création / mise à jour : assistant et admin.
+    //  - Suppression : admin seulement (jamais l'équipe, jamais l'assistant).
+    // =====================================================================
+    function campagnesPubValide(id, d) {
+      return d.keys().hasOnly(['compteNom', 'maj', 'campagnes'])
+          && d.keys().hasAll(['compteNom', 'maj', 'campagnes'])
+          && id.matches('^(meta|tiktok)_[A-Za-z0-9_.:-]{1,64}$')
+          && d.compteNom is string && d.compteNom.size() >= 1 && d.compteNom.size() <= 80
+          && d.maj is timestamp && d.maj <= request.time + duration.value(5, 'm')
+          && d.campagnes is list && d.campagnes.size() <= 200;
+    }
+    match /campagnesPub/{id} {
+      allow read: if estEquipe() || roleActif() == 'assistant';
+      allow create, update: if roleActif() in ['admin', 'assistant'] && campagnesPubValide(id, nouv());
       allow delete: if estAdmin();
     }
 

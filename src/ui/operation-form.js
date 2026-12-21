@@ -25,6 +25,7 @@ import { avertissementsOperation } from '../core/operations.js';
 import { tauxActuel, controleTaux } from '../core/usd-purchases.js';
 import { PLATEFORMES } from '../core/constants.js';
 import { validerOperation } from '../core/validation.js';
+import { ouvrirLienCampagne } from './campagne-lien.js';
 import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFiche } from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
@@ -81,6 +82,25 @@ export async function afficher(conteneur, ctx) {
   // Compte pub utilisé (facultatif : vide = organique / inconnu) — rentabilité par compte, suivi du seuil.
   const comptePub = comptes.length ? C.champ({ nom: 'comptePub', libelle: t('sponso.compte_pub'), type: 'select', valeur: '',
     aide: t('sponso.compte_pub_aide'), options: comptes.map((c) => ({ valeur: c.id, libelle: `${c.nom} (${t(`sponso.plateforme.${c.plateforme}`)})` })) }) : null;
+  // « Confirmer le lien de la campagne » (lot 23) : facultatif ; le lien est posé APRÈS l'enregistrement (modification).
+  let lienChoisi = null;
+  const lienResume = C.el('p', { class: 'texte-discret', id: 'lien-campagne-resume', text: t('campagnes.resume_aucun'), attrs: { role: 'status' } });
+  const lienBouton = C.bouton({
+    libelle: t('campagnes.bouton'), variante: 'secondaire', plein: true, id: 'btn-lien-campagne',
+    onClick: async () => {
+      const cl = clientsOk.find((x) => x.id === client.lire());
+      const lien = await ouvrirLienCampagne({
+        clientNom: cl?.nom ?? '', aliases: cl?.aliasCampagnes ?? [], lienActuel: lienChoisi,
+        sponsor: [cl?.nom, offres.find((o) => o.id === offre.lire())?.nom ?? libelle.lire()].filter(Boolean).join(' — '),
+      });
+      if (!lien) return;
+      const { resume, ...champsLien } = lien;
+      lienChoisi = champsLien;
+      lienResume.textContent = t('campagnes.resume', { texte: resume, statut: t('campagnes.statut.confirme') });
+    },
+  });
+  const blocLien = { el: C.el('div', { class: 'lien-camp-resume', id: 'bloc-lien-campagne' }, lienBouton, lienResume,
+    C.el('p', { class: 'texte-discret', text: t('campagnes.client_d_abord') })), nom: '_lien', lire: () => null, erreur() {}, focus() {} };
   const prix = C.champ({ nom: 'prix', libelle: t('sponso.prix'), requis: true, inputmode: 'decimal', placeholder: t('fiche.montant_exemple') });
   const budget = C.champ({ nom: 'budget', libelle: t('sponso.budget'), requis: true, inputmode: 'decimal', aide: t('sponso.budget_aide'), placeholder: t('sponso.budget_exemple') });
   const taux = C.champ({ nom: 'taux', libelle: t('sponso.taux'), requis: true, inputmode: 'decimal', aide: t('sponso.taux_aide'),
@@ -109,7 +129,7 @@ export async function afficher(conteneur, ctx) {
     if (Number.isSafeInteger(precedent.dureeJours) && precedent.dureeJours > 0) duree.ecrire(String(precedent.dureeJours));
   }
 
-  const champs = [client, offre, libelle, plateforme, comptePub, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
+  const champs = [client, offre, libelle, plateforme, comptePub, blocLien, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
     mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
 
   // -- Comportements ----------------------------------------------------------
@@ -213,6 +233,10 @@ export async function afficher(conteneur, ctx) {
       const { paiement, lanceMaintenant, ...op } = s;
       const id = await metier.enregistrerOperation({ ...op, lanceMaintenant: false }, { paiement: paiement ?? null });
       ctx.toast(t('sponso.ok', { client: fiche.client.nom }), 'succes');
+      if (lienChoisi) {
+        // Second temps : le sponsoring existe déjà ; un échec du lien ne l'annule jamais (à refaire depuis la fiche).
+        try { await metier.lierCampagneOperation(id, lienChoisi); } catch { ctx.toast(t('campagnes.lie_echec'), 'alerte'); }
+      }
       ctx.aller(lienFiche(fiche.client.id));
       return id;
     },
