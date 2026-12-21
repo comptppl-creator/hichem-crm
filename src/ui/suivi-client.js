@@ -7,6 +7,8 @@
 //            admin : « Renouveler le lien » (nouveau code, ancien invalidé) et « Révoquer le lien ».
 //            Aperçu « ce que voit le client » (nom affiché + titres des sponsors publiés) avec l'avertissement
 //            « Le client verra ce texte » ; lu (un `get` de la projection) seulement quand la zone est ouverte.
+//   Demande d'actualisation (lot 20) : bouton « Demander une actualisation » (1 par client et par jour, désactivé avec
+//            message clair si déjà demandée aujourd'hui) + état en badge ; données : data/actualisation.js. Aucune requête externe.
 //   demarrerAuto() : à l'ouverture de la fiche, republie la projection si la dernière publication a plus de 15 min
 //            (non bloquant : un échec n'empêche jamais la fiche de marcher ; message discret dans cette zone).
 // Données : data/tracking.js (chargé à la demande). Le lien public : core/tracking.lienSuivi (code dans le fragment).
@@ -15,6 +17,7 @@ import * as C from './composants.js';
 import { t, formatDate, formatHeure } from '../i18n/index.js';
 import { jourDe } from '../core/dates.js';
 import { lienSuivi, messageWhatsApp, apercuClient } from '../core/tracking.js';
+import { etatBouton } from '../core/actualisation.js';
 
 const dateHeure = (ms) => (Number.isFinite(ms) ? { date: formatDate(jourDe(ms)), heure: formatHeure(ms) } : { date: '—', heure: '—' });
 
@@ -24,6 +27,9 @@ export function blocSuiviClient(ctx, { client, base = {} } = {}) {
   let charge = null; // promesse de la 1re lecture
   let projection;    // undefined : pas encore lue ; null : illisible ; objet : dernière projection publiée
   let echecAuto = false;
+  let demande;       // undefined : pas encore lue ; null : aucune demande aujourd'hui ; objet : demande du jour
+  let demandeIllisible = false;
+  let demandeEnvoi = false;
   const zone = C.el('div', { id: 'suivi-client', class: 'pile', hidden: true });
   const module = async () => { data ??= await import('../data/tracking.js'); return data; };
   const erreur = (e) => ctx.toast(C.messageErreur(e), 'erreur');
@@ -62,9 +68,56 @@ export function blocSuiviClient(ctx, { client, base = {} } = {}) {
     dessiner();
   }
 
+  /** Demande d'actualisation du jour : lue à la 1re ouverture de la zone (un seul `get`). */
+  async function chargerDemande() {
+    if (zone.hidden || demande !== undefined) return;
+    try { demande = await (await module2()).lireDemandeDuJour(client.id); demandeIllisible = false; } catch { demande = null; demandeIllisible = true; }
+    dessiner();
+  }
+  let data2 = null;
+  const module2 = async () => { data2 ??= await import('../data/actualisation.js'); return data2; };
+
+  async function demander() {
+    demandeEnvoi = true;
+    dessiner();
+    try {
+      demande = await (await module2()).demander(client);
+      demandeIllisible = false;
+      ctx.toast(t('actu.ok'), 'succes');
+    } catch (e) {
+      if (e?.code === 'doublon') { demande = undefined; demandeIllisible = false; await chargerDemande(); }
+      else erreur(e);
+    }
+    demandeEnvoi = false;
+    dessiner();
+  }
+
+  function blocActualisation() {
+    const e = demande === undefined ? { peutDemander: false, etat: null, motif: null } : etatBouton(demande, Date.now());
+    const enfants = [];
+    if (demande === undefined) enfants.push(C.chargement());
+    else {
+      enfants.push(C.el('p', { class: 'texte-discret', id: 'actu-etat' },
+        C.el('span', { text: `${t('actu.etat')} : ` }),
+        e.etat ? C.badge(t(`actu.etat.${e.etat}`), e.ton) : C.el('span', { id: 'actu-aucune', text: t('actu.aucune') })));
+      if (e.etat) {
+        enfants.push(C.el('p', { class: 'texte-discret', id: 'actu-demande-le', text: t('actu.demande_le', { heure: formatHeure(demande.demandeLe) }) }));
+        if (Number.isFinite(demande.majLe)) enfants.push(C.el('p', { class: 'texte-discret', id: 'actu-maj-le', text: t('actu.maj_le', { heure: formatHeure(demande.majLe) }) }));
+        if (demande.message) enfants.push(C.el('p', { class: 'texte-discret', id: 'actu-message', text: t('actu.message', { message: demande.message }) }));
+      }
+      if (demandeIllisible) enfants.push(C.el('p', { class: 'texte-discret', id: 'actu-ko-lecture', role: 'status' }, C.badge(t('actu.ko_lecture'), 'alerte')));
+      if (e.motif) enfants.push(C.el('p', { class: 'texte-discret', id: 'actu-deja', text: t('actu.deja') }));
+    }
+    enfants.push(C.bouton({ libelle: t('actu.bouton'), variante: 'secondaire', plein: true, id: 'btn-actualisation',
+      desactive: !e.peutDemander || demandeEnvoi, onClick: demander }));
+    return C.el('section', { class: 'pile', id: 'actualisation', 'aria-label': t('actu.titre') },
+      C.el('h3', { class: 'texte-discret', text: t('actu.titre') }),
+      C.el('p', { class: 'texte-discret', text: t('actu.aide') }), ...enfants);
+  }
+
   function dessiner() {
     if (zone.hidden) return;
-    const enfants = [];
+    const enfants = [blocActualisation()];
     if (echecAuto) enfants.push(C.el('p', { class: 'texte-discret', id: 'suivi-auto-erreur', role: 'status' }, C.badge(t('suivi_cl.auto_ko'), 'alerte')));
     if (lien === undefined) enfants.push(C.chargement());
     else if (!lien) {
@@ -153,7 +206,7 @@ export function blocSuiviClient(ctx, { client, base = {} } = {}) {
         try { await lire(); } catch (e) { erreur(e); charge = null; }
         dessiner();
       }
-      await chargerApercu();
+      await Promise.all([chargerApercu(), chargerDemande()]);
     },
   });
   bouton.setAttribute('aria-expanded', 'false');

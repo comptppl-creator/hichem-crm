@@ -1175,6 +1175,47 @@ service cloud.firestore {
       allow delete: if estAdmin() && (!exists(cheminTrPublic(anc().code)) || get(cheminTrPublic(anc().code)).data.actif == false);
     }
 
+    // =====================================================================
+    // demandesActualisation/{clientId}_{AAAA-MM-JJ} — demande d'actualisation d'un client (lot 20, ARCHITECTURE §19).
+    // Même contrat que src/core/actualisation.js. Aucune requête externe ici : c'est une file d'attente que lit l'assistant.
+    //  - Création SEULE par l'équipe ou l'admin ; id déterministe client + jour d'Alger (UTC+1) = UNE demande par client et
+    //    par jour ; le jour doit être celui de request.time ; état initial en_attente (un document déjà là = jamais écrasé,
+    //    donc pas de doublon tant qu'elle existe).
+    //  - Évolution de l'état par l'assistant ou l'admin SEULEMENT : en_attente → en_cours → terminee | echouee, champs
+    //    limités (statut, majLe, majPar, message), identité figée, état final définitif.
+    //  - Jamais de suppression (personne). Lecture : équipe, admin et assistant (le compte assistant liste les demandes).
+    //  - Aucun lien avec trackingPublic : la projection du client n'est jamais touchée ni effacée par cette collection.
+    // =====================================================================
+    function CHAMPS_DEMANDE_ACT() { return ['clientId', 'clientNom', 'jour', 'statut', 'demandeLe', 'demandePar', 'majLe', 'majPar', 'message']; }
+    function CHAMPS_DEMANDE_NOUV() { return ['clientId', 'clientNom', 'jour', 'statut', 'demandeLe', 'demandePar']; }
+    // Début (ms UTC) du jour 'AAAA-MM-JJ' d'Alger.
+    function msJourAlger(j) { return timestamp.date(int(j[0:4]), int(j[5:7]), int(j[8:10])).toMillis() - 3600000; }
+    function demandeActCreation(id, d) {
+      return d.keys().hasOnly(CHAMPS_DEMANDE_NOUV()) && d.keys().hasAll(CHAMPS_DEMANDE_NOUV())
+          && d.clientId is string && d.clientId.size() > 0 && d.clientId.size() <= 128
+          && texte(d.clientNom, 80)
+          && estJour(d.jour) && id == d.clientId + '_' + d.jour
+          && msJourAlger(d.jour) <= request.time.toMillis() && request.time.toMillis() < msJourAlger(d.jour) + 86400000
+          && d.statut == 'en_attente'
+          && ms(d.demandeLe) && d.demandePar == request.auth.uid
+          && exists(cheminClient(d.clientId));
+    }
+    function demandeActMaj(role, n, a) {
+      return role in ['assistant', 'admin']
+          && n.keys().hasOnly(CHAMPS_DEMANDE_ACT()) && n.keys().hasAll(CHAMPS_DEMANDE_NOUV())
+          && changes().hasOnly(['statut', 'majLe', 'majPar', 'message'])
+          && ((a.statut == 'en_attente' && n.statut in ['en_cours', 'terminee', 'echouee'])
+              || (a.statut == 'en_cours' && n.statut in ['terminee', 'echouee']))
+          && ms(n.get('majLe', null)) && n.get('majPar', '') == request.auth.uid
+          && (n.get('message', null) == null || texte(n.message, 300));
+    }
+    match /demandesActualisation/{id} {
+      allow get, list: if estEquipe() || roleActif() == 'assistant';
+      allow create: if estEquipe() && demandeActCreation(id, nouv());
+      allow update: if demandeActMaj(roleActif(), nouv(), anc());
+      allow delete: if false;
+    }
+
     // Tout le reste est interdit.
     match /{document=**} {
       allow read, write: if false;

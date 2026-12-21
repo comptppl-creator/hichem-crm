@@ -178,6 +178,7 @@ describe('Fiche client en sections et carte résultat (navigateur + émulateurs)
     await page.locator('#histo-liste .carte-res').first().waitFor();
     await page.locator('#histo-periode-tout').click();
     await page.locator('#histo-nombre').getByText('11').waitFor();
+    await page.locator('#histo-liste .carte-res').nth(6).waitFor();
     assert.equal(await cartes(page, 'histo'), 7);
     await page.locator('#histo-plus').click();
     await page.locator('#histo-ope_auj').waitFor();
