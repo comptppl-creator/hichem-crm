@@ -60,4 +60,6 @@ export default {
   'reglages.modeles_wa.resume': 'تذكير، نهاية الإعلان، ترحيب، تجديد',
   'reglages.modeles_wa.sous_titre': 'اتركها فارغة لاستعمال النموذج المعتاد.',
   'reglages.modeles_wa.aide': 'كلمات يمكن إدراجها: {client} {montant} {date}. تبقى الرسالة قابلة للتعديل قبل فتح واتساب.',
+  'reglages.modeles_wa.resultats_exemple': 'مرحبا {client}، حققت حملتك {resultats}…',
+  'reglages.modeles_wa.resultats_aide': 'اختياري. كلمات يمكن إدراجها: {client} {resultats} {fin} {agence}. لا دولار ولا ميزانية ولا هامش ربح: يتم تجاهل أي نموذج يحتويها.',
 };

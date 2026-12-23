@@ -34,6 +34,7 @@ import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
 import { blocSuiviClient } from './suivi-client.js';
 import { ouvrirLienCampagne, texteResume } from './campagne-lien.js';
+import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
 import { chargerComptesCampagnes } from '../data/campagnes-pub.js';
 import { lienDeOperation, resumeLien, parserAlias } from '../core/campagnes.js';
 import {
@@ -471,6 +472,7 @@ export async function afficher(conteneur, ctx) {
       const { comptes } = await chargerComptesCampagnes();
       texteLien = `${texteResume(resumeLien(op, comptes))} (${t(`campagnes.statut.${lienOp.statutLien}`)})`;
     }
+    const peutResultats = telephoneValide(d.client);
     const peutLier = (op.plateforme === 'meta' || op.plateforme === 'tiktok') && (ctx.estAdmin || op.statut !== 'termine');
     const k = await C.ouvrirModale({
       titre: op.libelle || t('doc.sponsoring'),
@@ -487,8 +489,10 @@ export async function afficher(conteneur, ctx) {
         kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
         kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
         kv(t('campagnes.lie'), texteLien),
-        kv(t('fiche.note'), op.note ?? '')),
+        kv(t('fiche.note'), op.note ?? ''),
+        peutResultats || op.statut === 'probleme' ? null : kv(t('res.bouton'), t('res.sans_numero'))),
       boutons: [
+        op.statut !== 'probleme' ? { libelle: t('res.bouton'), variante: 'secondaire', valeur: 'resultats', desactive: !peutResultats, id: 'btn-envoyer-resultats' } : null,
         op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
         peutLier ? { libelle: t(lienOp ? 'campagnes.bouton_modifier' : 'campagnes.bouton'), variante: 'secondaire', valeur: 'lien' } : null,
         ...actions.map((a, i) => ({ libelle: a.libelle, variante: a.variante ?? 'secondaire', valeur: String(i) })),
@@ -496,6 +500,7 @@ export async function afficher(conteneur, ctx) {
       ].filter(Boolean),
     });
     if (k === 'recu') await ouvrirDocumentRecu('operation', op.id);
+    else if (k === 'resultats') await envoyerResultats(ctx, { client: d.client, sponsorId: op.id, fin: c ? c.dernierJour : null });
     else if (k === 'lien') await confirmerLienOperation(op, lienOp);
     else if (k !== null && k !== undefined) await actions[Number(k)]?.onClick();
   }

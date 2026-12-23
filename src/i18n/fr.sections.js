@@ -60,4 +60,6 @@ export default {
   'reglages.modeles_wa.resume': 'Rappel, fin de sponsor, bienvenue, renouvellement',
   'reglages.modeles_wa.sous_titre': 'Laissez vide pour garder le modèle habituel.',
   'reglages.modeles_wa.aide': 'Mots à insérer : {client} {montant} {date}. Le message reste modifiable avant l’ouverture de WhatsApp.',
+  'reglages.modeles_wa.resultats_exemple': 'Bonjour {client}, votre campagne a généré {resultats}…',
+  'reglages.modeles_wa.resultats_aide': 'Facultatif. Mots à insérer : {client} {resultats} {fin} {agence}. Aucun dollar, budget ni marge : un modèle qui en contient est ignoré.',
 };

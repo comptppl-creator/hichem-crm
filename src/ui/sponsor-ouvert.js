@@ -16,6 +16,7 @@ import { etatSponsor, estVivant, parametres, budgetCourant } from '../core/spons
 import { validerChangementBudget } from '../core/validation.js';
 import { modaleSaisie, saisieUsd, saisieTaux, lienFiche, lienNouveauOuvert, relancerClient } from './clients-commun.js';
 import { sectionObservations } from './observations-pub.js';
+import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
 
 const TON_STATUT = { actif: 'bon', arrete: 'alerte', cloture: 'neutre', annule: 'neutre' };
 
@@ -200,6 +201,12 @@ export async function afficher(conteneur, ctx) {
       if (lignes.length === 0) actions.push(C.bouton({ libelle: t('so.annuler'), variante: 'discret', plein: true, id: 'btn-so-annuler', onClick: annuler }));
     } else if (sp.statut === 'arrete') {
       actions.push(C.bouton({ libelle: t('so.annuler_arret'), variante: 'secondaire', plein: true, id: 'btn-so-reprendre', onClick: reprendre }));
+    }
+    if (client) {
+      const ok = telephoneValide(client);
+      actions.push(C.bouton({ libelle: t('res.bouton'), variante: 'secondaire', plein: true, id: 'btn-so-resultats', desactive: !ok,
+        titre: ok ? undefined : t('res.sans_numero'), onClick: () => envoyerResultats(ctx, { client, sponsorId: sp.id, fin: sp.fin ?? null }) }));
+      if (!ok) actions.push(C.el('p', { class: 'texte-discret', id: 'so-resultats-indispo', text: t('res.sans_numero') }));
     }
     if (sp.statut !== 'actif' && client && !client.archive) {
       actions.push(C.lienBouton({ libelle: t('so.relancer'), lien: `${lienNouveauOuvert(client.id)}&relancer=${encodeURIComponent(sp.id)}`,

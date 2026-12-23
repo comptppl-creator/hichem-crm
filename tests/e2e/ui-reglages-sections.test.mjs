@@ -149,7 +149,7 @@ describe('Réglages complétés (navigateur + émulateurs)', { skip: SAUTER, tim
     await aller('#/reglages/modeles_wa');
     await seConnecter(page, 'admin@test.dz');
     await page.locator('#form-modeles-wa').waitFor();
-    assert.equal(await page.locator('#form-modeles-wa textarea').count(), 4);
+    assert.equal(await page.locator('#form-modeles-wa textarea').count(), 5); // 4 modèles + résultats (lot 31)
     await page.locator('#form-modeles-wa [name="rappel"]').fill('Cher {client}, rappel : {montant} le {date}.');
     await page.locator('#form-modeles-wa [name="bienvenue"]').fill('Bienvenue {client} !');
     await enregistrer(page, '#form-modeles-wa');

@@ -488,7 +488,7 @@ export function validerReglages(s) {
   if (present('modelesWhatsApp')) {
     const mw = obj(s.modelesWhatsApp);
     if (s.modelesWhatsApp === null || typeof s.modelesWhatsApp !== 'object' || Array.isArray(s.modelesWhatsApp)) c.err('modelesWhatsApp', 'valeur_inconnue');
-    for (const k of ['rappel', 'finSponsor', 'bienvenue', 'renouvellement']) texte(c, `modelesWhatsApp.${k}`, mw[k], { max: 500 });
+    for (const k of ['rappel', 'finSponsor', 'bienvenue', 'renouvellement', 'resultats']) texte(c, `modelesWhatsApp.${k}`, mw[k], { max: 500 });
   }
 
   // Plafond mensuel facultatif par catégorie de dépense (0 = pas de plafond).

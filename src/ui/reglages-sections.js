@@ -10,6 +10,7 @@ import * as C from './composants.js';
 import { t } from '../i18n/index.js';
 import { validerReglages } from '../core/validation.js';
 import { MODELES_WA } from '../core/modeles-wa.js';
+import { MODELE_RESULTATS } from '../core/message-resultats.js';
 
 const GARDER = { client: '{client}', montant: '{montant}', jours: '{jours}', agence: '{agence}' };
 const entierTexte = (v) => (/^\d{1,4}$/.test(String(v ?? '').trim()) ? Number(String(v).trim()) : null);
@@ -99,9 +100,11 @@ async function ecranRelances(conteneur, ctx) {
 async function ecranModelesWa(conteneur, ctx) {
   const m = ctx.reglages.modelesWhatsApp ?? {};
   const garder = { client: '{client}', montant: '{montant}', date: '{date}', jours: '{jours}', agence: '{agence}' };
-  const champs = MODELES_WA.map((nom) => C.champ({
+  const champs = [...MODELES_WA, MODELE_RESULTATS].map((nom) => C.champ({
     nom, libelle: t(`wa.modele.${nom}`), type: 'textarea', lignes: 4, longueurMax: 500, valeur: m[nom] ?? '',
-    placeholder: nom === 'rappel' ? t('clients.relance.douce', garder) : t(`wa.texte.${nom}`, garder),
+    placeholder: nom === 'rappel' ? t('clients.relance.douce', garder)
+      : nom === MODELE_RESULTATS ? t('reglages.modeles_wa.resultats_exemple', { client: '{client}', resultats: '{resultats}', fin: '{fin}' }) : t(`wa.texte.${nom}`, garder),
+    aide: nom === MODELE_RESULTATS ? t('reglages.modeles_wa.resultats_aide', { client: '{client}', resultats: '{resultats}', fin: '{fin}', agence: '{agence}' }) : undefined,
   }));
   const lire = (v) => ({ modelesWhatsApp: Object.fromEntries(champs.map((c) => [c.nom, String(v[c.nom] ?? '').trim()])) });
   return monter(conteneur, ctx, {

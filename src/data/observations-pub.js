@@ -35,3 +35,17 @@ export async function observationsRecentes(now = Date.now()) {
     return [];
   }
 }
+
+/**
+ * Dernières observations d'un sponsor (≤ 8, plus récentes d'abord) pour « Envoyer les résultats » (lot 31).
+ * Lecture seule ; index (sponsorId, collecteLe ↓) sinon repli : lecture simple triée ici. Erreur ou refus : liste vide.
+ */
+export async function observationsDuSponsor(sponsorId) {
+  try {
+    const p = paginateurObservations(sponsorId);
+    await p.suivante();
+    return p.erreur ? [] : trierObservations(p.items);
+  } catch {
+    return [];
+  }
+}
