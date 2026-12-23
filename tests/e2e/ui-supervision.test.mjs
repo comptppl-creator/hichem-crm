@@ -37,8 +37,8 @@ describe('Supervision admin (navigateur + émulateurs)', { skip: SAUTER, timeout
     assert.match(await page.locator('#sup-resume').textContent(), /10 à traiter · 11 au total/);
     assert.match(await page.locator('#sup-etat').textContent(), /Résolue1/);
     assert.match(await page.locator('#sup-origine').textContent(), /Assistant1/);
-    // 7 par 7 : 7 lignes visibles d'abord, la suite seulement au clic
-    assert.equal(await page.locator('#sup-anciennes-liste li').count(), 7);
+    // pages numérotées : 5 lignes visibles sur téléphone (21 anciennes au plus : 5 pages)
+    assert.equal(await page.locator('#sup-anciennes-liste li').count(), 5);
     assert.match(await page.locator('#sup-assistant-carte').textContent(), /En retard/);
     assert.match(await page.locator('#sup-assistant-detail').textContent(), /il y a 10 h/);
     assert.match(await page.locator('#sup-controle-date').textContent(), /Jamais exécuté/);

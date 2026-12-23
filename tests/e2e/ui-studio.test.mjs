@@ -102,7 +102,7 @@ describe('Clients › Studio (navigateur + émulateurs)', { skip: SAUTER, timeou
     await contexte.close();
   });
 
-  it('liste courte : 7 rendez-vous puis « Voir 2 de plus » ; total calculé sur les 9', async () => {
+  it('liste paginée : 5 rendez-vous puis la page 2 (4) ; total calculé sur les 9', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients?vue=studio&onglet=rdv', titre: 'Studio' });
     // Demain peut tomber dans la semaine suivante (vendredi, fin de mois) : on cible le jour exact.
     await page.locator('#rdv-periode').selectOption('jour');
@@ -110,9 +110,11 @@ describe('Clients › Studio (navigateur + émulateurs)', { skip: SAUTER, timeou
     await page.locator('#rdv-client').selectOption({ label: 'Client Beta' });
     await page.locator('#resume-rdv').getByText(/^9 rendez-vous/).waitFor();
     assert.match(await page.locator('#resume-rdv').textContent(), /9\s000/);
-    assert.equal(await page.locator('#rdv-liste .liste-item').count(), 7);
-    await page.locator('#rdv-plus').click();
-    assert.equal(await page.locator('#rdv-liste .liste-item').count(), 9);
+    assert.equal(await page.locator('#rdv-liste .liste-item').count(), 5);
+    assert.match(await page.locator('#rdv-compteur').textContent(), /1–5 sur 9/);
+    await page.locator('#rdv-page-2').click();
+    assert.equal(await page.locator('#rdv-liste .liste-item').count(), 4);
+    assert.match(await page.locator('#rdv-compteur').textContent(), /6–9 sur 9/);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

@@ -117,11 +117,11 @@ describe('Alertes et suivi (agent REST + navigateur + émulateurs)', { skip: SAU
     await contexte.close();
   });
 
-  it('écran (équipe) : 7 à la fois, filtres, pas d\'alerte admin, note, Résoudre tracé', async () => {
+  it('écran (équipe) : 5 par page (téléphone), pages numérotées, filtres, pas d\'alerte admin, note, Résoudre tracé', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/alertes', titre: 'Alertes et suivi' });
     await page.locator('#alertes-liste').waitFor();
-    assert.equal(await page.locator('#alertes-liste li').count(), 7);
-    await page.locator('#alertes-plus').waitFor();
+    assert.equal(await page.locator('#alertes-liste li').count(), 5);
+    await page.locator('#alertes-page-3').waitFor(); // 12 alertes → 3 pages
     assert.match(await page.locator('#alertes-resume').textContent(), /12 au total/); // 10 notes + assistant + dette
     assert.equal(await page.getByText('Écart sensible').count(), 0, 'alerte admin invisible pour l’équipe');
     // la plus urgente d'abord

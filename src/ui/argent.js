@@ -203,7 +203,7 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
   }
   if (sous === 'recus') taches.push(M.chargerClients().then((x) => { d.clients = x.clients; }));
   if (sous === 'depenses') {
-    // Dépenses du mois seulement (catégories, budgets et paie ont besoin du mois entier ; affichage 7 par 7).
+    // Dépenses du mois seulement (catégories, budgets et paie ont besoin du mois entier ; pages numérotées).
     taches.push(M.repos.depenses.list({ where: [['date', '>=', bm.du], ['date', '<=', bm.au]] }).then((x) => {
       d.periode = { depenses: admin ? x : x.filter((dep) => dep && dep.createdBy === uid) };
     }));
@@ -306,7 +306,7 @@ function ongletRecus(R) {
     C.carte({ titre: t('argent.recus.liste_titre'), enfants: [liste.el] }));
 }
 
-/** Équipe : « Mon encaissé » — seulement l'argent encaissé par ce compte, par période et par mode, 7 par 7. */
+/** Équipe : « Mon encaissé » — seulement l'argent encaissé par ce compte, par période et par mode, pages numérotées. */
 function ongletMonEncaisse(R) {
   const { d, today } = R;
   const mes = d.periode?.encaissements ?? [];

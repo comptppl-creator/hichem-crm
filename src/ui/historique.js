@@ -1,8 +1,8 @@
 // =============================================================================
 // src/ui/historique.js — Historique des sponsors (sous-écran #/clients?vue=historique), lecture seule.
 //
-// Tous les sponsorings du plus récent au plus ancien, 7 à la fois. Lot 15 : lecture À CURSEUR — 8 sponsorings lus
-// à l'ouverture, les 7 suivants seulement au clic (data/historique.fluxHistorique) ; période, statut, plateforme,
+// Tous les sponsorings du plus récent au plus ancien, pages numérotées. Lot 15 : lecture À CURSEUR — 9 sponsorings lus
+// à l'ouverture, les suivants seulement quand on ouvre la page qui les demande (data/historique.fluxHistorique) ; période, statut, plateforme,
 // exécutant filtrés DANS la requête ; nom du client et « doit / à jour » cherchés dans la liste des clients en mémoire
 // puis passés à la requête (`clientId in`, ≤ 30 clients). Totaux (nombre, CA, problèmes, encaissé) calculés par le
 // serveur (count/sum, aucun document lu). Repli « borné » (lecture limitée à 500 puis filtres ici, comme avant) si

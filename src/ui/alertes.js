@@ -4,7 +4,7 @@
 // afficher(conteneur, ctx) → () => void
 //   - Alertes stockées (notes de l'équipe, alertes de l'assistant) + alertes AUTOMATIQUES calculées à l'ouverture.
 //   - Filtres : état (à traiter par défaut), niveau, catégorie, origine, recherche. Compteurs sur l'ensemble filtré.
-//   - Liste paginée (7 à la fois). Bouton « Résoudre » / « Rouvrir » ; détail : tous les états, modifier, supprimer (admin).
+//   - Liste à pages numérotées (5 sur téléphone, 8 sinon). Bouton « Résoudre » / « Rouvrir » ; détail : tous les états, modifier, supprimer (admin).
 //   - « Ajouter une note » (visible par toute l'équipe ; l'admin peut la réserver au responsable).
 // Pour l'accueil : boutonAlertes(n), ligneAlertesUrgentes(n). Pour app.js : afficherCompteAssistant(racine, opts).
 // =============================================================================
@@ -121,11 +121,12 @@ export async function afficher(conteneur, ctx) {
   const liste = listePaginee({ id: 'alertes', etiquette: t('alertes.liste'), rendreLigne: (a) => ligne(a),
     vide: C.etatVide({ titre: t('alertes.vide'), texte: t('alertes.vide_detail'), icone: 'check' }) });
 
-  const appliquer = () => {
+  // `garder` : la liste est rechargée après une action sur une ligne → on reste sur la même page ; sinon (filtre / recherche) page 1.
+  const appliquer = ({ garder = false } = {}) => {
     const l = trierParUrgence(filtrerAlertes(toutes, filtres));
     const n = compterAlertes(l);
     resume.textContent = t('alertes.resume', { ouvertes: n.ouvertes, urgentes: n.urgentes, total: n.total });
-    liste.definir(l);
+    if (garder) liste.majDonnees(l); else liste.definir(l);
   };
 
   async function charger() {
@@ -142,7 +143,7 @@ export async function afficher(conteneur, ctx) {
         comptesPub: donnees.comptesPub, reclamations: donnees.reclamations, services: donnees.services, reglages: ctx.reglages, observations: donnees.observations });
       toutes = [...donnees.stockees, ...autos];
       C.vider(conteneur).append(entete(), resume, sectionAjout(), sectionFiltres(), C.carte({ id: 'carte-alertes', enfants: [liste.el] }));
-      appliquer();
+      appliquer({ garder: true });
     } catch (e) {
       if (!actif) return;
       C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: charger }));

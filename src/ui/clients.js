@@ -15,7 +15,7 @@
 // Données (lot 15) : filtres Tous / Studio sans recherche → lecture PAGE PAR PAGE (data/chargements.fluxClients,
 // 8 fiches lues à l'ouverture, 7 de plus au clic ; nombre compté par le serveur). Filtre Dettes → seulement les
 // clients qui doivent (chargerClientsNonSoldes). Recherche, « À renouveler », « Ouverts » → liste complète des
-// clients lue une fois au premier besoin (la recherche par nom se fait en mémoire). Affichage toujours 7 par 7.
+// clients lue une fois au premier besoin (la recherche par nom se fait en mémoire). Affichage toujours en pages numérotées.
 // Lot 16 : chaque ligne affichée montre « Dépensé · sponsors · réclamations » (count()/sum() du serveur, statsClientServeur).
 // Écritures : data/metier (creerClient, modifierClient, noterRelance).
 // =============================================================================
@@ -377,7 +377,7 @@ export async function afficher(conteneur, ctx) {
     rendreClients();
   }
 
-  /** Liste principale : en mémoire (recherche, Dettes) ou page par page (Tous, Studio). 7 lignes à la fois. */
+  /** Liste principale : en mémoire (recherche, Dettes) ou page par page (Tous, Studio). pages numérotées. */
   async function rendreClients() {
     const n = ++etat.numero;
     const filtre = etat.filtre;

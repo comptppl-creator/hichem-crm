@@ -1,7 +1,6 @@
 // Textes de « Clients rentables » (ar).
 export default {
   'commun.voir_plus': 'عرض {n} إضافية',
-  'commun.affiches': 'عرض {n} من {total}',
   'rent.bouton': 'الزبائن الأكثر ربحًا',
   'rent.titre': 'الزبائن الأكثر ربحًا',
   'rent.aide': 'من يربحك المال فعلًا؟ الربح = سعر البيع ناقص تكلفة الدولارات (بسعر الشراء). قبل الأجور والكراء والإشهار.',

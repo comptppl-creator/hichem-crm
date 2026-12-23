@@ -2,21 +2,21 @@
 // src/core/pagination-curseur.js — Pagination à curseur (logique pure, sans Firestore).
 //
 // But : ne JAMAIS lire la page 2 ou 3 tant qu'on ne l'a pas ouverte. On lit un « lot » de 8 documents
-// (7 affichés + 1 pour savoir s'il en reste), puis un autre lot seulement au clic sur « Voir 7 de plus ».
+// (8 affichés + 1 pour savoir s'il en reste), puis un autre lot seulement quand on ouvre la page qui l'exige.
 //
 //   lirePage(n) → Promise<{ docs, fin }>   fourni par src/data/pagination-curseur.js (requête Firestore
 //                                          orderBy + startAfter(dernier document) + limit(n)), ou par pagesMemoire.
 //   creerFlux(lirePage, {lot, filtre})     une source triée lue paresseusement ; `filtre` (facultatif) écarte
 //                                          des documents qu'on ne peut pas filtrer dans la requête.
-//   creerPaginateur({flux, comparer})      les éléments affichés ; `suivante()` ajoute 7 éléments (une seule
+//   creerPaginateur({flux, comparer})      les éléments affichés ; `suivante()` ajoute 8 éléments (une seule
 //                                          lecture en cours à la fois, les pages déjà lues ne sont jamais relues).
 //                                          Plusieurs flux + `comparer` = fusion triée (ex. fiche client).
 //   lecteurAvecRepli(serveur, toutLire)    si l'index composé manque (pas encore publié), lit tout une fois
 //                                          (requête simple) et sert ensuite les pages depuis la mémoire.
 // =============================================================================
-import { TAILLE_PAGE } from './pagination.js';
+import { TAILLE_PAGE } from './pagination.js'; // 8 : taille maximale d'une page ; le lot lit 8 + 1
 
-/** 7 affichés + 1 pour savoir s'il en reste. */
+/** 8 affichés + 1 pour savoir s'il en reste. */
 export const LOT_PAGE = TAILLE_PAGE + 1;
 /** Lot plus grand quand un filtre local écarte des documents. */
 export const LOT_FILTRE = 20;
@@ -67,7 +67,7 @@ export function enchainerFlux(liste) {
 }
 
 /**
- * Éléments affichés, 7 par 7. `items`, `encore` (il reste des éléments), `erreur` (dernière erreur, null sinon),
+ * Éléments lus par lots de 8. `items`, `encore` (il reste des éléments), `erreur` (dernière erreur, null sinon),
  * `pages` (nombre de pages ouvertes), `enCours`. `suivante()` ne rejette jamais : l'erreur est dans `erreur`.
  */
 export function creerPaginateur({ flux, comparer = null, taille = TAILLE_PAGE } = {}) {

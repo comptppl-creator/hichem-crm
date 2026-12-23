@@ -239,3 +239,28 @@ export async function choisirClient(portee, nom, tape, libelle) {
   await zone.getByRole('combobox').fill(tape);
   await zone.getByRole('option', { name: libelle, exact: true }).click();
 }
+
+// ---- Pagination numérotée (D42) ------------------------------------------------------------------------------
+/** Numéro de la page courante d'une liste paginée (`#<id>-pages [aria-current="page"]`). */
+export async function pageCourante(page, id) {
+  return Number(await page.locator(`#${id}-pages [aria-current="page"]`).first().textContent());
+}
+/** Ouvre la page `n` (clic sur `#<id>-page-N`) et attend qu'elle soit marquée courante. */
+export async function allerPage(page, id, n) {
+  await page.locator(`#${id}-page-${n}`).click();
+  await page.waitForFunction(([i, k]) => document.querySelector(`#${i}-pages [aria-current="page"]`)?.textContent.trim() === String(k), [id, n]);
+}
+/** Parcourt les pages (bouton « suivant ») jusqu'à ce que `selecteur` existe ; faux si la dernière page est passée. */
+export async function allerA(page, id, selecteur) {
+  if (await page.locator(selecteur).count()) return true;
+  if (await page.locator(`#${id}-page-1`).count() && (await pageCourante(page, id)) !== 1) await allerPage(page, id, 1);
+  for (let i = 0; i < 60; i += 1) {
+    if (await page.locator(selecteur).count()) return true;
+    const suiv = page.locator(`#${id}-suiv`);
+    if (!(await suiv.count()) || await suiv.isDisabled()) return false;
+    const avant = await pageCourante(page, id);
+    await suiv.click();
+    await page.waitForFunction(([x, k]) => document.querySelector(`#${x}-pages [aria-current="page"]`)?.textContent.trim() === String(k), [id, avant + 1]);
+  }
+  return false;
+}

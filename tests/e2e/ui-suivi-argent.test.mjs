@@ -59,17 +59,17 @@ describe('Suivi des paiements et des frais (navigateur + émulateurs)', { skip: 
     await contexte.close();
   });
 
-  it('Paiements : 7 à la fois, classés, totaux sur l’ensemble, filtres', async () => {
+  it('Paiements : 5 par page, pages numérotées, classés, totaux sur l’ensemble, filtres', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/argent/paiements', titre: 'Suivi des paiements' });
     await page.locator('#dette-cli_10').waitFor();
-    assert.equal(await nbLignes(page, '#dettes-liste'), 7);
+    assert.equal(await nbLignes(page, '#dettes-liste'), 5);
     assert.match(await page.locator('#dettes-liste li').first().textContent(), /Client 10/, 'plus grande dette en premier');
     const totalDu = 550000 + 5000 + 3000;               // 10 clients (10k…100k) + vieux + promesse
     const txt = (await page.locator('#total-du').textContent()).replace(/\D/g, '');
     assert.ok(txt.startsWith(String(totalDu)), `total dû sur l’ensemble : ${txt}`);
-    await page.locator('#dettes-plus').click();
-    assert.equal(await nbLignes(page, '#dettes-liste'), 12);
-    assert.equal(await nbLignes(page, '#encaissements-liste'), 7);
+    await page.locator('#dettes-page-3').click(); // 12 dettes → pages de 5, 5, 2
+    assert.equal(await nbLignes(page, '#dettes-liste'), 2);
+    assert.equal(await nbLignes(page, '#encaissements-liste'), 5);
     await page.locator('#mode-retards').click();
     assert.equal(await nbLignes(page, '#dettes-liste'), 1);
     await page.locator('#mode-promesses').click();
@@ -88,10 +88,10 @@ describe('Suivi des paiements et des frais (navigateur + émulateurs)', { skip: 
     await contexte.close();
   });
 
-  it('Frais : liste de 7, catégories, budget, filtres, paie visible pour l’admin seulement', async () => {
+  it('Frais : liste de 5 par page, catégories, budget, filtres, paie visible pour l’admin seulement', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/argent/frais', titre: 'Suivi des frais' });
     await page.locator('#frais-total').waitFor();
-    assert.equal(await nbLignes(page, '#frais-liste'), 7);
+    assert.equal(await nbLignes(page, '#frais-liste'), 5);
     assert.ok((await page.locator('#frais-total').textContent()).replace(/\D/g, '').startsWith('80000'), '9×1000 + 31000 + 40000');
     await page.locator('#cat-loyer').waitFor();
     await page.locator('#budget-transport').waitFor();

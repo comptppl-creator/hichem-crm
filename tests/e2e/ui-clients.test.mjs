@@ -470,11 +470,11 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await controlesMiseEnPage(page);
     await capture(page, 'cl-09-fiche');
     // « Détails » replié
-    assert.equal(await page.locator('details.details').getAttribute('open'), null);
+    assert.equal(await page.locator('details.details:not(#fiche-pages)').getAttribute('open'), null);
     // La fiche peut se re-rendre (abonnement temps réel) et refermer « Détails » : on rouvre jusqu'à voir le bouton.
     for (let essai = 0; essai < 5; essai++) {
       if (await page.locator('#btn-ouverture').isVisible()) break;
-      await page.locator('details.details').evaluate((d) => { d.open = true; });
+      await page.locator('details.details:not(#fiche-pages)').evaluate((d) => { d.open = true; });
       await page.waitForTimeout(300);
     }
     await page.locator('#btn-ouverture').waitFor();
@@ -542,8 +542,8 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     assert.equal(await page.locator('#a-relancer').count(), 0, 'promesse en cours : pas de relance');
     await page.locator('#client-cli_karim .ligne-principal').click();
     // Sous forte charge le premier clic peut arriver avant que la fiche soit prête : on s'assure que le bloc est ouvert.
-    await page.locator('details.details summary').click();
-    if (!(await page.locator('details.details').first().evaluate((n) => n.open))) await page.locator('details.details summary').click();
+    await page.locator('details.details:not(#fiche-pages) summary').click();
+    if (!(await page.locator('details.details:not(#fiche-pages)').first().evaluate((n) => n.open))) await page.locator('details.details:not(#fiche-pages) summary').click();
     await page.locator('#btn-promesse-effacer').click();
     await dlg(page).getByRole('button', { name: 'Effacer la promesse' }).click();
     await page.getByText('C’est enregistré.').waitFor();
@@ -588,7 +588,7 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     const nadiaId = await idClient('Nadia Boutique');
     assert.equal(await page.locator(`#client-${nadiaId}`).count(), 0, 'Nadia a une avance : pas dans Dettes');
     assert.equal(await page.locator('#client-cli_karim').count(), 1);
-    const ordre = await page.locator('#clients-liste > ul .ligne').evaluateAll((n) => n.map((x) => x.id));
+    const ordre = await page.locator('#clients-liste ul .ligne').evaluateAll((n) => n.map((x) => x.id));
     assert.deepEqual(ordre.filter((i) => i.startsWith('client-')), ['client-cli_karim', 'client-cli_studio'], 'tri : plus grosse dette d’abord');
     await controlesMiseEnPage(page);
     await capture(page, 'cl-12-dettes');
@@ -629,7 +629,7 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
 
     // -- Archivage, puis réactivation depuis la liste ----------------------------------------------------
     await page.locator('#client-cli_studio .ligne-principal').click();
-    await page.locator('details.details summary').click();
+    await page.locator('details.details:not(#fiche-pages) summary').click();
     await page.locator('#btn-archiver').click();
     await dlg(page).getByText('doit encore', { exact: false }).waitFor();
     await dlg(page).getByRole('button', { name: 'Archiver ce client' }).click();
@@ -700,7 +700,7 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await page.locator(`#h-${opAvant.id}`, { hasText: 'Problème' }).waitFor();
     assert.equal(await page.locator(`#h-${opAvant.id}`).getByRole('button', { name: 'Annuler' }).count(), 0, 'déjà en problème');
     // détails : pas de correction du solde de départ pour l'équipe
-    await page.locator('details.details summary').click();
+    await page.locator('details.details:not(#fiche-pages) summary').click();
     await page.getByText('Seul le responsable corrige le solde de départ.').waitFor();
     assert.equal(await page.locator('#btn-ouverture').count(), 0);
     await controlesMiseEnPage(page);

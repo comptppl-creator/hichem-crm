@@ -1,6 +1,6 @@
 // =============================================================================
 // tests/e2e/ui-mon-tableau.test.mjs — Lot 27 « Mon tableau du jour » (navigateur 390 px + émulateurs) :
-//   employé (Douaa) : ses sponsors seulement, lignes cliquables vers la fiche, 7 + « Voir plus », relance WhatsApp,
+//   employé (Douaa) : ses sponsors seulement, lignes cliquables vers la fiche, 5 par page + pages numérotées, relance WhatsApp,
 //   rappels qui la visent ; admin : toute l'équipe ; aucun chiffre de plus en tête (≤ 5) ; arabe RTL ; rien d'écrit.
 //   npx firebase emulators:exec --only firestore,auth --project demo-crm "node --test tests/e2e/ui-mon-tableau.test.mjs"
 // =============================================================================
@@ -59,7 +59,7 @@ describe('Mon tableau du jour (navigateur + émulateurs)', { skip: SAUTER, timeo
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
-  it('employé : ses sponsors seulement, lignes cliquables, 7 + « Voir plus », relance, rappels, ≤ 5 chiffres, arabe', async () => {
+  it('employé : ses sponsors seulement, lignes cliquables, 5 par page + pages numérotées, relance, rappels, ≤ 5 chiffres, arabe', async () => {
     const avant = (await adminList('operations')).length + (await adminList('alertes')).length + (await adminList('clients')).length;
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
     await page.locator('#mon-tableau').waitFor();
@@ -72,11 +72,11 @@ describe('Mon tableau du jour (navigateur + émulateurs)', { skip: SAUTER, timeo
     assert.ok(fins.includes('Fin zéro') && fins.includes('Fin deux') && !fins.includes('Fin trois') && !fins.includes('Sponsor Ali'));
     assert.ok((await page.locator('#tableau-fins h3').textContent()).includes('(2)'));
 
-    // Liens à confirmer : 9 → 7 puis « Voir plus » ; « Déjà lié » absent ; sponsor d'Ali absent
-    assert.equal(await lignesDe(page, 'liens').count(), 7);
-    await page.locator('#tableau-liens-plus').click();
-    assert.equal(await lignesDe(page, 'liens').count(), 9);
-    assert.equal(await page.locator('#tableau-liens-plus').count(), 0);
+    // Liens à confirmer : 9 → 5 puis page 2 (4) ; « Déjà lié » absent ; sponsor d'Ali absent
+    assert.equal(await lignesDe(page, 'liens').count(), 5);
+    await page.locator('#tableau-liens-page-2').click();
+    assert.equal(await lignesDe(page, 'liens').count(), 4);
+    assert.equal(await page.locator('#tableau-liens-suiv').isDisabled(), true);
     assert.ok(!(await page.locator('#tableau-liens').textContent()).includes('Déjà lié'));
 
     // Rappels : celui qui la vise seulement (ni Ali, ni résolu)

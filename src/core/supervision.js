@@ -8,7 +8,7 @@ import { STATUTS_ALERTE, NIVEAUX_ALERTE, SOURCES_ALERTE, STATUTS_ACTIFS, statutN
 export const SEUIL_ASSISTANT_HEURES = 6;
 export const SEUIL_MIN_HEURES = 1;
 export const SEUIL_MAX_HEURES = 168;
-export const MAX_PLUS_ANCIENNES = 21;                  // bornes de la liste (7 par 7, 3 pages au plus)
+export const MAX_PLUS_ANCIENNES = 21;                  // bornes de la liste (pages numérotées)
 
 const MS_HEURE = 3_600_000;
 const ms = (v) => (Number.isSafeInteger(v) && v > 0 ? v : null);

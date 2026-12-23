@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { tableauDuJour, TAILLE_LISTE, JOURS_AVANT_FIN } from '../../src/core/mon-tableau.js';
+import { tableauDuJour, JOURS_AVANT_FIN } from '../../src/core/mon-tableau.js';
 import { DEFAUTS_REGLAGES } from '../../src/core/constants.js';
 
 const TODAY = '2026-12-23';
@@ -112,6 +112,5 @@ describe('tableauDuJour — forme générale', () => {
     const g = groupe(tableauDuJour({ ...base, membre: 'douaa', operations: ops }), 'liens');
     assert.equal(g.total, 12);
     assert.equal(g.lignes.length, 12);
-    assert.equal(TAILLE_LISTE, 7);
   });
 });

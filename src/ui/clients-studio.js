@@ -5,7 +5,7 @@
 //  - Rendez-vous : réserver un créneau (date, heure, durée), créneaux libres proposés, chevauchement refusé,
 //    versement (acompte / payé en totalité), Terminé (crée la vente), Annuler / Réactiver, Modifier, Supprimer (admin).
 //  - Shooting : une fiche par produit (contact, date de remise du fichier final, versements, statut).
-// Listes courtes : 7 à la fois (listePaginee) ; filtres période / statut / client ; totaux sur toute la liste filtrée.
+// Listes à pages numérotées (listePaginee) ; filtres période / statut / client ; totaux sur toute la liste filtrée.
 // Données : src/data/studio.js. Les versements sont des encaissements ordinaires du client (Argent › Reçu).
 // =============================================================================
 import * as C from './composants.js';

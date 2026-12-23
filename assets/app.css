@@ -715,3 +715,29 @@ select[size] { height: auto; }
 .fin-detail { padding: 4px 12px 12px; }
 .fin-detail-ligne { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; }
 .fin-detail-titre { overflow-wrap: anywhere; }
+
+/* ---- Pagination numérotée (D42, ui/pagination.js) : « < 1 2 3 … 12 > », cibles ≥ 48 px (≥ 44 sur petit écran) ---- */
+.pagination { display: flex; justify-content: center; }
+.pagination[hidden] { display: none; }
+.pagination-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; }
+.pagination-bouton {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; padding: 0 10px;
+  border: 2px solid var(--bord-fort); border-radius: 12px; background: var(--surface); color: var(--texte);
+  font: inherit; font-size: 1.0625rem; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.pagination-bouton:hover:not(:disabled) { background: var(--primaire-clair); border-color: var(--primaire); }
+.pagination-bouton:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.pagination-bouton:disabled { background: var(--desactive-fond); color: var(--desactive-texte); border-color: transparent; cursor: not-allowed; }
+.pagination-bouton.est-courante { background: var(--primaire); border-color: var(--primaire-fonce); color: var(--sur-primaire); cursor: default; }
+.pagination-ellipse { min-width: 20px; text-align: center; color: var(--texte-doux); font-weight: 700; }
+/* Flèches : « chevron » regarde à droite ; précédent le retourne ; l'arabe (RTL) inverse les deux. */
+.pagination-prec .icone-chevron { transform: scaleX(-1); }
+[dir="rtl"] .pagination-prec .icone-chevron { transform: none; }
+[dir="rtl"] .pagination-suiv .icone-chevron { transform: scaleX(-1); }
+.pagination-annonce { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (max-width: 640px) {
+  .pagination-liste { gap: 2px; }
+  .pagination-bouton { min-width: 44px; padding: 0 6px; }
+  .pagination-prec, .pagination-suiv { min-width: 48px; }
+  .pagination-ellipse { min-width: 14px; }
+}

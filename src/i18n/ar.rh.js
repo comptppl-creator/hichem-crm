@@ -1,7 +1,6 @@
 // Textes de l'écran Équipe › RH (ar).
 export default {
   'commun.voir_plus': 'عرض {n} إضافية',
-  'commun.affiches': 'عرض {n} من {total}',
   'erreur.rh_valeur': 'قيمة غير صالحة.',
   'erreur.rh_avant_embauche': 'نهاية العقد قبل تاريخ التوظيف.',
   'erreur.rh_avant_debut': 'النهاية قبل البداية.',

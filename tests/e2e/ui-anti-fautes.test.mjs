@@ -103,6 +103,8 @@ describe('Anti-fautes de frappe (navigateur + émulateurs)', { skip: SAUTER, tim
     await controlesMiseEnPage(page);
     await page.locator('#btn-langue').click();   // la langue est mémorisée sur le compte : on la remet en français
     await page.waitForFunction(() => document.documentElement.dir === 'ltr');
+    // Le retour au français est enregistré en tâche de fond : on l'attend, sinon le test suivant (même compte) s'ouvrirait en arabe.
+    for (let i = 0; i < 50 && (await adminList('users')).some((u) => u.langue === 'ar'); i += 1) await new Promise((r) => setTimeout(r, 200));
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

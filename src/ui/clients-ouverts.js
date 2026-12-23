@@ -54,7 +54,7 @@ export function sectionOuverts(ctx, donnees, { recherche = '' } = {}) {
     today, aConfirmer: estimees.get(s.id) ?? 0, id: `ouvert-${s.id}`, titre: nomDe(s) || t(`sponso.plateforme.${s.plateforme}`),
     sousTitre: [t(`sponso.plateforme.${s.plateforme}`), t('so.depuis', { date: formatDate(s.debut) })].join(' · '),
   });
-  // Liste bornée (sponsors vivants, déjà en mémoire) : 7 à la fois.
+  // Liste bornée (sponsors vivants, déjà en mémoire) : pages numérotées.
   const lp = listePaginee({ id: 'ouverts', items: liste, rendreLigne: rendre, etiquette: t('so.liste_titre', { n: liste.length }),
     vide: C.etatVide({ titre: t('so.liste_vide'), texte: t('so.liste_vide_texte'), icone: 'vide' }) });
   return C.carte({

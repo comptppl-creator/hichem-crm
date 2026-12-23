@@ -2,7 +2,7 @@
 // src/ui/suivi-argent.js — Suivi des paiements et des frais (sous-écran d'Argent, LECTURE SEULE).
 //   #/argent/paiements   qui doit quoi : reste à payer par client, retards, promesses, avances, encaissements
 //   #/argent/frais       où part l'argent : dépenses par catégorie, budgets, liste filtrée
-// Listes de 7 lignes à la fois (listePaginee) ; totaux et pourcentages calculés sur l'ensemble filtré.
+// Listes à pages numérotées (listePaginee) ; totaux et pourcentages calculés sur l'ensemble filtré.
 // Lectures Firestore limitées à la période choisie (dépenses, encaissements) ; les saisies restent dans Argent.
 // Équipe (D21) : « Suivi des frais » réservé ; dans « Qui me doit ? », seulement SES encaissements.
 // Textes : src/i18n/fr.suivi.js / ar.suivi.js (clés « suivi. »).

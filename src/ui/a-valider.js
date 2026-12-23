@@ -2,7 +2,7 @@
 // src/ui/a-valider.js — « À valider par moi » (admin, sous-écran d'Alertes : #/alertes/a-valider ; lot 24, D27).
 // Saisies du compte assistant (frais, encaissements, nouveaux sponsors, lignes de paie) : RIEN ne compte avant le clic
 // « Valider ». Valider = la vraie écriture par la logique existante (même id, traçable) ; Refuser = motif obligatoire.
-// Jamais de suppression. Liste 7 par 7, filtres état / type, boutons ≥ 48 px, fr + ar.
+// Jamais de suppression. Liste paginée (pages numérotées), filtres état / type, boutons ≥ 48 px, fr + ar.
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate, formatHeure } from '../i18n/index.js';
@@ -92,10 +92,12 @@ export async function afficher(conteneur, ctx) {
   cType.input.removeChild(cType.input.firstElementChild);
   cType.input.value = filtres.type;
   cType.input.id = 'avalider-filtre-type';
-  const appliquer = () => {
+  // `garder` : rechargement après une validation / un refus → même page ; changement de filtre → page 1.
+  const appliquer = ({ garder = false } = {}) => {
     filtres.statut = cStatut.input.value || 'a_valider';
     filtres.type = cType.input.value || 'tous';
-    liste.definir(filtrerPropositions(toutes, filtres));
+    const l = filtrerPropositions(toutes, filtres);
+    if (garder) liste.majDonnees(l); else liste.definir(l);
     const n = compterParStatut(toutes);
     resume.textContent = t('avalider.resume', { n: n.a_valider, max: MAX_ATTENTE, validees: n.validee, refusees: n.refusee });
     afficherLot();
@@ -320,7 +322,7 @@ export async function afficher(conteneur, ctx) {
           C.carte({ enfants: [cStatut.el, cType.el] }),
           zoneLot,
           liste.el));
-      appliquer();
+      appliquer({ garder: true });
     } catch (e) {
       if (!actif) return;
       console.error(e);

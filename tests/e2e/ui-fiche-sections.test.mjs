@@ -6,7 +6,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SAUTER, playwright, adminSet, adminList, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, controlesMiseEnPage,
+  SAUTER, playwright, adminSet, adminList, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, controlesMiseEnPage, allerA,
 } from './lot-ui-c-outils.mjs';
 import { ajouterJours } from '../../src/core/dates.js';
 
@@ -97,18 +97,22 @@ describe('Fiche client en sections et carte résultat (navigateur + émulateurs)
     let l = await lectures(page);
     assert.equal(l.reclamations ?? 0, 0, 'réclamations pas lues avant leur onglet');
 
-    // -- Sponsors : 7 cartes, état de fin, bandeau, voir plus ---------------------------------------------
+    // -- Sponsors : 5 cartes par page, état de fin, bandeau, pages numérotées ---------------------------------------------
     await page.locator('#onglet-sponsors').click();
     await page.locator('#fsp-liste .carte-res').first().waitFor();
-    assert.equal(await cartes(page, 'fsp'), 7);
+    assert.equal(await cartes(page, 'fsp'), 5);
     assert.equal(await page.locator('#section-resume').isHidden(), true);
-    await page.locator('#fsp-plus').click();
-    await page.waitForFunction(() => document.querySelectorAll('#fsp-liste .carte-res').length === 11);
+    // 11 sponsors : pages de 5, 5, 1 ; on ouvre la page où se trouve chaque carte contrôlée
+    await allerA(page, 'fsp', '#fsp-ope_auj');
     await page.locator('#fsp-ope_auj .carte-res-etat').getByText("Se termine aujourd'hui").waitFor();
+    await allerA(page, 'fsp', '#fsp-ope_retard');
     assert.match(await page.locator('#fsp-ope_retard .carte-res-etat').textContent(), /En retard de 4 j/);
     assert.match(await page.locator('#fsp-ope_retard .carte-res-bandeau').textContent(), /à clôturer/);
+    await allerA(page, 'fsp', '#fsp-ope_pb');
     assert.match(await page.locator('#fsp-ope_pb .carte-res-bandeau').textContent(), /Compte bloqué/);
+    await allerA(page, 'fsp', '#fsp-ope_att');
     assert.match(await page.locator('#fsp-ope_att .carte-res-etat').textContent(), /À lancer/);
+    await allerA(page, 'fsp', '#fsp-ope_auj');
     assert.equal(await page.locator('#fsp-ope_auj .carte-res-chiffre').count(), 3);
     await controlesMiseEnPage(page);
     // filtre statut
@@ -116,7 +120,8 @@ describe('Fiche client en sections et carte résultat (navigateur + émulateurs)
     await page.waitForFunction(() => document.querySelectorAll('#fsp-liste .carte-res').length === 1);
     assert.equal(await page.locator('#fsp-ope_pb').count(), 1);
     await page.locator('#fsp-statut').selectOption('');
-    await page.waitForFunction(() => document.querySelectorAll('#fsp-liste .carte-res').length === 7, null, { timeout: 10_000 });
+    await page.waitForFunction(() => document.querySelectorAll('#fsp-liste .carte-res').length === 5, null, { timeout: 10_000 });
+    await allerA(page, 'fsp', '#fsp-ope_pb');
     // toute la carte est cliquable : un clic sur le chiffre ouvre le détail
     await cliquerZone(page, page.locator('#fsp-ope_pb .carte-res-chiffre').first());
     const dlg = page.locator('dialog.modale');
@@ -158,6 +163,7 @@ describe('Fiche client en sections et carte résultat (navigateur + émulateurs)
     await page.waitForFunction(() => document.documentElement.dir === 'rtl');
     await page.locator('#onglet-sponsors').click();
     await page.locator('#fsp-liste .carte-res').first().waitFor();
+    await allerA(page, 'fsp', '#fsp-ope_att');
     await page.locator('#fsp-ope_att .carte-res-etat').getByText('للإطلاق').waitFor();
     await controlesMiseEnPage(page);
     await page.locator('#btn-langue').click();
@@ -178,9 +184,9 @@ describe('Fiche client en sections et carte résultat (navigateur + émulateurs)
     await page.locator('#histo-liste .carte-res').first().waitFor();
     await page.locator('#histo-periode-tout').click();
     await page.locator('#histo-nombre').getByText('11').waitFor();
-    await page.locator('#histo-liste .carte-res').nth(6).waitFor();
-    assert.equal(await cartes(page, 'histo'), 7);
-    await page.locator('#histo-plus').click();
+    await page.locator('#histo-liste .carte-res').nth(4).waitFor();
+    assert.equal(await cartes(page, 'histo'), 5);
+    await allerA(page, 'histo', '#histo-ope_auj'); // 11 sponsorings : pages de 5, 5, 1
     await page.locator('#histo-ope_auj').waitFor();
     assert.match(await page.locator('#histo-ope_auj .carte-res-bandeau').textContent(), /Dette\s\u2066?12\s?000/);
     assert.match(await page.locator('#histo-ope_auj .carte-res-etat').textContent(), /aujourd/);

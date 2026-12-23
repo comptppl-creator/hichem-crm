@@ -1,6 +1,6 @@
 // =============================================================================
 // src/ui/supervision.js — « Supervision » (admin, sous-écran d'Alertes : #/alertes/supervision ; ARCHITECTURE « Supervision admin »).
-//   1. Santé des alertes (par état / niveau / origine, les plus anciennes non traitées, 7 par 7)
+//   1. Santé des alertes (par état / niveau / origine, les plus anciennes non traitées, pages numérotées)
 //   2. Fraîcheur de l'assistant externe (à jour / en retard / jamais reçu ; seuil réglable, 6 h par défaut)
 //   3. Dernier contrôle interne (date, constats, erreurs)
 //   4. Matrice des rôles (lecture seule, générée depuis les constantes)

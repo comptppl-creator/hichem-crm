@@ -45,6 +45,7 @@ const LIENS_TACHES = {
 export async function afficher(conteneur, ctx) {
   let actif = true;
   let metier = null;
+  const memoiresTableau = {}; // pages de « Mon tableau du jour », gardées quand l’accueil se recharge après une action
   const charger = async () => {
     if (!actif) return;
     C.vider(conteneur).append(entete(ctx, charger), boutonNouveau(), C.chargement());
@@ -87,7 +88,7 @@ export async function afficher(conteneur, ctx) {
         boutonNouveau(),
         boutonAlertes(nbUrgentes),
         sectionChiffres(ctx, chiffres),
-        sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger,
+        sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
           bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
         ctx.estAdmin ? carteFinDeJournee(ctx) : null,
         ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d) : null,

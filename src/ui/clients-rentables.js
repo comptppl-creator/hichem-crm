@@ -1,7 +1,7 @@
 // =============================================================================
 // src/ui/clients-rentables.js — « Clients rentables » (sous-écran #/clients?vue=rentables, admin).
 //
-// Classement des clients par bénéfice réel (CA − coût des dollars au taux d'achat), 7 par 7, avec filtres
+// Classement des clients par bénéfice réel (CA − coût des dollars au taux d'achat), pages numérotées, avec filtres
 // (période, recherche, tri, marge faible seulement, à perte seulement) et une section « Ventes à marge faible »
 // paginée. Les totaux portent sur TOUT le classement filtré. Tap sur un client = sa fiche. Lecture seule.
 // Logique : core/clients-rentables.js ; lecture : data/clients-rentables.js (période par défaut 90 jours).

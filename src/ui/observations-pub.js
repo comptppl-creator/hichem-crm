@@ -6,7 +6,7 @@
 //                par l'appelant : la 1re page (8 documents) est lue à l'ouverture, la suite seulement au clic.
 // Contenu : carte résultat (fraîcheur à jour / périmée / jamais, statut plateforme, 3 chiffres : budget plateforme,
 // dépensé, résultats ; bandeau d'écart de budget CRM ↔ plateforme si comparable, sinon « Non comparable : motif »),
-// une ligne sur la dépense (comparée seulement sur la même période exacte), puis l'historique 7 par 7 (listeCurseur).
+// une ligne sur la dépense (comparée seulement sur la même période exacte), puis l'historique en pages numérotées (listeCurseur).
 // Toute la carte et chaque ligne ouvrent le détail. Lecture seule : aucune écriture.
 // =============================================================================
 import * as C from './composants.js';

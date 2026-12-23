@@ -1,7 +1,6 @@
 // Textes de l'écran Équipe › RH (fr). Clés préfixées « rh. » (+ erreurs « erreur.rh_* » et clés de pagination communes).
 export default {
   'commun.voir_plus': 'Voir {n} de plus',
-  'commun.affiches': '{n} affiché(s) sur {total}',
   'erreur.rh_valeur': 'Valeur non valide.',
   'erreur.rh_avant_embauche': 'La fin de contrat est avant l’embauche.',
   'erreur.rh_avant_debut': 'La fin est avant le début.',

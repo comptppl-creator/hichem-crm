@@ -20,7 +20,6 @@ import { campagne } from './operations.js';
 import { clientsARelancer } from './debts.js';
 import { estActive, statutNormalise } from './alertes.js';
 
-export const TAILLE_LISTE = 7;
 export const JOURS_AVANT_FIN = 2;
 const STATUTS_EN_COURS = ['lance', 'verifie'];
 const STATUTS_ACTIFS_OP = ['en_attente', 'lance', 'verifie'];

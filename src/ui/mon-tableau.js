@@ -2,14 +2,14 @@
 // src/ui/mon-tableau.js — « Mon tableau du jour » (lot 27, ARCHITECTURE §24, D30).
 // sectionMonTableau(ctx, tableau, {metier: () => module métier, recharger}) → HTMLElement
 //   `tableau` = core/mon-tableau.tableauDuJour(…), calculé à l'OUVERTURE de l'accueil (aucune tâche de fond).
-//   Un groupe par sujet, 7 lignes puis « Voir plus » (affichage local : tout est déjà en mémoire, aucune lecture de plus).
+//   Un groupe par sujet, pages numérotées (affichage local : tout est déjà en mémoire, aucune lecture de plus).
 //   Chaque ligne est cliquable vers la fiche concernée ; « Relancer » ouvre le message WhatsApp existant (clients-commun).
 //   Aucun chiffre de plus en tête de l'accueil : les nombres sont dans les titres de groupes.
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
-import { TAILLE_LISTE } from '../core/mon-tableau.js';
+import { listePaginee } from './pagination.js';
 import { relancerClient } from './clients-commun.js';
 
 const TONS = { fins: 'alerte', relances: 'alerte', liens: 'info', rappels: 'neutre' };
@@ -29,8 +29,7 @@ function texteLigne(g, l) {
   }
 }
 
-function groupe(ctx, g, getMetier, recharger) {
-  const zone = C.el('div', { class: 'tableau-lignes' });
+function groupe(ctx, g, getMetier, recharger, memoire) {
   const lignes = g.lignes.map((l) => {
     const { titre, detail: det } = texteLigne(g, l);
     // Fin de journée (D41) : « reportée hier » (avec la raison) et « fait aujourd'hui », sans retirer la ligne.
@@ -42,25 +41,17 @@ function groupe(ctx, g, getMetier, recharger) {
         onClick: async () => { if (await relancerClient(ctx, l.client, getMetier())) await recharger(); } } : null,
     });
   });
-  let montres = Math.min(TAILLE_LISTE, lignes.length);
-  const dessiner = () => {
-    C.vider(zone).append(C.liste(lignes.slice(0, montres), { etiquette: t(`tableau.groupe.${g.type}`) }));
-    if (montres < lignes.length) {
-      const reste = lignes.length - montres;
-      zone.append(C.bouton({ libelle: t('commun.voir_plus', { n: Math.min(TAILLE_LISTE, reste) }), variante: 'secondaire', plein: true, id: `tableau-${g.type}-plus`,
-        onClick: () => { montres = Math.min(lignes.length, montres + TAILLE_LISTE); dessiner(); } }));
-    }
-  };
-  dessiner();
+  // Pages numérotées (D42) ; `memoire` garde la page quand l'accueil se recharge après une relance.
+  const pagination = listePaginee({ id: `tableau-${g.type}`, items: lignes, rendreLigne: (x) => x, etiquette: t(`tableau.groupe.${g.type}`), memoire });
   return C.el('div', { class: 'tableau-groupe', id: `tableau-${g.type}` },
-    C.el('h3', { class: 'tableau-groupe-titre', text: t(`tableau.groupe.${g.type}`, { n: g.total }) }), zone);
+    C.el('h3', { class: 'tableau-groupe-titre', text: t(`tableau.groupe.${g.type}`, { n: g.total }) }), pagination.el);
 }
 
-export function sectionMonTableau(ctx, tableau, { metier, recharger, bilan = null } = {}) {
+export function sectionMonTableau(ctx, tableau, { metier, recharger, bilan = null, memoires = {} } = {}) {
   return C.carte({
     id: 'mon-tableau', titre: t(ctx.estAdmin ? 'tableau.titre_admin' : 'tableau.titre'),
     enfants: tableau.groupes.length === 0
       ? [C.etatVide({ titre: t('tableau.vide'), texte: t('tableau.vide_detail'), icone: 'check' })]
-      : [...tableau.groupes.map((g) => groupe(ctx, g, metier, recharger)), bilan].filter(Boolean),
+      : [...tableau.groupes.map((g) => groupe(ctx, g, metier, recharger, (memoires[g.type] ??= { page: 1 }))), bilan].filter(Boolean),
   });
 }

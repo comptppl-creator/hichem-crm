@@ -443,12 +443,13 @@ async function choisirVerificateur(ctx, op) {
 
 async function ecranVerifier(conteneur, ctx) {
   const membre = ctx.session?.membre ?? null;
+  const pageVerif = { page: 1 }; // gardée quand l'écran se recharge après une vérification
   return monter(conteneur, ctx, {
     titre: t('equipe.verif.titre'), sousTitre: t('equipe.verif.sous_titre'),
     actions: (recharger) => [C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', id: 'btn-actualiser', onClick: recharger })],
     charger: async (d) => {
       // Lancées : petite liste par nature (en attente de vérification), lue entière (sélection « Tout ») et
-      // affichée 7 par 7. Déjà vérifiées : seulement les 7 plus récentes (lot 15 : la liste grossit sans limite) ;
+      // affichée en pages numérotées. Déjà vérifiées : seulement les 7 plus récentes (lot 15 : la liste grossit sans limite) ;
       // repli si l'index (statut, verifieLe ↓) n'est pas publié : lecture simple puis tri ici.
       const parVerif = (l) => [...l].sort((a, b) => (b.verifieLe ?? 0) - (a.verifieLe ?? 0));
       const [lancees, verifiees] = await Promise.all([
@@ -529,9 +530,9 @@ async function ecranVerifier(conteneur, ctx) {
         cases.set(o.id, etiquette);
         return C.el('div', { class: 'pile' }, etiquette, ligne);
       };
-      // 7 lignes à la fois ; « Tout sélectionner » porte sur TOUTES les lancées (même celles pas encore affichées).
+      // Pages numérotées ; la page est gardée après une vérification ; « Tout sélectionner » porte sur TOUTES les lancées (même celles pas encore affichées).
       const listeLancees = listePaginee({ id: 'verif', items: lancees, rendreLigne: ligneLancee, etiquette: t('equipe.verif.a_verifier'),
-        vide: C.etatVide({ titre: t('equipe.verif.vide'), icone: 'check' }), apresDessin: () => maj() });
+        vide: C.etatVide({ titre: t('equipe.verif.vide'), icone: 'check' }), apresDessin: () => maj(), memoire: pageVerif });
       maj();
       return [
         C.carte({ id: 'carte-a-verifier', titre: t('equipe.verif.a_verifier'), sousTitre: t('equipe.verif.regle'),

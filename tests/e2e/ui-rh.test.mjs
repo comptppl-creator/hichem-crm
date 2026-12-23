@@ -40,15 +40,15 @@ describe('Équipe › RH (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
 
   const ouvrir = (email = 'admin@test.dz', hash = '#/equipe/rh', titre = 'RH') => ouvrirEcran(navigateur, urlBase, { email, hash, titre });
 
-  it('liste : 7 à la fois, « Voir plus », alertes, filtres', async () => {
+  it('liste : 5 par page (téléphone), pages numérotées, alertes, filtres', async () => {
     const { page, contexte, erreurs } = await ouvrir();
     await page.locator('#rh-n-actifs').waitFor();
     assert.equal(await texte(page, '#rh-n-actifs .chiffre-valeur'), '9');
     assert.equal(await texte(page, '#rh-n-alertes .chiffre-valeur'), '2');
-    assert.equal(await page.locator('#rh-liste-liste .liste-item').count(), 7, '7 salariés dessinés');
-    await page.locator('#rh-liste-plus').click();
-    assert.equal(await page.locator('#rh-liste-liste .liste-item').count(), 9, 'les 2 restants (l\'archivé est masqué)');
-    assert.equal(await page.locator('#rh-liste-plus').count(), 0);
+    assert.equal(await page.locator('#rh-liste-liste .liste-item').count(), 5, '5 salariés dessinés');
+    await page.locator('#rh-liste-page-2').click();
+    assert.equal(await page.locator('#rh-liste-liste .liste-item').count(), 4, 'les 4 restants (l\'archivé est masqué)');
+    assert.equal(await page.locator('#rh-liste-suiv').isDisabled(), true);
     // filtres
     await page.getByLabel('Chercher un salarié').fill('salarié 03');
     await page.getByText('1 salarié(s) trouvé(s)').waitFor();

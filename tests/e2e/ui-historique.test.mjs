@@ -46,23 +46,24 @@ describe('Historique des sponsors (navigateur + émulateurs)', { skip: SAUTER, t
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
-  it('depuis Clients : 7 lignes, Voir 7 de plus, totaux sur tout le filtré', async () => {
+  it('depuis Clients : 5 lignes par page (téléphone), pages numérotées, totaux sur tout le filtré', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients', titre: 'Clients' });
     await page.locator('#btn-historique').click();
     await page.getByRole('heading', { level: 1, name: 'Historique des sponsors' }).waitFor();
     await page.locator('#histo-nombre').waitFor();
-    assert.equal(await page.locator('#histo-liste .liste-item').count(), 7);
+    assert.equal(await page.locator('#histo-liste .liste-item').count(), 5);
     assert.match(await page.locator('#histo-nombre').textContent(), /12/, '12 ce mois-ci (le vieux est hors période)');
     assert.equal(await page.locator('#histo-liste .liste-item').first().locator('.carte-res-titre').textContent(), 'Client Beta', 'le plus récent d’abord');
-    await page.locator('#histo-plus').click();
-    // lot 15 : la page suivante est LUE au clic (curseur) → on attend la fin de la lecture
-    await page.waitForFunction(() => document.querySelectorAll('#histo-liste .liste-item').length === 12);
-    assert.equal(await page.locator('#histo-plus').count(), 0);
+    // lot 15 : la page suivante est LUE quand on l'ouvre (curseur) ; la page 3 (dernière) lit aussi la 2 → 2 lignes
+    await page.locator('#histo-page-3').click();
+    await page.waitForFunction(() => document.querySelectorAll('#histo-liste .liste-item').length === 2);
+    assert.equal(await page.locator('#histo-suiv').isDisabled(), true, 'dernière page : suivant désactivé');
+    assert.equal(await page.locator('#histo-page-3').getAttribute('aria-current'), 'page');
     await controlesMiseEnPage(page);
     // période élargie
     await page.locator('#histo-periode-tout').click();
     await page.locator('#histo-nombre').getByText('13').waitFor();
-    assert.equal(await page.locator('#histo-liste .liste-item').count(), 7, 'retour aux 7 premiers');
+    assert.equal(await page.locator('#histo-liste .liste-item').count(), 5, 'retour à la page 1');
     // filtres
     await page.locator('#histo-recherche').fill('alpha');
     await page.locator('#histo-nombre').getByText('10').waitFor();

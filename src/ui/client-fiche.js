@@ -3,7 +3,7 @@
 //
 // De haut en bas : solde en gros (dette / avance / à jour) → boutons « Encaisser » et
 // « Nouveau sponsoring » → relance WhatsApp, promesse de paiement, vente studio/shooting,
-// modifier les coordonnées → historique, plus récent d'abord, 7 lignes à la fois (solde après chaque ligne)
+// modifier les coordonnées → historique, plus récent d'abord, pages numérotées (solde après chaque ligne)
 // avec « Annuler » (confirmation) → offres du client → « Détails » replié (reçus / factures imprimables et
 // relevé de compte, solde d'ouverture, archivage). Réclamations : onglet « Réclamations » (lot 16).
 //
@@ -11,7 +11,7 @@
 // ou une opération). Un compte équipe peut seulement déclarer un sponsoring « en problème »
 // (il sort de la dette) ; il ne peut pas annuler un encaissement.
 // Données (lot 15, pagination à curseur) : data/chargements.chargerEnteteFiche (client + sponsors ouverts) puis
-// l'historique 7 lignes à la fois (fusion des sponsorings, ventes et paiements lus par curseur, fluxClient) ;
+// l'historique à pages numérotées (fusion des sponsorings, ventes et paiements lus par curseur, fluxClient) ;
 // le solde cumulé se calcule en remontant depuis le solde actuel (core/debts.soldesDepuisFin). Reçus, factures,
 // réclamations : lus seulement quand on ouvre « Détails ». Reçu, relevé et offres complètes : lecture complète
 // du client (chargerFicheClient) seulement au clic. Écritures : data/metier uniquement.
@@ -382,7 +382,7 @@ export async function afficher(conteneur, ctx) {
 
   /**
    * « Reçus et relevé » : une ligne par paiement, sponsoring ou vente (récents d'abord), bouton « Reçu ».
-   * 7 à la fois ; rien n'est lu tant que « Détails » n'est pas ouvert (`demarrer`).
+   * pages numérotées ; rien n'est lu tant que « Détails » n'est pas ouvert (`demarrer`).
    */
   function blocDocuments() {
     const TYPE = { encaissements: 'encaissement', operations: 'operation', ventes: 'vente' };
@@ -413,7 +413,7 @@ export async function afficher(conteneur, ctx) {
   }
 
   // ---------------------------------------------------------------------------
-  // Sections (lot 16) : Sponsors, Paiements, Réclamations — lues à la première ouverture, 7 à la fois
+  // Sections (lot 16) : Sponsors, Paiements, Réclamations — lues à la première ouverture, pages numérotées
   // ---------------------------------------------------------------------------
   /** Boutons de période (Ce mois, 30 j, 90 j, Tout) ; `surChoix(p)` à chaque changement. */
   function filtrePeriode(prefixe, etat, surChoix) {
@@ -732,7 +732,7 @@ export async function afficher(conteneur, ctx) {
     // -- Pages et plateformes (D38) : section pliable, tout facultatif ; équipe et admin -------------------------
     const pagesPlateformes = blocPagesPlateformes({ client, metier, ctx, apres, erreur });
 
-    // -- Historique (7 lignes à la fois, plus récent d'abord) --------------------
+    // -- Historique (pages numérotées, plus récent d'abord) --------------------
     const soParId = new Map(sponsorsOuverts.map((x) => [x.id, x]));
     let soldes = [];
     const ligneDe = (x) => (x.__col === 'fixe' ? x.ligne : ligneHistorique(x, x.__col));

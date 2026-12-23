@@ -1,7 +1,6 @@
 // Textes de « Clients rentables » (fr). Clés préfixées « rent. ».
 export default {
   'commun.voir_plus': 'Voir {n} de plus',
-  'commun.affiches': '{n} affiché(s) sur {total}',
   'rent.bouton': 'Clients rentables',
   'rent.titre': 'Clients rentables',
   'rent.aide': 'Qui vous rapporte vraiment de l\'argent ? Bénéfice = prix de vente moins le coût des dollars (au taux d\'achat). Avant salaires, loyer et pub.',

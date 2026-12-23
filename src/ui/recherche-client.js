@@ -14,7 +14,7 @@
 import * as C from './composants.js';
 import { t } from '../i18n/index.js';
 import { optionsCombobox, deplacerActif } from '../core/recherche.js';
-import { TAILLE_PAGE } from '../core/pagination.js';
+import { TAILLE_COMBO } from '../core/pagination.js';
 
 let compteur = 0;
 
@@ -49,7 +49,7 @@ export function champClient({ nom = 'clientId', libelle = t('clients.champ_clien
   ligne.replaceWith(racine);
   racine.append(ligne, cache, liste, etat);
 
-  let affiches = TAILLE_PAGE;
+  let affiches = TAILLE_COMBO;
   let actif = -1;
   let elementsOptions = [];   // [{ li, client? , plus? }]
 
@@ -93,7 +93,7 @@ export function champClient({ nom = 'clientId', libelle = t('clients.champ_clien
     etat.hidden = true;
     saisie.setAttribute('aria-expanded', 'false');
     poserActif(-1);
-    affiches = TAILLE_PAGE;
+    affiches = TAILLE_COMBO;
   }
   const ouvert = () => !liste.hidden;
 
@@ -114,7 +114,7 @@ export function champClient({ nom = 'clientId', libelle = t('clients.champ_clien
 
   function activer(o) {
     if (!o) return;
-    if (o.plus) { affiches += TAILLE_PAGE; const i = elementsOptions.length - 1; rendre(); poserActif(Math.min(i, elementsOptions.length - 1)); return; }
+    if (o.plus) { affiches += TAILLE_COMBO; const i = elementsOptions.length - 1; rendre(); poserActif(Math.min(i, elementsOptions.length - 1)); return; }
     poser(o.client);
     fermer();
   }
@@ -125,7 +125,7 @@ export function champClient({ nom = 'clientId', libelle = t('clients.champ_clien
     // Taper autre chose que le nom choisi annule le choix (on cherche un autre client).
     const c = choisi();
     if (c && saisie.value !== nomDe(c)) { cache.value = ''; changer.hidden = true; racine.classList.remove('combo-rempli'); signaler(); }
-    affiches = TAILLE_PAGE;
+    affiches = TAILLE_COMBO;
     actif = -1;
     rendre();
   });

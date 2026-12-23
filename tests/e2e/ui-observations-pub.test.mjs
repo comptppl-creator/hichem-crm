@@ -112,8 +112,8 @@ describe('Observations pub (navigateur + émulateurs)', { skip: SAUTER, timeout:
     await carte.getByText(/Écart de budget : \S*\+1,00.*\(\+20 %\) · CRM \S*5,00/).waitFor();
     await page.locator('#obs-depense').getByText('dépense non comparable : jours pas encore comptés').waitFor();
     assert.ok(await carte.evaluate((n) => n.classList.contains('ton-danger')), 'refus = rouge');
-    // 8 documents lus à l'ouverture (7 affichés + 1 pour savoir s'il en reste)
-    assert.equal(await page.evaluate(() => globalThis.__hichemLectures.parCollection.observationsPub), 8);
+    // 9 documents lus à l'ouverture (8 + 1 pour savoir s'il en reste)
+    assert.equal(await page.evaluate(() => globalThis.__hichemLectures.parCollection.observationsPub), 9);
     await controlesMiseEnPage(page);
     // Détail au clic sur la carte
     await carte.locator('.carte-res-lien').click();
@@ -121,13 +121,13 @@ describe('Observations pub (navigateur + émulateurs)', { skip: SAUTER, timeout:
     await dlg.locator('#obs-detail').getByText('act_777').waitFor();
     await dlg.getByText('Budget CRM, budget plateforme et dépense réelle sont 3 choses différentes.').waitFor();
     await dlg.getByRole('button', { name: 'Fermer' }).click();
-    // Historique : 7 lignes, puis 2 de plus au clic (page 2 lue seulement maintenant)
+    // Historique : 5 lignes (téléphone), puis la page 2 (4 lignes) ; pas de relecture inutile
     await page.locator('#obs-section summary').click();
-    assert.equal(await page.locator('#obs-hist-liste .ligne').count(), 7);
-    await page.locator('#obs-hist-plus').click();
-    await page.waitForFunction(() => document.querySelectorAll('#obs-hist-liste .ligne').length === 9);
+    assert.equal(await page.locator('#obs-hist-liste .ligne').count(), 5);
+    await page.locator('#obs-hist-page-2').click();
+    await page.waitForFunction(() => document.querySelectorAll('#obs-hist-liste .ligne').length === 4);
     assert.equal(await page.evaluate(() => globalThis.__hichemLectures.parCollection.observationsPub), 9);
-    assert.equal(await page.locator('#obs-hist-plus').count(), 0);
+    assert.equal(await page.locator('#obs-hist-suiv').isDisabled(), true);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

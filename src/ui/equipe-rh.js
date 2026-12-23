@@ -1,6 +1,6 @@
 // =============================================================================
 // src/ui/equipe-rh.js — Équipe › RH (admin) : dossiers des salariés, congés, alertes.
-//   #/equipe/rh              liste courte (7 à la fois), filtres, alertes, chiffres
+//   #/equipe/rh              liste à pages numérotées, filtres, alertes, chiffres
 //   #/equipe/rh?emp={id}     fiche RH : dossier, solde de congés, saisie et historique des congés
 // Réservé à l'admin (garde dans equipe.js + app.js + règles Firestore). Calculs : core/rh.js.
 // =============================================================================
@@ -113,7 +113,7 @@ async function ecranListe(conteneur, ctx) {
       for (const c of [cQ, cStatut, cContrat, cAlerte]) { c.input.addEventListener('input', filtrer); c.input.addEventListener('change', filtrer); }
       filtrer();
 
-      const alerteListe = listePaginee({ id: 'rh-alertes', items: toutesAlertes, taille: 7,
+      const alerteListe = listePaginee({ id: 'rh-alertes', items: toutesAlertes,
         rendreLigne: (a) => C.ligneCliquable({ titre: texteAlerte(a, a.nom), ton: tonAlerte(a), lien: `#/equipe/rh?emp=${encodeURIComponent(a.employeId)}` }),
         vide: t('rh.alertes_vide'), etiquette: t('rh.alertes') });
 
@@ -208,7 +208,7 @@ async function ecranFiche(conteneur, ctx, empId) {
       });
       formConge.el.querySelector('.form-actions')?.before(apercu);
 
-      // Historique : filtres année + type, 7 à la fois.
+      // Historique : filtres année + type, pages numérotées.
       const annees = [...new Set(congesEmp.map((c) => String(c.du).slice(0, 4)).concat(annee))].sort().reverse();
       const fAnnee = C.champ({ nom: 'annee', libelle: t('rh.filtre.annee'), type: 'select', valeur: annee, options: annees.map((a) => ({ valeur: a, libelle: a })) });
       const fType = C.champ({ nom: 'ftype', libelle: t('rh.conge.type'), type: 'select', options: options(TYPES_CONGE, 'rh.type') });

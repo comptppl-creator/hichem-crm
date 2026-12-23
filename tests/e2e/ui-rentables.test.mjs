@@ -48,13 +48,13 @@ describe('Clients rentables (navigateur + émulateurs)', { skip: SAUTER, timeout
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
-  it('classement paginé 7 par 7, totaux sur tout, filtres, tap vers la fiche', async () => {
+  it('classement en pages numérotées (5 par page), totaux sur tout, filtres, tap vers la fiche', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients', titre: 'Clients' });
     await page.locator('#btn-rentables').click();
     await page.locator('#rent-cl-liste').waitFor();
-    // 10 clients : 7 dessinés, bouton « Voir 3 de plus »
-    assert.equal(await page.locator('#rent-cl-liste .liste-item').count(), 7);
-    await page.locator('#rent-cl-plus').waitFor();
+    // 10 clients : 5 dessinés, 2 pages
+    assert.equal(await page.locator('#rent-cl-liste .liste-item').count(), 5);
+    await page.locator('#rent-cl-page-2').waitFor();
     // totaux calculés sur les 10 clients (CA 20 000 + 26 000 + 30 000×… ) et non sur les 7 visibles
     const ca = 20000 + 26000 + [2, 3, 4, 5, 6, 7, 8, 9].reduce((s, i) => s + 30000 + i * 1000, 0);
     const benefice = ca - 10 * 25000;
@@ -63,10 +63,10 @@ describe('Clients rentables (navigateur + émulateurs)', { skip: SAUTER, timeout
     assert.equal(nb((await page.locator('#rent-tot-benefice .chiffre-valeur').innerText()).replace(/[−-]/, '')), String(benefice));
     assert.equal(nb(await page.locator('#rent-tot-perte .chiffre-valeur').innerText()), '1');
     assert.equal(nb(await page.locator('#rent-tot-faible .chiffre-valeur').innerText()), '2');
-    // le meilleur client (J) est en tête ; Voir plus ajoute les 3 derniers
+    // le meilleur client (J) est en tête ; la page 2 montre les 5 derniers
     assert.match(await page.locator('#rent-cl-liste .liste-item').first().innerText(), /Client J/);
-    await page.locator('#rent-cl-plus').click();
-    assert.equal(await page.locator('#rent-cl-liste .liste-item').count(), 10);
+    await page.locator('#rent-cl-page-2').click();
+    assert.equal(await page.locator('#rent-cl-liste .liste-item').count(), 5);
     // filtres
     await page.locator('#rent-filtre-perte').click();
     assert.equal(await page.locator('#rent-cl-liste .liste-item').count(), 1);
