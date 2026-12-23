@@ -775,6 +775,28 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
         text: t(evalPaie ? 'equipe.paie.source_eval' : 'equipe.paie.source_eval_absente') }) : null,
     ],
   });
+  // Lot 24 (D27) : projection minimale pour le compte assistant (net, payé, reste ; solde de congés), écrite par l'admin.
+  // (bloc DANS la carte résumé : le nombre de cartes de l'écran Paie ne change pas)
+  const projection = C.el('div', { class: 'pile', id: 'paie-assistant' },
+    C.el('h3', { class: 'titre-section', text: t('avalider.paie.titre') }),
+    C.el('p', { class: 'texte-discret', text: t('avalider.paie.aide') }),
+    C.el('div', { class: 'actions-grille' },
+      C.bouton({ libelle: t('avalider.paie.publier'), variante: 'secondaire', id: 'btn-paie-assistant', onClick: async () => {
+        try {
+          const api = await import('../data/propositions.js');
+          const n = await api.publierProjectionPaie({ mois, fiches: fiches.map((x) => x.f), employes: lu.employes });
+          ctx.toast(t('avalider.paie.publiee', { n }), 'succes');
+        } catch (e) { console.error(e); ctx.toast(C.messageErreur(e), 'erreur'); }
+      } }),
+      C.bouton({ libelle: t('avalider.paie.retirer'), variante: 'discret', id: 'btn-paie-assistant-retirer', onClick: async () => {
+        if (!(await ctx.confirmer(t('avalider.paie.retirer_confirmer'), { ok: t('avalider.paie.retirer') }))) return;
+        try {
+          const api = await import('../data/propositions.js');
+          await api.retirerProjectionPaie();
+          ctx.toast(t('avalider.paie.retiree'), 'succes');
+        } catch (e) { console.error(e); ctx.toast(C.messageErreur(e), 'erreur'); }
+      } })));
+  entete.append(projection);
   const cartes = fiches.map(({ e, f }) => carteFiche(e, f, mois, lu, d, ctx, recharger, figee));
   return [entete, ...cartes];
 }

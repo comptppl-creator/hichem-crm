@@ -75,3 +75,5 @@ export const documentId = F.documentId;
 export const onSnapshot = F.onSnapshot;
 export const runTransaction = F.runTransaction;
 export const writeBatch = F.writeBatch;
+// Horodatage SERVEUR (lot 24 : propositions de l'assistant, décisions et projection paie : `== request.time` dans les règles)
+export const serverTimestamp = F.serverTimestamp;

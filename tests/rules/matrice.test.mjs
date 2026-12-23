@@ -126,7 +126,9 @@ for (const s of SPECS) {
 
 // Requêtes (list) : mêmes droits que la lecture
 for (const [col, roles] of [['operations', E], ['clients', E], ['contratsPaie', A], ['journal', A], ['chargesFixes', A],
-  ['users', E], ['settings', A], ['encaissements', E], ['employes', E], ['paieMois', A], ['observationsPub', E], ['campagnesPub', EA]]) {
+  ['users', E], ['settings', A], ['encaissements', E], ['employes', E], ['paieMois', A], ['observationsPub', E], ['campagnesPub', EA],
+  // Lot 24 (D27) : file « à valider » et audit = admin seul ; projection paie = admin + assistant (jamais l'équipe)
+  ['propositionsAssistant', A], ['auditAssistant', A], ['paieAssistant', ['admin', 'assistant']], ['compteursAssistant', AUCUN]]) {
   for (const role of ROLES) {
     test(`${col} — requête par ${role} : ${roles.includes(role) ? 'autorisée' : 'refusée'}`, async () => {
       const q = query(collection(await db(ROLE_UID[role]), col));

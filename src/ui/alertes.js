@@ -94,13 +94,27 @@ function resumeLigne(a) {
 export async function afficher(conteneur, ctx) {
   // Sous-écran « Supervision » (admin, route #/alertes/supervision ; la coquille refuse déjà l'équipe).
   if (ctx.route?.sous === 'supervision') return (await import('./supervision.js')).afficher(conteneur, ctx);
+  // Sous-écran « À valider par moi » (admin, lot 24 : saisies de l'assistant en attente de validation).
+  if (ctx.route?.sous === 'a-valider') return (await import('./a-valider.js')).afficher(conteneur, ctx);
   let actif = true;
   let api = null;
   let donnees = null;
   let toutes = [];
   const filtres = { statut: 'actives', niveau: 'tous', categorie: 'tous', source: 'tous', q: '' };
+  // Bouton « À valider (N) » (admin) : N = propositions de l'assistant en attente (aggrégat count, sans bloquer l'écran).
+  const boutonAValider = ctx.estAdmin ? C.bouton({ libelle: t('avalider.bouton'), variante: 'principal', icone: 'check', id: 'btn-a-valider',
+    onClick: () => ctx.aller('#/alertes/a-valider') }) : null;
+  if (boutonAValider) {
+    import('../data/propositions.js').then((m) => m.compterEnAttente()).then((n) => {
+      if (!actif || typeof n !== 'number') return;
+      boutonAValider.querySelector('.btn-libelle').textContent = t('avalider.bouton_n', { n });
+      // Sur téléphone le libellé est masqué (icône seule) : le nombre reste visible dans une pastille.
+      if (n > 0) boutonAValider.append(C.el('span', { class: 'badge ton-alerte', aria: { hidden: 'true' }, text: String(n) }));
+    }).catch(() => { /* règles non publiées : bouton sans nombre */ });
+  }
   const entete = () => C.titreEcran(t('alertes.titre'), { sousTitre: t('alertes.sous_titre'), retour: '#/aujourdhui',
-    actions: [ctx.estAdmin ? C.bouton({ libelle: t('supervision.bouton'), variante: 'secondaire', icone: 'reglages', id: 'btn-supervision', onClick: () => ctx.aller('#/alertes/supervision') }) : null,
+    actions: [ctx.estAdmin ? boutonAValider : null,
+      ctx.estAdmin ? C.bouton({ libelle: t('supervision.bouton'), variante: 'secondaire', icone: 'reglages', id: 'btn-supervision', onClick: () => ctx.aller('#/alertes/supervision') }) : null,
       C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: () => charger(), id: 'btn-actualiser-alertes' })].filter(Boolean) });
 
   const resume = C.el('p', { class: 'texte-discret', id: 'alertes-resume', attrs: { role: 'status' }, aria: { live: 'polite' } });

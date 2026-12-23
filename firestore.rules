@@ -827,6 +827,8 @@ service cloud.firestore {
     }
     match /conges/{id} {
       allow read: if estAdmin();
+      // Lot 24 (D27) : le compte assistant LIT les demandes de congé (rappels) ; il n'y écrit jamais. L'équipe : rien.
+      allow read: if roleActif() == 'assistant';
       allow create: if estAdmin() && congeValide(nouv()) && metaCreation();
       allow update: if estAdmin() && congeValide(nouv()) && metaMaj();
       allow delete: if estAdmin();
@@ -1268,6 +1270,159 @@ service cloud.firestore {
       allow create: if estEquipe() && demandeActCreation(id, nouv());
       allow update: if demandeActMaj(roleActif(), nouv(), anc());
       allow delete: if false;
+    }
+
+    // =====================================================================
+    // Lot 24 (D27) — saisie par le compte « assistant » en CRÉATION SEULE, « à valider » par l'admin.
+    // Contrat miroir : src/core/propositions.js. Guide de l'agent : hors dépôt.
+    //  - propositionsAssistant/pa_{cle} : l'assistant CRÉE (frais, encaissement, sponsor, paie), jamais ne modifie ni ne
+    //    supprime ; id déterministe = clé d'idempotence (rejouer = refus, aucun doublon) ; payload exact et borné ;
+    //    horodatage serveur ; DANS LE MÊME LOT : entrée d'audit `{id}_creation` + compteur des propositions en attente
+    //    incrémenté de 1 (plafond 200). Rien n'est lu par les écrans d'argent : rien ne compte avant validation.
+    //  - Admin : Valider (la vraie écriture, créée par la logique existante sous le MÊME id, doit exister) ou Refuser
+    //    (motif ; la vraie écriture ne doit PAS exister), avec l'entrée d'audit du même lot. État final figé. Jamais
+    //    de suppression, pour personne.
+    //  - compteursAssistant/propositions {n, dernier} : nombre de propositions en attente (l'assistant n'ajoute que 1,
+    //    avec une proposition nouvelle du même lot ; l'admin le recale).
+    //  - auditAssistant/{proposition}_{action} : création seule, lecture admin seul, cohérente avec la proposition.
+    //  - paieAssistant/{employeId} : projection paie / congés écrite par l'ADMIN seul (net, payé, reste du mois ; droit,
+    //    pris, solde de congés) ; lue par l'admin et l'assistant ; l'équipe n'y a aucun accès.
+    // =====================================================================
+    function TYPES_PROP() { return ['frais', 'encaissement', 'sponsor', 'paie']; }
+    function CHAMPS_PROP() { return ['type', 'cle', 'payload', 'motif', 'source', 'statut', 'createdBy', 'creeLe']; }
+    function montantProp(v) { return v is int && v > 0 && v <= 100000000; }
+    function montantPosProp(v) { return v is int && v >= 0 && v <= 100000000; }
+    function idDocOuNullProp(v) { return v == null || (v is string && v.matches('^[A-Za-z0-9_-]{1,128}$')); }
+    function argentProp(p) {
+      return p.caisse in CAISSES() && montantProp(p.montantDzd)
+          && (p.caisse == 'usdt' ? montantProp(p.montantUsdCents) : p.montantUsdCents == 0);
+    }
+    function payloadProp(t, p) {
+      return p is map && texte(p.note, 300) && (
+        (t == 'frais'
+          && p.keys().hasOnly(['date', 'categorie', 'libelle', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
+          && p.keys().hasAll(['date', 'categorie', 'libelle', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
+          && estJour(p.date) && p.categorie in CATEGORIES() && !(p.categorie in CATEGORIES_PAIE())
+          && texteRequis(p.libelle, 80) && argentProp(p))
+        || (t == 'encaissement'
+          && p.keys().hasOnly(['clientId', 'clientNom', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
+          && p.keys().hasAll(['clientId', 'clientNom', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
+          && idDocOuNullProp(p.clientId) && texteRequis(p.clientNom, 80) && estJour(p.date) && argentProp(p))
+        || (t == 'sponsor'
+          && p.keys().hasOnly(['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'prixDzd', 'budgetUsdCents', 'dureeJours', 'executePar', 'note'])
+          && p.keys().hasAll(['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'prixDzd', 'budgetUsdCents', 'dureeJours', 'executePar', 'note'])
+          && idDocOuNullProp(p.clientId) && texteRequis(p.clientNom, 80) && idDocOuNullProp(p.offreId)
+          && texteRequis(p.libelle, 80) && p.plateforme in ['meta', 'tiktok', 'autre']
+          && montantPosProp(p.prixDzd) && montantPosProp(p.budgetUsdCents)
+          && p.dureeJours is int && p.dureeJours >= 1 && p.dureeJours <= 365 && p.executePar in EXECUTANTS())
+        || (t == 'paie'
+          && p.keys().hasOnly(['employeId', 'periode', 'categorie', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
+          && p.keys().hasAll(['employeId', 'periode', 'categorie', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
+          && p.employeId is string && p.employeId.matches('^[A-Za-z0-9_-]{1,128}$') && estMois(p.periode)
+          && p.categorie in ['salaire', 'acompte', 'prime'] && estJour(p.date) && argentProp(p)));
+    }
+    function cheminProp(id) { return /databases/$(database)/documents/propositionsAssistant/$(id); }
+    function cheminAuditProp(id) { return /databases/$(database)/documents/auditAssistant/$(id); }
+    function cheminCompteurProp() { return /databases/$(database)/documents/compteursAssistant/propositions; }
+    function colCibleProp(t) { return t == 'encaissement' ? 'encaissements' : (t == 'sponsor' ? 'operations' : 'depenses'); }
+    function propCreation(id, d) {
+      let apres = getAfter(cheminCompteurProp());
+      let avant = exists(cheminCompteurProp()) ? get(cheminCompteurProp()).data.n : 0;
+      return d.keys().hasOnly(CHAMPS_PROP()) && d.keys().hasAll(CHAMPS_PROP())
+          && d.cle is string && d.cle.matches('^[A-Za-z0-9_-]{1,100}$') && id == 'pa_' + d.cle
+          && d.type in TYPES_PROP() && payloadProp(d.type, d.payload)
+          && texte(d.motif, 300)
+          && d.source == 'assistant' && d.statut == 'a_valider'
+          && d.createdBy == request.auth.uid && d.creeLe == request.time
+          && existsAfter(cheminAuditProp(id + '_creation'))
+          && apres != null && apres.data.n == avant + 1 && apres.data.n <= 200 && apres.data.dernier == id;
+    }
+    function propDecision(id, n, a) {
+      let ch = n.diff(a).affectedKeys();
+      let cible = /databases/$(database)/documents/$(colCibleProp(a.type))/$(id);
+      return a.statut == 'a_valider'
+          && ((n.statut == 'validee'
+               && ch.hasOnly(['statut', 'refId', 'refCollection', 'valideePar', 'valideeLe'])
+               && n.refId == id && n.refCollection == colCibleProp(a.type)
+               && n.valideePar == request.auth.uid && n.valideeLe == request.time
+               && exists(cible)
+               && existsAfter(cheminAuditProp(id + '_validation')))
+           || (n.statut == 'refusee'
+               && ch.hasOnly(['statut', 'motifRefus', 'refuseePar', 'refuseeLe'])
+               && texteRequis(n.motifRefus, 300)
+               && n.refuseePar == request.auth.uid && n.refuseeLe == request.time
+               && !exists(cible)
+               && existsAfter(cheminAuditProp(id + '_refus'))));
+    }
+    match /propositionsAssistant/{id} {
+      allow read: if estAdmin();
+      // L'assistant ne lit qu'un id INEXISTANT (404 = clé libre), jamais une proposition existante ; aucune requête.
+      allow get: if roleActif() == 'assistant' && resource == null;
+      allow create: if roleActif() == 'assistant' && propCreation(id, nouv());
+      allow update: if estAdmin() && propDecision(id, nouv(), anc());
+      allow delete: if false;
+    }
+
+    function compteurPropValide(d) {
+      return d.keys().hasOnly(['n', 'dernier']) && d.keys().hasAll(['n', 'dernier'])
+          && d.n is int && d.n >= 0 && d.n <= 100000
+          && d.dernier is string && d.dernier.matches('^pa_[A-Za-z0-9_-]{1,100}$');
+    }
+    match /compteursAssistant/{docId} {
+      allow get: if docId == 'propositions' && (estAdmin() || roleActif() == 'assistant');
+      allow list: if false;
+      allow create, update: if docId == 'propositions' && compteurPropValide(nouv())
+                            && (estAdmin()
+                                || (roleActif() == 'assistant'
+                                    && nouv().n == (resource == null ? 0 : resource.data.n) + 1 && nouv().n <= 200
+                                    && !exists(cheminProp(nouv().dernier)) && existsAfter(cheminProp(nouv().dernier))));
+      allow delete: if false;
+    }
+
+    function auditPropValide(id, d) {
+      return d.keys().hasOnly(['action', 'propositionId', 'type', 'par', 'le', 'refId', 'motif'])
+          && d.keys().hasAll(['action', 'propositionId', 'type', 'par', 'le', 'refId', 'motif'])
+          && d.action in ['creation', 'validation', 'refus']
+          && d.propositionId is string && d.propositionId.matches('^pa_[A-Za-z0-9_-]{1,100}$')
+          && id == d.propositionId + '_' + d.action
+          && d.type in TYPES_PROP()
+          && d.par == request.auth.uid && d.le == request.time;
+    }
+    function auditPropCoherent(role, d) {
+      let apres = getAfter(cheminProp(d.propositionId));
+      return apres != null && apres.data.type == d.type
+          && ((role == 'assistant' && d.action == 'creation' && d.refId == null && d.motif == null
+               && !exists(cheminProp(d.propositionId)) && apres.data.statut == 'a_valider')
+           || (role == 'admin' && d.action == 'validation' && d.refId == d.propositionId && d.motif == null
+               && get(cheminProp(d.propositionId)).data.statut == 'a_valider' && apres.data.statut == 'validee')
+           || (role == 'admin' && d.action == 'refus' && d.refId == null && texteRequis(d.motif, 300)
+               && d.motif == apres.data.motifRefus
+               && get(cheminProp(d.propositionId)).data.statut == 'a_valider' && apres.data.statut == 'refusee'));
+    }
+    match /auditAssistant/{id} {
+      allow read: if estAdmin();
+      allow create: if auditPropValide(id, nouv()) && auditPropCoherent(roleActif(), nouv());
+      allow update, delete: if false;
+    }
+
+    function paieAssistantValide(id, d) {
+      return d.keys().hasOnly(['employeId', 'nom', 'mois', 'netDzd', 'payeDzd', 'resteDzd', 'droitConges', 'congesPris',
+                               'soldeConges', 'publieLe', 'publiePar'])
+          && d.keys().hasAll(['employeId', 'nom', 'mois', 'netDzd', 'payeDzd', 'resteDzd', 'droitConges', 'congesPris',
+                              'soldeConges', 'publieLe', 'publiePar'])
+          && d.employeId == id && id.matches('^[A-Za-z0-9_-]{1,128}$')
+          && texteRequis(d.nom, 60) && estMois(d.mois)
+          && entierPos(d.netDzd) && entierPos(d.payeDzd)
+          && d.resteDzd is int && d.resteDzd >= -1000000000 && d.resteDzd <= 1000000000
+          && d.droitConges is int && d.droitConges >= 0 && d.droitConges <= 365
+          && d.congesPris is int && d.congesPris >= 0 && d.congesPris <= 1000
+          && d.soldeConges is int && d.soldeConges >= -1000 && d.soldeConges <= 365
+          && d.publieLe == request.time && d.publiePar == request.auth.uid;
+    }
+    match /paieAssistant/{employeId} {
+      allow read: if estAdmin() || roleActif() == 'assistant';
+      allow create, update: if estAdmin() && paieAssistantValide(employeId, nouv());
+      allow delete: if estAdmin();
     }
 
     // Tout le reste est interdit.

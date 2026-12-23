@@ -18,9 +18,11 @@ for (const role of ROLES) {
   test(`dossiersRh — création par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
     await (permis ? ok : ko)(creer(uid, `dossiersRh/${nid('emp')}`, dossier(uid)));
   });
-  test(`conges — lecture par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
+  // Lot 24 (D27) : le compte assistant lit les congés (rappels) ; il n'y écrit jamais (création / suppression refusées).
+  const lecteur = permis || role === 'assistant';
+  test(`conges — lecture par ${role} : ${lecteur ? 'autorisée' : 'refusée'}`, async () => {
     const id = nid('cge'); await seed(`conges/${id}`, conge(U.admin));
-    await (permis ? ok : ko)(lire(uid, `conges/${id}`));
+    await (lecteur ? ok : ko)(lire(uid, `conges/${id}`));
   });
   test(`conges — création par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
     await (permis ? ok : ko)(creer(uid, `conges/${nid('cge')}`, conge(uid)));
