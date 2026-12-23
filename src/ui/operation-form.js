@@ -32,6 +32,7 @@ import { validerOperation } from '../core/validation.js';
 import { ouvrirLienCampagne } from './campagne-lien.js';
 import { reprendreDernier, reprisesAEcrire } from '../core/saisie-rapide.js';
 import { blocSaisiePhrase } from './saisie-phrase.js';
+import { blocAntiFautes } from './anti-fautes.js';
 import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFiche } from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
@@ -146,6 +147,17 @@ export async function afficher(conteneur, ctx) {
   const majApercu = () => {
     const m = margeParDollar(saisieDzd(prix.lire()), saisieUsd(budget.lire()), saisieTaux(taux.lire()));
     apercu.textContent = Number.isFinite(m) ? t('sponso.apercu_marge', { marge: formatTaux(m) }) : '';
+    antiFautes?.maj();
+  };
+  // Anti-fautes (lot 28, D33) : ligne « total ÷ jours » + avertissements non bloquants ; ne bloque jamais l'enregistrement.
+  let antiFautes = null;
+  const appliquerOffre = (o) => {
+    if (offre.lire() !== 'perso' && offres.some((x) => x.id === o.id)) offre.ecrire(o.id);
+    libelle.el.hidden = offre.lire() !== 'perso';
+    prix.ecrire(String(o.prixDzd)); budget.ecrire(String(o.budgetUsdCents / 100).replace('.', ',')); duree.ecrire(String(o.dureeJours));
+    for (const c of [prix, budget, duree]) c.erreur(null);
+    for (const k of ['offre', 'prix', 'budget', 'duree']) { touches.add(k); phraseEcrits.delete(k); }
+    majPaiement(); majApercu();
   };
   const majPaiement = () => {
     const m = mode.lire() ?? 'aucun';
@@ -166,6 +178,12 @@ export async function afficher(conteneur, ctx) {
   });
   mode.input.addEventListener('change', majPaiement);
   for (const c of [prix, budget, taux]) c.input.addEventListener('input', () => { majApercu(); if (c === prix && mode.lire() === 'total') majPaiement(); });
+  antiFautes = blocAntiFautes({
+    offres, appliquer: appliquerOffre, tolerancePct: ctx.reglages?.antiFautes?.tolerancePct,
+    lire: () => ({ prixDzd: saisieDzd(prix.lire()), budgetUsdCents: saisieUsd(budget.lire()), dureeJours: saisieEntier(duree.lire()), taux: saisieTaux(taux.lire()) }),
+  });
+  champs.splice(champs.indexOf(duree) + 1, 0, { el: antiFautes.el, nom: '_anti_fautes', lire: () => null, erreur() {}, focus() {} });
+  duree.input.addEventListener('input', () => majApercu());
   majApercu();
 
   // -- Saisie en 3 clics : reprise du dernier sponsor du client choisi ----------------------------------

@@ -155,4 +155,8 @@ export default {
   'controle.donnees_insuffisantes': 'سجل غير كافٍ',
   'controle.donnees_insuffisantes.regle': 'عمليات سابقة أقل من اللازم: لا استنتاج.',
   'alertes.source.controle': 'مراقبة',
+  'controle.offre_inconnue': 'عرض غير موجود في القائمة',
+  'controle.offre_inconnue.regle': 'السعر والميزانية الإجمالية بالدولار والمدة لا تطابق أي عرض نشط في القائمة. قد يكون مقصودًا.',
+  'controle.budget_par_jour': 'الميزانية أُدخلت على الأرجح في اليوم',
+  'controle.budget_par_jour.regle': 'الميزانية × المدة (أو ÷ المدة) تطابق عرضًا: الميزانية مجموع إجمالي وليست مبلغًا في اليوم.',
 };

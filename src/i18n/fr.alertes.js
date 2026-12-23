@@ -155,4 +155,8 @@ export default {
   'controle.donnees_insuffisantes': 'Pas assez d’historique',
   'controle.donnees_insuffisantes.regle': 'Moins d’opérations passées que nécessaire : aucune conclusion.',
   'alertes.source.controle': 'Contrôle',
+  'controle.offre_inconnue': 'Offre inconnue du catalogue',
+  'controle.offre_inconnue.regle': 'Le prix, le budget TOTAL en USD et la durée ne correspondent à aucune offre active du catalogue. Peut être voulu.',
+  'controle.budget_par_jour': 'Budget probablement saisi par jour',
+  'controle.budget_par_jour.regle': 'Le budget × la durée (ou ÷ la durée) correspond à une offre : le budget est un TOTAL, pas un montant par jour.',
 };

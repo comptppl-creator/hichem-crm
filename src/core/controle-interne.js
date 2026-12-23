@@ -12,13 +12,14 @@
 import { entier, formatDzd, formatUsd } from './money.js';
 import { estJour, jourDe, heureDe, ajouterJours } from './dates.js';
 import { normaliser } from './text.js';
+import { analyserSaisie } from './anti-fautes.js';
 import { t as traduire } from '../i18n/index.js';
 
 export const NIVEAUX_CONTROLE = Object.freeze(['certain', 'a_verifier', 'inhabituel', 'donnees_insuffisantes']);
 export const CODES_CONTROLE = Object.freeze({
   certain: ['prix_invalide', 'dates_incoherentes', 'montant_offre', 'doublon', 'paiement_sup_dette', 'client_archive'],
-  a_verifier: ['prix_ecart_fort', 'budget_ecart_fort', 'duree_ecart_fort', 'plateforme_inedite', 'hors_horaires', 'sans_executant'],
-  inhabituel: ['prix_inhabituel', 'budget_inhabituel', 'duree_inhabituelle', 'frequence_inhabituelle'],
+  a_verifier: ['prix_ecart_fort', 'budget_ecart_fort', 'duree_ecart_fort', 'plateforme_inedite', 'hors_horaires', 'sans_executant', 'budget_par_jour'],
+  inhabituel: ['prix_inhabituel', 'budget_inhabituel', 'duree_inhabituelle', 'frequence_inhabituelle', 'offre_inconnue'],
   donnees_insuffisantes: ['donnees_insuffisantes'],
 });
 
@@ -88,7 +89,7 @@ const periodeTexte = (du, au) => traduire('controle.periode', { du, au });
  * Constats d'UNE opération de sponsoring.
  * @param op       l'opération contrôlée
  * @param ctx      { historique (opérations du client, `op` comprise ou non), toutes (opérations connues, pour doublons et rythme),
- *                   client, offres (Map id → offre), du, au, seuils }
+ *                   client, offres (Map id → offre), catalogue (tableau d'offres, lot 28), du, au, seuils }
  */
 export function controlerOperation(op, ctx = {}) {
   const seuils = { ...SEUILS_CONTROLE, ...(ctx.seuils ?? {}) };
@@ -120,6 +121,18 @@ export function controlerOperation(op, ctx = {}) {
   if (doublon) add('doublon', 'certain', { saisi: `${o.libelle ?? ''} · ${o.plateforme ?? ''} · ${o.date}`, attendu: traduire('controle.doublon.attendu') });
   if (ctx.client?.archive === true && ['en_attente', 'lance', 'verifie'].includes(o.statut)) {
     add('client_archive', 'certain', { saisi: o.clientNom ?? '', attendu: traduire('controle.client_archive.attendu') });
+  }
+
+  // ----- anti-fautes (lot 28) : même détection que l'avertissement à la saisie, a posteriori (clé stable code + opération) -----
+  // Sans effet sans catalogue ; ni pour un import, ni si une note explique la saisie, ni si « prix ≠ offre » est déjà signalé.
+  if (liste(ctx.catalogue).length && o.source !== 'import' && String(o.note ?? '').trim() === '' && !out.some((c) => c.code === 'montant_offre')) {
+    const af = analyserSaisie({ prixDzd: o.prixDzd, budgetUsdCents: o.budgetUsdCents, dureeJours: o.dureeJours, taux: null }, { offres: ctx.catalogue })
+      .find((a) => a.code === 'offre_inconnue' || a.code === 'budget_par_jour');
+    if (af) {
+      const attendu = `${formatDzd(af.offre.prixDzd)} · ${formatUsd(af.offre.budgetUsdCents)} · ${traduire('controle.jours', { n: af.offre.dureeJours })}`;
+      const saisi = `${formatDzd(o.prixDzd)} · ${formatUsd(o.budgetUsdCents)} · ${traduire('controle.jours', { n: o.dureeJours })}`;
+      add(af.code, af.code === 'budget_par_jour' ? 'a_verifier' : 'inhabituel', { saisi, attendu, extra: { offre: af.offre.nom } });
+    }
   }
 
   // ----- à vérifier : sans exécutant -----
@@ -201,7 +214,7 @@ export function controlerPeriode({ today, operations, historiqueParClient, clien
     const connues = new Map();
     for (const x of [...liste(hist.get(op.clientId)), ...liste(operations).filter((y) => y.clientId === op.clientId)]) connues.set(x.id, x);
     const toutes = [...connues.values()];
-    out.push(...controlerOperation(op, { historique: toutes, toutes, client: parClient.get(op.clientId), offres: offresParId, du, au: today, seuils: s }));
+    out.push(...controlerOperation(op, { historique: toutes, toutes, client: parClient.get(op.clientId), offres: offresParId, catalogue: liste(offres), du, au: today, seuils: s }));
   }
   const encs = liste(encaissements);
   for (const e of encs) {

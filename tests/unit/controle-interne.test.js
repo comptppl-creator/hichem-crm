@@ -41,7 +41,7 @@ describe('opération conforme', () => {
   test('aucune fausse alerte', () => assert.deepEqual(ctrl(op()), []));
   test('niveaux et codes fermés', () => {
     assert.deepEqual(NIVEAUX_CONTROLE, ['certain', 'a_verifier', 'inhabituel', 'donnees_insuffisantes']);
-    assert.equal(Object.values(CODES_CONTROLE).flat().length, 17);
+    assert.equal(Object.values(CODES_CONTROLE).flat().length, 19);
   });
 });
 
@@ -228,5 +228,44 @@ describe('période et publication', () => {
     planifierPublication(cs, [], { uid: 'adm', now: NOW, today: TODAY });
     assert.equal(JSON.stringify([ops, encs, cl, h]), avantJson);
     assert.ok(cs.some((c) => c.code === 'paiement_sup_dette'));
+  });
+});
+
+describe('anti-fautes a posteriori (lot 28) : offre inconnue / budget par jour', () => {
+  const catalogue = [{ id: 'o14', nom: 'Pack 5 jours', prixDzd: 5000, budgetUsdCents: 1400, dureeJours: 5, actif: true }];
+  const o5 = (over = {}) => op({ prixDzd: 5000, budgetUsdCents: 1400, dureeJours: 5, ...over });
+  const avec = (o, extra = {}) => ctrl(o, histo(6, { prixDzd: 5000, budgetUsdCents: 1400, dureeJours: 5 }), { catalogue, ...extra });
+  test('saisie conforme à une offre : rien ; sans catalogue : rien', () => {
+    assert.deepEqual(avec(o5()), []);
+    assert.deepEqual(ctrl(o5({ budgetUsdCents: 1300 }), histo(6, { prixDzd: 5000, budgetUsdCents: 1400, dureeJours: 5 })), []);
+  });
+  test('13 au lieu de 14 : offre_inconnue (inhabituel), même avec peu d\'historique', () => {
+    const r = avec(o5({ budgetUsdCents: 1300 }));
+    assert.ok(codes(r).includes('offre_inconnue'));
+    assert.equal(r.find((c) => c.code === 'offre_inconnue').niveau, 'inhabituel');
+    assert.ok(codes(controlerOperation(o5({ budgetUsdCents: 1300 }), { historique: [], toutes: [], catalogue })).includes('offre_inconnue'));
+  });
+  test('14 $ par jour saisis (70 $) : budget_par_jour (à vérifier)', () => {
+    const r = avec(o5({ budgetUsdCents: 7000 }));
+    assert.ok(codes(r).includes('budget_par_jour'));
+    assert.equal(codes(r).includes('offre_inconnue'), false);
+    assert.equal(r.find((c) => c.code === 'budget_par_jour').niveau, 'a_verifier');
+  });
+  test('une note, un import ou une offre choisie à un autre prix : pas de constat en double', () => {
+    assert.equal(codes(avec(o5({ budgetUsdCents: 1300, note: 'promo voulue' }))).includes('offre_inconnue'), false);
+    assert.equal(codes(avec(o5({ budgetUsdCents: 1300, source: 'import' }))).includes('offre_inconnue'), false);
+    const mm = avec(o5({ offreId: 'o14', prixDzd: 4000 }), { offres: new Map([['o14', catalogue[0]]]) });
+    assert.ok(codes(mm).includes('montant_offre'));
+    assert.equal(codes(mm).includes('offre_inconnue'), false);
+  });
+  test('clé stable : code + opération, publié comme alerte sans doublon', () => {
+    const o = o5({ budgetUsdCents: 7000 });
+    const c = avec(o).find((x) => x.code === 'budget_par_jour');
+    assert.equal(idAlerteControle(c), `ctl_budget_par_jour_${o.id}`);
+  });
+  test('controlerPeriode transmet le catalogue (tableau d\'offres)', () => {
+    const o = o5({ budgetUsdCents: 1300, date: '2026-12-15' });
+    const r = controlerPeriode({ today: TODAY, operations: [o], historiqueParClient: {}, clients: [{ id: 'cli_a' }], offres: catalogue, encaissements: [] });
+    assert.ok(codes(r).includes('offre_inconnue'));
   });
 });

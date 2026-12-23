@@ -294,8 +294,21 @@ export async function afficher(conteneur, ctx) {
     const cDuree = C.champ({ nom: 'duree', libelle: t('sponso.duree'), requis: true, inputmode: 'numeric', valeur: String(entier(op.dureeJours) || 7) });
     const cNote = C.champ({ nom: 'note', libelle: t('fiche.note'), longueurMax: 500, valeur: op.note ?? '' });
     const lire = (v) => ({ prixDzd: saisieDzd(v.prix), budgetUsdCents: saisieUsd(v.budget), dureeJours: saisieEntier(v.duree) });
+    // Anti-fautes (lot 28, D33) : budget TOTAL ÷ durée et avertissements non bloquants ; si le catalogue est illisible, on s'en passe.
+    let offresRef = [];
+    try { offresRef = (await (await import('../data/repo.js')).repos.offres.list({ limit: 200 })) ?? []; } catch { offresRef = []; }
+    const { blocAntiFautes } = await import('./anti-fautes.js');
+    const af = blocAntiFautes({
+      offres: offresRef, tolerancePct: ctx.reglages?.antiFautes?.tolerancePct,
+      lire: () => ({ ...lire({ prix: cPrix.lire(), budget: cBudget.lire(), duree: cDuree.lire() }), taux: Number.isFinite(op.tauxAchat) ? op.tauxAchat : null }),
+      appliquer: (o) => {
+        cPrix.ecrire(String(o.prixDzd)); cBudget.ecrire(String(o.budgetUsdCents / 100).replace('.', ',')); cDuree.ecrire(String(o.dureeJours));
+        for (const c of [cPrix, cBudget, cDuree]) c.erreur(null);
+      },
+    });
+    for (const c of [cPrix, cBudget, cDuree]) c.input.addEventListener('input', () => af.maj());
     const ok = await modaleSaisie({
-      titre: t('fiche.corriger_op'), champs: [cPrix, cBudget, cDuree, cNote],
+      titre: t('fiche.corriger_op'), champs: [cPrix, cBudget, cDuree, { el: af.el, nom: '_anti_fautes', lire: () => null, erreur() {}, focus() {} }, cNote],
       contenu: [C.el('p', { class: 'modale-texte', text: t('fiche.corriger_op_aide') })],
       valider: (v) => {
         const x = lire(v);
