@@ -255,6 +255,21 @@ export async function chargerPeriode(du, au) {
   return { operations, ventes, depenses, encaissements };
 }
 
+/**
+ * Lot 35 : de quoi calculer les créances clients à la FIN d'une période (`core/resultat.creancesFinPeriode`) : les clients
+ * (solde en cache) et, si la période est passée, les mouvements POSTÉRIEURS à `au` (opérations, ventes, encaissements :
+ * champ `date`, requête d'un seul champ, sans index composé). Mois en cours : aucun mouvement à lire.
+ */
+export async function chargerCreancesFin(au, today) {
+  const { clients } = await chargerClients();
+  if (au >= today) return { clients, operations: [], ventes: [], encaissements: [] };
+  const apres = { where: [['date', '>', au]] };
+  const [operations, ventes, encaissements] = await Promise.all([
+    repos.operations.list(apres), repos.ventes.list(apres), repos.encaissements.list(apres),
+  ]);
+  return { clients, operations, ventes, encaissements };
+}
+
 export async function chargerPub() {
   const [comptesPub, pixels, pubPaiements] = await Promise.all([
     repos.comptesPub.list(), repos.pixels.list(),

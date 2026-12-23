@@ -10,10 +10,12 @@
 // Module PUR (aucun accès réseau, aucune horloge) : contrat miroir de firestore.rules (bloc propositionsAssistant,
 // paieAssistant, auditAssistant, compteursAssistant). Toute modification ici doit être reportée dans les règles.
 // =============================================================================
-import { CAISSES, CATEGORIES, CATEGORIES_PAIE, EXECUTANTS, PLATEFORMES } from './constants.js';
+import { CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, EXECUTANTS, PLATEFORMES, PLATEFORMES_ACHAT, RE_REFERENCE_ACHAT } from './constants.js';
 import { estJour, estMois } from './dates.js';
+import { tauxDeAchat, achatParReference } from './usd-purchases.js';
 
-export const TYPES_PROPOSITION = ['frais', 'encaissement', 'sponsor', 'paie'];
+// Lot 35 (D35) : `achat_usd` = achat de dollars/USDT proposé par l'assistante, validé vers `achatsUsd` (collection existante).
+export const TYPES_PROPOSITION = ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd'];
 export const STATUTS_PROPOSITION = ['a_valider', 'validee', 'refusee'];
 /** Plafond de propositions EN ATTENTE (compteur `compteursAssistant/propositions`, imposé par les règles). */
 export const MAX_ATTENTE = 200;
@@ -35,10 +37,11 @@ export const CHAMPS_PAYLOAD = {
   sponsor: ['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'prixDzd', 'budgetUsdCents', 'dureeJours',
     'executePar', 'note'],
   paie: ['employeId', 'periode', 'categorie', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'],
+  achat_usd: ['date', 'usdCents', 'dzd', 'plateforme', 'reference', 'note'],
 };
 
 /** Collection de la vraie écriture créée à la validation (même id que la proposition). */
-export const COLLECTION_CIBLE = { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations' };
+export const COLLECTION_CIBLE = { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd' };
 
 export const CHAMPS_CREATION = ['type', 'cle', 'payload', 'motif', 'source', 'statut', 'createdBy', 'creeLe'];
 export const CHAMPS_VALIDATION = ['statut', 'refId', 'refCollection', 'valideePar', 'valideeLe'];
@@ -114,6 +117,13 @@ export function validerPayload(type, p) {
     if (!CATEGORIES_PAIE_PROPOSABLES.includes(p.categorie)) c.push({ champ: 'categorie', code: 'valeur_inconnue' });
     if (!estJour(p.date)) c.push({ champ: 'date', code: 'date_invalide' });
     verifierArgent(c, p);
+  } else if (type === 'achat_usd') {
+    if (!estJour(p.date)) c.push({ champ: 'date', code: 'date_invalide' });
+    if (!montantStrict(p.usdCents)) c.push({ champ: 'usdCents', code: 'montant_invalide' });
+    if (!montantStrict(p.dzd)) c.push({ champ: 'dzd', code: 'montant_invalide' });
+    else if (montantStrict(p.usdCents) && (p.dzd < p.usdCents || p.dzd > 10 * p.usdCents)) c.push({ champ: 'dzd', code: 'taux_invalide' });
+    if (!PLATEFORMES_ACHAT.includes(p.plateforme)) c.push({ champ: 'plateforme', code: 'valeur_inconnue' });
+    if (!(typeof p.reference === 'string' && RE_REFERENCE_ACHAT.test(p.reference))) c.push({ champ: 'reference', code: 'requis' });
   }
   return { ok: c.length === 0, erreurs: c };
 }
@@ -162,7 +172,7 @@ export function motifRefusValide(m) {
  * fonction de data/metier.js et `saisie.id` = id de la proposition (idempotent : rejouer ne double rien).
  * `clientId` : client choisi par l'admin si la proposition n'en désignait pas (ou un client inexistant).
  */
-export function saisieDeValidation(prop, { reglages = {}, clientId = null } = {}) {
+export function saisieDeValidation(prop, { reglages = {}, clientId = null, caisseDzd = null } = {}) {
   const p = prop?.payload ?? {};
   const id = prop?.id;
   if (typeof id !== 'string' || !RE_ID_PROPOSITION.test(id)) throw new Error('id_invalide');
@@ -190,9 +200,44 @@ export function saisieDeValidation(prop, { reglages = {}, clientId = null } = {}
         prixDzd: p.prixDzd, budgetUsdCents: p.budgetUsdCents, tauxAchat: reglages?.tauxAchat, dureeJours: p.dureeJours,
         executePar: p.executePar, note: p.note ?? '' } };
     }
+    case 'achat_usd': {
+      // La caisse DZD qui a payé n'est pas dans la proposition : l'admin la choisit à la validation (jamais devinée).
+      if (!CAISSES_DZD.includes(caisseDzd)) throw new Error('caisse_requise');
+      return { fonction: 'enregistrerAchatUsd', saisie: {
+        id, date: p.date, usdCents: p.usdCents, taux: tauxDeAchat(p.dzd, p.usdCents), totalDzd: p.dzd, caisseDzd,
+        fournisseur: LIBELLE_PLATEFORME_ACHAT[p.plateforme] ?? '', plateforme: p.plateforme, reference: p.reference } };
+    }
     default:
       throw new Error('type_inconnu');
   }
+}
+
+const LIBELLE_PLATEFORME_ACHAT = { binance: 'Binance', bybit: 'Bybit', autre: 'Autre' };
+
+/** Une date strictement avant le verrou `caisses.depuis` est refusée par la logique existante : on le dit, on ne contourne rien. */
+export function dateVerrouilleeAchat(date, depuis) {
+  return typeof depuis === 'string' && depuis !== '' && typeof date === 'string' && date < depuis;
+}
+
+/**
+ * Validation EN LOT d'achats USD : sépare ceux qu'on peut valider de ceux qui sont bloqués, avec la raison.
+ * `date_verrouillee` (avant `caisses.depuis`), `doublon_reference` (un achat de même référence existe déjà, hors celui de
+ * la proposition elle-même : validation interrompue puis reprise), `doublon_lot` (même référence plus haut dans le lot).
+ * Aucune écriture ici : pure.
+ */
+export function planifierLotAchats(propositions, { depuis = null, achatsUsd = [] } = {}) {
+  const aValider = [];
+  const bloquees = [];
+  const vues = new Set();
+  for (const p of propositions ?? []) {
+    if (!p || p.type !== 'achat_usd' || p.statut !== 'a_valider') continue;
+    const ref = p.payload?.reference;
+    if (dateVerrouilleeAchat(p.payload?.date, depuis)) bloquees.push({ prop: p, raison: 'date_verrouillee' });
+    else if (vues.has(ref)) bloquees.push({ prop: p, raison: 'doublon_lot' });
+    else if (achatParReference(achatsUsd, ref, p.id)) bloquees.push({ prop: p, raison: 'doublon_reference' });
+    else { aValider.push(p); vues.add(ref); }
+  }
+  return { aValider, bloquees };
 }
 
 /** La proposition désigne-t-elle un client à choisir par l'admin ? (encaissement / sponsor sans client connu) */
@@ -205,11 +250,12 @@ export function clientAChoisir(prop, idsClients) {
 /** Données d'affichage (aucun texte traduit : l'écran traduit les clés). */
 export function resumeProposition(prop) {
   const p = prop?.payload ?? {};
-  const montantDzd = prop?.type === 'sponsor' ? p.prixDzd : p.montantDzd;
+  const montantDzd = prop?.type === 'sponsor' ? p.prixDzd : prop?.type === 'achat_usd' ? p.dzd : p.montantDzd;
+  const usd = prop?.type === 'sponsor' ? p.budgetUsdCents : prop?.type === 'achat_usd' ? p.usdCents : p.montantUsdCents;
   return {
     type: prop?.type,
     montantDzd: entier(montantDzd) ? montantDzd : 0,
-    montantUsdCents: prop?.type === 'sponsor' ? (entier(p.budgetUsdCents) ? p.budgetUsdCents : 0) : (entier(p.montantUsdCents) ? p.montantUsdCents : 0),
+    montantUsdCents: entier(usd) ? usd : 0,
     date: p.date ?? null,
     libelle: p.libelle ?? '',
     clientNom: p.clientNom ?? '',
@@ -217,6 +263,9 @@ export function resumeProposition(prop) {
     caisse: p.caisse ?? null,
     employeId: p.employeId ?? null,
     periode: p.periode ?? null,
+    plateforme: prop?.type === 'achat_usd' ? (p.plateforme ?? null) : null,
+    reference: prop?.type === 'achat_usd' ? (p.reference ?? null) : null,
+    taux: prop?.type === 'achat_usd' && montantStrict(p.dzd) && montantStrict(p.usdCents) ? tauxDeAchat(p.dzd, p.usdCents) : null,
     note: p.note ?? '',
     motif: prop?.motif ?? '',
   };

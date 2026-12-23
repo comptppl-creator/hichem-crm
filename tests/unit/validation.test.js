@@ -273,6 +273,22 @@ test('validerAchatUsd', () => {
   assert.deepEqual(codes(validerAchatUsd({ ...achOk(), fournisseur: 'x'.repeat(61) }, ctx), 'fournisseur'), ['trop_long']);
 });
 
+test('validerAchatUsd : champs facultatifs plateforme, reference, totalDzd (lot 35)', () => {
+  const ctx = { depuis: '2026-12-01' };
+  const ok = { ...achOk(), plateforme: 'binance', reference: 'histo-2026-12', totalDzd: 127500 };
+  assert.deepEqual(validerAchatUsd(ok, ctx), OK);
+  // absents ou vides : inchangé (anciens achats, saisie manuelle de l'écran Dollars)
+  assert.deepEqual(validerAchatUsd({ ...achOk(), plateforme: '', reference: '' }, ctx), OK);
+  assert.deepEqual(codes(validerAchatUsd({ ...ok, plateforme: 'kraken' }, ctx), 'plateforme'), ['valeur_inconnue']);
+  assert.deepEqual(codes(validerAchatUsd({ ...ok, reference: 'a b' }, ctx), 'reference'), ['valeur_inconnue']);
+  assert.deepEqual(codes(validerAchatUsd({ ...ok, reference: 'x'.repeat(61) }, ctx), 'reference'), ['valeur_inconnue']);
+  assert.deepEqual(codes(validerAchatUsd({ ...ok, totalDzd: 0 }, ctx), 'totalDzd'), ['positif_attendu']);
+  assert.deepEqual(codes(validerAchatUsd({ ...ok, totalDzd: 1.5 }, ctx), 'totalDzd'), ['montant_invalide']);
+  assert.deepEqual(codes(validerAchatUsd({ ...ok, totalDzd: 130000 }, ctx), 'totalDzd'), ['montant_invalide']);   // incohérent avec usd × taux
+  // le verrou de date s'applique toujours (rien n'est contourné)
+  assert.deepEqual(codes(validerAchatUsd({ ...ok, date: '2026-06-30' }, ctx), 'date'), ['date_verrouillee']);
+});
+
 // ---------- mouvement de caisse ----------
 test('validerMouvementCaisse : ajustement', () => {
   const ctx = { depuis: '2026-12-01' };

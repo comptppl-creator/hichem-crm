@@ -4,6 +4,7 @@ import { ErreurMetier } from './erreurs.js';
 import { entier, arrondi, usdCentsVersDzd } from './money.js';
 import { estJour, dansPeriode } from './dates.js';
 import { STATUTS_REALISES } from './constants.js';
+import { soldesClients } from './debts.js';
 
 const liste = (v) => (Array.isArray(v) ? v : []);
 /** round1(a × 100 / b) calculé en une seule division entière : arrondi(a × 1000 / b) / 10. */
@@ -87,4 +88,60 @@ export function rentabiliteParGroupe(operations, du, au, cle) {
   r.sort((a, b) => b.margeDzd - a.margeDzd
     || String(a.cle ?? '\uffff').localeCompare(String(b.cle ?? '\uffff')));
   return r;
+}
+
+// -----------------------------------------------------------------------------
+// Lot 35 (D35) — « Bénéfice encaissé » et « Bénéfice avec dettes ». Fonctions AJOUTÉES : `resultatPeriode` (§6.3, au fait
+// générateur) et `rentabiliteParGroupe` ne changent pas. Entiers uniquement.
+//   encaissé     = Σ encaissements réels de la période − coûts pub de la période − dépenses de la période
+//   avec dettes  = encaissé + créances clients non encaissées à la FIN de la période
+// -----------------------------------------------------------------------------
+
+/**
+ * Bénéfice encaissé et bénéfice avec dettes d'une période. Le coût et les dépenses sont EXACTEMENT ceux de
+ * `resultatPeriode` (mêmes opérations réalisées, mêmes dépenses). `creancesDzd` : `creancesFinPeriode(...)` ;
+ * `null` = non lisible → `beneficeAvecDettesDzd` est `null` (on n'invente rien).
+ */
+export function beneficesEncaisseEtAvecDettes({ operations = [], ventes = [], depenses = [], encaissements = [] } = {}, du, au, creancesDzd = null) {
+  const { coutDzd, depensesDzd } = resultatPeriode({ operations, ventes, depenses }, du, au);
+  let encaisseDzd = 0;
+  let nbEncaissements = 0;
+  for (const e of liste(encaissements)) {
+    if (!e || !dans(e.date, du, au)) continue;
+    encaisseDzd += entier(e.montantDzd);
+    nbEncaissements += 1;
+  }
+  const beneficeEncaisseDzd = encaisseDzd - coutDzd - depensesDzd;
+  const creances = creancesDzd === null || creancesDzd === undefined ? null : entier(creancesDzd);
+  return {
+    encaisseDzd,
+    nbEncaissements,
+    coutDzd,
+    depensesDzd,
+    beneficeEncaisseDzd,
+    creancesDzd: creances,
+    beneficeAvecDettesDzd: creances === null ? null : beneficeEncaisseDzd + creances,
+  };
+}
+
+/**
+ * Créances clients non encaissées à la fin de la période `au` : Σ max(0, solde du client à `au`).
+ * Solde à `au` = solde actuel en cache (`client.soldeDzd`) − les mouvements POSTÉRIEURS à `au` (calculés par
+ * `debts.soldesClients`, donc avec ses règles : une opération `probleme` ne compte pas ; vente = dette ; encaissement
+ * = moins de dette). Opérations : date de commande `date` ; ventes et encaissements : `date`. Pour le mois en cours
+ * il n'y a aucun mouvement postérieur : c'est la somme des soldes positifs. Limite connue : les lignes de sponsors
+ * ouverts (D20) postérieures à `au` ne sont pas retirées.
+ */
+export function creancesFinPeriode({ clients = [], operations = [], ventes = [], encaissements = [] } = {}, au) {
+  const apres = (x) => !!x && estJour(x.date) && x.date > au;
+  const zeros = liste(clients).filter((c) => c && c.id !== undefined && c.id !== null).map((c) => ({ id: c.id, soldeOuvertureDzd: 0 }));
+  const delta = soldesClients(zeros, liste(operations).filter(apres), liste(ventes).filter(apres), liste(encaissements).filter(apres));
+  let creancesDzd = 0;
+  let nbClients = 0;
+  for (const c of liste(clients)) {
+    if (!c || !delta.has(c.id)) continue;
+    const soldeFin = entier(c.soldeDzd) - delta.get(c.id);
+    if (soldeFin > 0) { creancesDzd += soldeFin; nbClients += 1; }
+  }
+  return { creancesDzd, nbClients };
 }

@@ -31,7 +31,7 @@ import {
 } from '../core/ledger.js';
 import { totalParCategorie, valeurDepenseUsdt, budgetsCategories } from '../core/expenses.js';
 import { doublonEncaissement } from '../core/debts.js';
-import { resultatPeriode, rentabiliteParGroupe } from '../core/resultat.js';
+import { resultatPeriode, rentabiliteParGroupe, beneficesEncaisseEtAvecDettes, creancesFinPeriode } from '../core/resultat.js';
 import { tauxActuel, tauxMoyen, controleTaux, avertissementsAchat, totalDzdAchat } from '../core/usd-purchases.js';
 import { moisDe, bornesMois, decalerMois, estJour, jourDe, ajouterJours } from '../core/dates.js';
 import { nouvelId } from '../core/ids.js';
@@ -213,6 +213,8 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
     const r = bornesMois(moisResultat);
     taches.push(M.chargerPeriode(r.du, r.au).then((x) => { d.periode = x; }));
     taches.push(M.repos.comptesPub.list().then((x) => { d.comptesPub = x; }, () => { d.comptesPub = []; }));
+    // Lot 35 : créances à la fin du mois pour « Bénéfice avec dettes » ; illisible → on l'écrit sans bloquer l'écran.
+    taches.push(M.chargerCreancesFin(r.au, today).then((x) => { d.creancesBase = x; }, () => { d.creancesBase = null; }));
   }
   if (sous === 'caisses') {
     taches.push(M.repos.journal.list({ orderBy: [['ts', 'desc']], limit: 25 }).then((x) => { d.journal = x; }));
@@ -934,8 +936,11 @@ function ongletResultat(R, actions) {
     C.bouton({ id: 'mois-suivant', libelle: t('argent.resultat.suivant'), variante: 'secondaire', plein: true, desactive: mois >= aujourdhui,
       onClick: () => actions.changerMois(decalerMois(mois, 1)) }));
   const net = r.resultatDzd;
+  const cr = R.d.creancesBase ? creancesFinPeriode(R.d.creancesBase, au) : null;
+  const b = beneficesEncaisseEtAvecDettes(R.d.periode ?? {}, du, au, cr ? cr.creancesDzd : null);
   return C.el('div', { class: 'pile', id: 'onglet-resultat-contenu' },
     nav,
+    blocEncaisseEtDettes(b, cr),
     C.grilleChiffres([
       C.grosChiffre({ id: 'res-net', libelle: t('argent.resultat.net'), valeur: formatDzd(net), large: true, ton: net < 0 ? 'danger' : 'bon',
         detail: r.margePct === null ? t('argent.resultat.rentabilite_aucune') : t('argent.resultat.rentabilite', { pct: String(r.margePct).replace('.', ',') }) }),
@@ -947,6 +952,24 @@ function ongletResultat(R, actions) {
     ]),
     C.el('p', { class: 'texte-discret', text: t('argent.resultat.aide') }),
     blocRentabilite(R.d.periode?.operations ?? [], R.d.comptesPub ?? [], du, au));
+}
+
+/**
+ * Lot 35 (D35) : « Bénéfice encaissé » et « Bénéfice avec dettes » côte à côte (core/resultat.beneficesEncaisseEtAvecDettes).
+ * Les calculs du résultat net ci-dessous ne changent pas.
+ */
+function blocEncaisseEtDettes(b, cr) {
+  const ton = (v) => (v < 0 ? 'danger' : 'bon');
+  return C.carte({ id: 'carte-encaisse-dettes', titre: t('argent.resultat.ed_titre'), sousTitre: t('argent.resultat.ed_aide'), enfants: [
+    C.grilleChiffres([
+      C.grosChiffre({ id: 'res-encaisse', libelle: t('argent.resultat.encaisse'), valeur: formatDzd(b.beneficeEncaisseDzd), ton: ton(b.beneficeEncaisseDzd),
+        detail: t('argent.resultat.encaisse_detail', { enc: iso(formatDzd(b.encaisseDzd)), cout: iso(formatDzd(b.coutDzd)), dep: iso(formatDzd(b.depensesDzd)) }) }),
+      C.grosChiffre({ id: 'res-avec-dettes', libelle: t('argent.resultat.avec_dettes'),
+        valeur: b.beneficeAvecDettesDzd === null ? t('argent.resultat.dettes_inconnues') : formatDzd(b.beneficeAvecDettesDzd),
+        ton: b.beneficeAvecDettesDzd === null ? 'neutre' : ton(b.beneficeAvecDettesDzd),
+        detail: cr ? t('argent.resultat.avec_dettes_detail', { dettes: iso(formatDzd(cr.creancesDzd)), n: cr.nbClients }) : t('argent.resultat.dettes_illisibles') }),
+    ]),
+  ] });
 }
 
 /** Rentabilité du mois par offre, client, compte pub et exécutant (core/resultat.rentabiliteParGroupe). */

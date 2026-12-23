@@ -484,12 +484,16 @@ export async function enregistrerAchatUsd(saisie) {
     const depuis = depuisDe(await lireReglagesTx(tx));
     const a = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerAchatUsd(a, { depuis }));
-    const totalDzd = totalDzdAchat(a.usdCents, a.taux);
+    // Lot 35 : un total payé réel (déjà contrôlé cohérent par validerAchatUsd) prime sur usd × taux arrondi.
+    const totalDzd = Number.isSafeInteger(a.totalDzd) ? a.totalDzd : totalDzdAchat(a.usdCents, a.taux);
+    const facultatifs = {};
+    if (a.plateforme) facultatifs.plateforme = a.plateforme;
+    if (a.reference) facultatifs.reference = a.reference;
     tx.set(ref('achatsUsd', id), versFirestore({
       date: a.date, usdCents: a.usdCents, taux: a.taux, totalDzd, caisseDzd: a.caisseDzd,
-      fournisseur: a.fournisseur ?? '', ...metaCreation(ctx.uid, ctx.now),
+      fournisseur: a.fournisseur ?? '', ...facultatifs, ...metaCreation(ctx.uid, ctx.now),
     }));
-    journaliser(tx, 'achat.creer', 'achatsUsd', id, { usdCents: a.usdCents, taux: a.taux, totalDzd });
+    journaliser(tx, 'achat.creer', 'achatsUsd', id, { usdCents: a.usdCents, taux: a.taux, totalDzd, ...(a.reference ? { reference: a.reference } : {}) });
     return id;
   });
 }

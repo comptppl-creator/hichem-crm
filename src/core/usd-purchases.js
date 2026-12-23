@@ -63,3 +63,35 @@ export function avertissementsAchat(saisie) {
   if (Number.isSafeInteger(s.usdCents) && s.usdCents > 500000) r.push('gros_montant');
   return r;
 }
+
+/**
+ * Lot 35 : taux d'un achat connu par son TOTAL payé : round2(dzd × 100 / usdCents), calculé en une division entière.
+ * `(500000, 196998) = 253,81`. Lève sur un montant non entier ou ≤ 0.
+ */
+export function tauxDeAchat(dzd, usdCents) {
+  if (!Number.isSafeInteger(dzd)) throw new ErreurMetier('montant_invalide', { champ: 'dzd' });
+  if (!Number.isSafeInteger(usdCents)) throw new ErreurMetier('montant_invalide', { champ: 'usdCents' });
+  if (dzd <= 0) throw new ErreurMetier('positif_attendu', { champ: 'dzd' });
+  if (usdCents <= 0) throw new ErreurMetier('positif_attendu', { champ: 'usdCents' });
+  return arrondi((dzd * 10000) / usdCents) / 100;
+}
+
+/**
+ * Le total payé réel (`totalDzd`) est-il cohérent avec usdCents × taux (taux arrondi à 2 décimales) ? L'écart dû à
+ * l'arrondi du taux est au plus usdCents / 20 000 DA (+ 1 DA d'arrondi) ; au-delà, c'est une faute de saisie.
+ */
+export function totalCoherent(usdCents, taux, totalDzd) {
+  if (!Number.isSafeInteger(totalDzd) || totalDzd <= 0) return false;
+  let calcule;
+  try { calcule = totalDzdAchat(usdCents, taux); } catch { return false; }
+  return Math.abs(totalDzd - calcule) <= Math.ceil(usdCents / 20000) + 1;
+}
+
+/** Premier achat portant la même `reference` (hors l'achat `exceptId`), ou null. Les achats sans référence sont ignorés. */
+export function achatParReference(achatsUsd, reference, exceptId = null) {
+  if (typeof reference !== 'string' || reference === '') return null;
+  for (const a of liste(achatsUsd)) {
+    if (a && a.reference === reference && a.id !== exceptId) return a;
+  }
+  return null;
+}

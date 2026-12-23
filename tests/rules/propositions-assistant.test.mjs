@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import { writeBatch, serverTimestamp } from 'firebase/firestore';
 import {
-  env, U, ok, ko, seed, creer, modifier, lire, supprimer, db, getDocs, collection, query, where, nid, doc, setDoc, lireSansRegles,
+  env, U, AVANT_VERROU, ok, ko, seed, creer, modifier, lire, supprimer, db, getDocs, collection, query, where, nid, doc, setDoc, lireSansRegles,
 } from './helpers.mjs';
 import * as F from './fabriques.mjs';
 
@@ -18,8 +18,9 @@ const P = {
   sponsor: { clientId: null, clientNom: 'Boutique Nour', offreId: null, libelle: 'Pack 7 jours', plateforme: 'meta', prixDzd: 30000,
     budgetUsdCents: 10000, dureeJours: 7, executePar: 'douaa', note: '' },
   paie: { employeId: 'douaa', periode: '2026-12', categorie: 'salaire', date: '2026-12-20', caisse: 'liquide', montantDzd: 40000, montantUsdCents: 0, note: '' },
+  achat_usd: { date: '2026-12-20', usdCents: 196998, dzd: 500000, plateforme: 'binance', reference: 'histo-2026-06', note: '' },
 };
-const CIBLE = { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations' };
+const CIBLE = { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd' };
 const CPT = 'compteursAssistant/propositions';
 const nCompteur = async () => (await lireSansRegles(CPT))?.n ?? 0;
 const poserCompteur = (n) => seed(CPT, { n, dernier: 'pa_init' });
@@ -62,7 +63,7 @@ async function decider(uid, id, type, { valider = true, motif = 'Doublon', over 
   await b.commit();
 }
 const semerCible = (type, id) => seed(`${CIBLE[type]}/${id}`, type === 'encaissement' ? F.encaissement(U.admin)
-  : type === 'sponsor' ? F.operation(U.admin) : F.depense(U.admin));
+  : type === 'sponsor' ? F.operation(U.admin) : type === 'achat_usd' ? F.achatUsd(U.admin) : F.depense(U.admin));
 
 // ---------------------------------------------------------------------------
 // Création par l'assistant
@@ -135,6 +136,27 @@ test('refusé : payload hors contrat (champ inconnu, montants non entiers ou hor
     ['paie', { ...P.paie, categorie: 'avance_salaire' }],
     ['paie', { ...P.paie, periode: '2026-12-01' }],
     ['vente', P.frais],
+    // Lot 35 : achat_usd — payload exact, entiers bornés, taux implicite 100..1000, plateforme et référence
+    ['achat_usd', { ...P.achat_usd, taux: 253.81 }],
+    ['achat_usd', { ...P.achat_usd, montantDzd: 500000 }],
+    ['achat_usd', { ...P.achat_usd, usdCents: 0 }],
+    ['achat_usd', { ...P.achat_usd, usdCents: 1970.5 }],
+    ['achat_usd', { ...P.achat_usd, usdCents: 100000001 }],
+    ['achat_usd', { ...P.achat_usd, usdCents: '196998' }],
+    ['achat_usd', { ...P.achat_usd, dzd: 0 }],
+    ['achat_usd', { ...P.achat_usd, dzd: -500000 }],
+    ['achat_usd', { ...P.achat_usd, dzd: 500000.5 }],
+    ['achat_usd', { ...P.achat_usd, dzd: 100000001 }],
+    ['achat_usd', { ...P.achat_usd, usdCents: 100000, dzd: 99999 }],        // taux < 100
+    ['achat_usd', { ...P.achat_usd, usdCents: 100000, dzd: 1000001 }],      // taux > 1000
+    ['achat_usd', { ...P.achat_usd, plateforme: 'kraken' }],
+    ['achat_usd', { ...P.achat_usd, reference: '' }],
+    ['achat_usd', { ...P.achat_usd, reference: 'a b' }],
+    ['achat_usd', { ...P.achat_usd, reference: 'x'.repeat(61) }],
+    ['achat_usd', { ...P.achat_usd, reference: 12345 }],
+    ['achat_usd', { ...P.achat_usd, date: '20/12/2026' }],
+    ['achat_usd', { ...P.achat_usd, note: 'x'.repeat(301) }],
+    ['achat_usd', P.frais],
   ];
   for (const [type, payload] of mauvais) await ko(proposer(U.assistant, type, { payload }));
   // payload valide d'un autre type
@@ -404,4 +426,56 @@ test('révocation : un compte assistant DÉSACTIVÉ (Réglages › Utilisateurs 
       createdAt: Date.now(), createdBy: 'console', updatedAt: Date.now(), updatedBy: 'console' });
   }
   await ko(lire(u, `conges/${cid}`));
+});
+
+// ---------------------------------------------------------------------------
+// Lot 35 (D35) — type `achat_usd` : l'assistante propose, l'admin valide vers achatsUsd (champs facultatifs plateforme, reference)
+// ---------------------------------------------------------------------------
+test('lot 35 : l\'assistante crée une proposition achat_usd (3 plateformes, référence 60 caractères, bornes de taux 100 et 1000) ; rien dans achatsUsd', async () => {
+  await poserCompteur(0);
+  const k = cle('achat');
+  await ok(proposer(U.assistant, 'achat_usd', { k }));
+  if (await lireSansRegles(`achatsUsd/pa_${k}`)) throw new Error('achat créé avant validation');
+  for (const plateforme of ['bybit', 'autre']) await ok(proposer(U.assistant, 'achat_usd', { payload: { ...P.achat_usd, plateforme } }));
+  await ok(proposer(U.assistant, 'achat_usd', { payload: { ...P.achat_usd, reference: 'A.b_c-9'.padEnd(60, 'x') } }));
+  await ok(proposer(U.assistant, 'achat_usd', { payload: { ...P.achat_usd, usdCents: 100000, dzd: 100000 } }));     // taux 100
+  await ok(proposer(U.assistant, 'achat_usd', { payload: { ...P.achat_usd, usdCents: 100000, dzd: 1000000 } }));    // taux 1000
+  // maximum de champs et de longueur : budget d'expressions des règles (création = ~1000 expressions)
+  await ok(proposer(U.assistant, 'achat_usd', { motif: 'm'.repeat(300),
+    payload: { date: '2026-12-31', usdCents: 10000000, dzd: 100000000, plateforme: 'autre', reference: 'z'.repeat(60), note: 'n'.repeat(300) } }));
+});
+
+test('lot 35 : seule l\'assistante propose un achat_usd (admin, équipe, désactivé, anonyme refusés) ; elle n\'écrit jamais dans achatsUsd', async () => {
+  await poserCompteur(0);
+  for (const uid of [U.admin, U.douaa, U.assistantInactif, U.sansProfil]) await ko(proposer(uid, 'achat_usd'));
+  await ko(creer(U.assistant, `achatsUsd/${nid('ach')}`, F.achatUsd(U.assistant)));
+  await ko(creer(U.assistant, `achatsUsd/${nid('ach')}`, F.achatUsd(U.assistant, { plateforme: 'binance', reference: 'x1' })));
+  await ok(lire(U.assistant, 'achatsUsd/inexistant'));       // lecture seule (lot 29)
+});
+
+test('lot 35 : validation admin d\'un achat_usd — la vraie écriture achatsUsd au MÊME id doit exister ; refus seulement si elle n\'existe pas', async () => {
+  const id = await semerProp('achat_usd');
+  await ko(decider(U.admin, id, 'achat_usd'));                                      // achat absent
+  await ko(decider(U.admin, id, 'achat_usd', { over: { refCollection: 'depenses' } }));
+  await seed(`achatsUsd/${id}`, F.achatUsd(U.admin, { plateforme: 'binance', reference: 'histo-2026-06' }));
+  await ko(decider(U.admin, id, 'achat_usd', { valider: false }));                 // l'achat existe : pas de refus
+  await ok(decider(U.admin, id, 'achat_usd'));
+  const id2 = await semerProp('achat_usd');
+  await ok(decider(U.admin, id2, 'achat_usd', { valider: false }));                // refus : aucun achat
+  await ko(supprimer(U.admin, `propositionsAssistant/${id}`));                      // jamais de suppression
+});
+
+test('lot 35 : achatsUsd — plateforme et référence facultatives, mais contrôlées quand elles sont présentes', async () => {
+  await ok(creer(U.admin, `achatsUsd/${nid('ach')}`, F.achatUsd(U.admin)));         // sans les champs : inchangé
+  await ok(creer(U.admin, `achatsUsd/${nid('ach')}`, F.achatUsd(U.admin, { plateforme: 'bybit', reference: 'histo-2026-06' })));
+  await ok(creer(U.admin, `achatsUsd/${nid('ach')}`, F.achatUsd(U.admin, { reference: 'x'.repeat(60) })));
+  for (const over of [{ plateforme: 'kraken' }, { plateforme: 5 }, { reference: 'a b' }, { reference: 'x'.repeat(61) }, { reference: 123 }, { reference: 'é' }]) {
+    await ko(creer(U.admin, `achatsUsd/${nid('ach')}`, F.achatUsd(U.admin, over)));
+  }
+  await ko(creer(U.douaa, `achatsUsd/${nid('ach')}`, F.achatUsd(U.douaa, { plateforme: 'binance', reference: 'x1' })));
+  // le verrou de date reste imposé aux achats validés (aucun contournement par la proposition)
+  await ko(creer(U.admin, `achatsUsd/${nid('ach')}`, F.achatUsd(U.admin, { date: AVANT_VERROU, plateforme: 'binance', reference: 'histo-2026-06' })));
+  const p = `achatsUsd/${nid('ach')}`;
+  await seed(p, F.achatUsd(U.admin, { plateforme: 'binance', reference: 'histo-2026-06' }));
+  await ko(modifier(U.admin, p, { plateforme: 'kraken', updatedAt: Date.now(), updatedBy: U.admin }));
 });

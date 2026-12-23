@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { totalDzdAchat, tauxActuel, tauxMoyen, controleTaux, avertissementsAchat } from '../../src/core/usd-purchases.js';
+import { totalDzdAchat, tauxActuel, tauxMoyen, controleTaux, avertissementsAchat, tauxDeAchat, totalCoherent, achatParReference } from '../../src/core/usd-purchases.js';
 import { ErreurMetier } from '../../src/core/erreurs.js';
 
 function leveCode(fn, code) {
@@ -110,4 +110,31 @@ test('avertissementsAchat', () => {
   assert.deepEqual(avertissementsAchat({ usdCents: 600000, taux: 450 }), ['taux_inhabituel', 'gros_montant']);
   assert.deepEqual(avertissementsAchat({ usdCents: 100, taux: 2400 }), []); // impossible : bloqué par la validation
   assert.deepEqual(avertissementsAchat(null), []);
+});
+
+// ---- Lot 35 (D35) : achat à partir d'un total payé ------------------------------------------------------------
+test('tauxDeAchat : dzd/usdCents×100 arrondi à 2 décimales', () => {
+  assert.equal(tauxDeAchat(500000, 196998), 253.81);
+  assert.equal(tauxDeAchat(255000, 100000), 255);
+  assert.equal(tauxDeAchat(2719200, 1075941), 252.73);
+  leveCode(() => tauxDeAchat(0, 100), 'positif_attendu');
+  leveCode(() => tauxDeAchat(100, 0), 'positif_attendu');
+  leveCode(() => tauxDeAchat(1.5, 100), 'montant_invalide');
+});
+
+test('totalCoherent : le total payé réel reste proche de usd × taux arrondi (tolérance liée à l\'arrondi du taux)', () => {
+  assert.equal(totalCoherent(196998, 253.81, 500000), true);   // écart 8 DA dû à l'arrondi du taux
+  assert.equal(totalCoherent(100000, 255, 255000), true);
+  assert.equal(totalCoherent(100000, 255, 255500), false);
+  assert.equal(totalCoherent(100000, 255, 0), false);
+  assert.equal(totalCoherent(100000, 255, 1.5), false);
+});
+
+test('achatParReference : retrouve un achat de même référence (hors le sien), ignore les achats sans référence', () => {
+  const l = [{ id: 'a', reference: 'X1' }, { id: 'b' }, { id: 'c', reference: 'X2' }];
+  assert.equal(achatParReference(l, 'X1', null).id, 'a');
+  assert.equal(achatParReference(l, 'X1', 'a'), null);
+  assert.equal(achatParReference(l, 'Z', null), null);
+  assert.equal(achatParReference(l, '', null), null);
+  assert.equal(achatParReference(null, 'X1', null), null);
 });

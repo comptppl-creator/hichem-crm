@@ -17,10 +17,12 @@ import { ErreurMetier } from '../core/erreurs.js';
 import { traduireErreur, versDoc } from './outils.js';
 import * as metier from './metier.js';
 import { lireReglages } from './reglages.js';
+import { repos } from './repo.js';
 import {
   COLLECTION_CIBLE, MAX_ATTENTE, saisieDeValidation, motifRefusValide, compteurApresDecision, entreeAudit, projectionPaie,
-  validerProjectionPaie,
+  validerProjectionPaie, dateVerrouilleeAchat,
 } from '../core/propositions.js';
+import { achatParReference } from '../core/usd-purchases.js';
 import { soldeConges } from '../core/rh.js';
 
 export const COL = 'propositionsAssistant';
@@ -97,12 +99,14 @@ async function decider(prop, construire) {
  * Valide : crée la vraie écriture par la logique existante (même id), puis marque la proposition « validée ».
  * `clientId` : client choisi par l'admin quand la proposition n'en désigne pas un existant.
  */
-export async function validerPropositionAssistant(prop, { clientId = null } = {}) {
+export async function validerPropositionAssistant(prop, { clientId = null, caisseDzd = null } = {}) {
   exigerAdmin();
-  const reglages = prop.type === 'sponsor' ? await lireReglages() : null;
+  const reglages = prop.type === 'sponsor' || prop.type === 'achat_usd' ? await lireReglages() : null;
+  if (prop.type === 'achat_usd') await controlesAchat(prop, reglages);
   let appel;
-  try { appel = saisieDeValidation(prop, { reglages, clientId }); } catch (e) {
-    throw new ErreurMetier(e.message === 'client_requis' ? 'client_introuvable' : 'valeur_inconnue', { champ: 'clientId' });
+  try { appel = saisieDeValidation(prop, { reglages, clientId, caisseDzd }); } catch (e) {
+    const champ = e.message === 'caisse_requise' ? 'caisseDzd' : 'clientId';
+    throw new ErreurMetier(e.message === 'client_requis' ? 'client_introuvable' : 'valeur_inconnue', { champ });
   }
   await metier[appel.fonction](appel.saisie);
   return decider(prop, (lu, existe, uid) => {
@@ -112,6 +116,27 @@ export async function validerPropositionAssistant(prop, { clientId = null } = {}
       audit: entreeAudit({ action: 'validation', propositionId: prop.id, type: lu.type, uid }),
     };
   });
+}
+
+/**
+ * Achat USD : deux contrôles AVANT toute écriture, sans rien contourner.
+ *  - verrou de date (`caisses.depuis`) : une date antérieure est refusée (`date_verrouillee`) ; la proposition reste « à valider »,
+ *    l'admin décide (refuser, ou refaire le départ des caisses plus tôt) ;
+ *  - anti-doublon par référence : un achat de même `reference` existant (autre que celui de cette proposition) → `doublon`.
+ */
+async function controlesAchat(prop, reglages) {
+  if (dateVerrouilleeAchat(prop.payload?.date, reglages?.caisses?.depuis ?? null)) {
+    throw new ErreurMetier('date_verrouillee', { champ: 'date', depuis: reglages.caisses.depuis });
+  }
+  const memes = await repos.achatsUsd.list({ where: [['reference', '==', prop.payload?.reference]] });
+  const autre = achatParReference(memes, prop.payload?.reference, prop.id);
+  if (autre) throw new ErreurMetier('doublon', { champ: 'reference', raison: 'reference', achatId: autre.id });
+}
+
+/** Achats USD déjà enregistrés portant une référence, pour planifier un lot (lecture, ≤ 500). */
+export async function lireReferencesAchats() {
+  exigerAdmin();
+  try { return await repos.achatsUsd.list({ where: [['reference', '>', '']], limit: 500 }); } catch (e) { throw traduireErreur(e); }
 }
 
 /** Refuse avec un motif (1..300). Refusé si la vraie écriture existe déjà (validation interrompue : valider à nouveau). */

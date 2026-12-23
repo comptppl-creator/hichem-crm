@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   TYPES_PROPOSITION, CHAMPS_PAYLOAD, COLLECTION_CIBLE, MAX_ATTENTE, MAX_MONTANT, CATEGORIES_FRAIS, CATEGORIES_PAIE_PROPOSABLES,
   idProposition, idAudit, validerPayload, creerProposition, validerProposition, motifRefusValide, saisieDeValidation,
-  clientAChoisir, resumeProposition, filtrerPropositions, compterParStatut, compteurApresDecision, msDe,
+  clientAChoisir, resumeProposition, planifierLotAchats, dateVerrouilleeAchat, filtrerPropositions, compterParStatut, compteurApresDecision, msDe,
   projectionPaie, validerProjectionPaie, entreeAudit, CHAMPS_PAIE_ASSISTANT,
 } from '../../src/core/propositions.js';
 
@@ -16,15 +16,16 @@ const P = {
   sponsor: { clientId: null, clientNom: 'Boutique Nour', offreId: 'off_1', libelle: 'Pack 7 jours', plateforme: 'meta', prixDzd: 30000,
     budgetUsdCents: 10000, dureeJours: 7, executePar: 'douaa', note: '' },
   paie: { employeId: 'douaa', periode: '2026-12', categorie: 'salaire', date: '2026-12-20', caisse: 'liquide', montantDzd: 40000, montantUsdCents: 0, note: '' },
+  achat_usd: { date: '2026-06-30', usdCents: 196998, dzd: 500000, plateforme: 'binance', reference: 'histo-2026-06', note: '' },
 };
 
-test('constantes : 4 types, plafond 200, frais hors paie, paie sans avance', () => {
-  assert.deepEqual(TYPES_PROPOSITION, ['frais', 'encaissement', 'sponsor', 'paie']);
+test('constantes : 5 types, plafond 200, frais hors paie, paie sans avance', () => {
+  assert.deepEqual(TYPES_PROPOSITION, ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd']);
   assert.equal(MAX_ATTENTE, 200);
   assert.equal(MAX_MONTANT, 100_000_000);
   for (const c of ['salaire', 'acompte', 'prime', 'avance_salaire']) assert.ok(!CATEGORIES_FRAIS.includes(c));
   assert.deepEqual(CATEGORIES_PAIE_PROPOSABLES, ['salaire', 'acompte', 'prime']);
-  assert.deepEqual(COLLECTION_CIBLE, { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations' });
+  assert.deepEqual(COLLECTION_CIBLE, { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd' });
 });
 
 test('idProposition : pa_ + clé d\'idempotence ; clé invalide refusée', () => {
@@ -195,4 +196,102 @@ test('entreeAudit : id déterministe {proposition}_{action}, refId seulement à 
   assert.equal(entreeAudit({ action: 'refus', propositionId: 'pa_k', type: 'frais', uid: 'a', motif: 'Non' }).doc.motif, 'Non');
   assert.throws(() => entreeAudit({ action: 'suppression', propositionId: 'pa_k', type: 'frais', uid: 'a' }));
   assert.throws(() => entreeAudit({ action: 'creation', propositionId: 'dep_k', type: 'frais', uid: 'a' }));
+});
+
+// ---------------------------------------------------------------------------
+// Lot 35 (D35) — type `achat_usd` : création seule, validée vers achatsUsd
+// ---------------------------------------------------------------------------
+test('achat_usd : payload exact (date, usdCents, dzd, plateforme, reference, note), entiers > 0 bornés', () => {
+  assert.deepEqual(Object.keys(P.achat_usd).sort(), ['date', 'dzd', 'note', 'plateforme', 'reference', 'usdCents']);
+  assert.deepEqual(validerPayload('achat_usd', P.achat_usd), { ok: true, erreurs: [] });
+  for (const k of ['usdCents', 'dzd']) {
+    for (const v of [0, -1, 1.5, '100', NaN, MAX_MONTANT + 1]) {
+      assert.equal(validerPayload('achat_usd', { ...P.achat_usd, [k]: v }).ok, false, `${k}=${v}`);
+    }
+  }
+  assert.ok(codes(validerPayload('achat_usd', { ...P.achat_usd, taux: 250 })).includes('taux:champ_inconnu'));
+  const { reference: _r, ...sansRef } = P.achat_usd;
+  assert.ok(codes(validerPayload('achat_usd', sansRef)).includes('reference:requis'));
+  assert.equal(validerPayload('achat_usd', { ...P.achat_usd, plateforme: 'kraken' }).ok, false);
+  for (const pf of ['binance', 'bybit', 'autre']) assert.equal(validerPayload('achat_usd', { ...P.achat_usd, plateforme: pf }).ok, true);
+  assert.equal(validerPayload('achat_usd', { ...P.achat_usd, date: '30/06/2026' }).ok, false);
+  assert.equal(validerPayload('achat_usd', { ...P.achat_usd, note: 'x'.repeat(301) }).ok, false);
+});
+
+test('achat_usd : référence 1..60 caractères [A-Za-z0-9._-] ; taux implicite entre 100 et 1000', () => {
+  for (const r of ['', 'a b', 'é', 'x'.repeat(61), 'a/b', null, 5]) {
+    assert.equal(validerPayload('achat_usd', { ...P.achat_usd, reference: r }).ok, false, String(r));
+  }
+  for (const r of ['8123456789', 'histo-2026-06', 'x'.repeat(60), 'A.b_c-1']) {
+    assert.equal(validerPayload('achat_usd', { ...P.achat_usd, reference: r }).ok, true, r);
+  }
+  // dzd/usdCents*100 doit rester dans [100 ; 1000] (limites du taux du CRM)
+  assert.equal(validerPayload('achat_usd', { ...P.achat_usd, usdCents: 10000, dzd: 9999 }).ok, false);
+  assert.equal(validerPayload('achat_usd', { ...P.achat_usd, usdCents: 10000, dzd: 10000 }).ok, true);
+  assert.equal(validerPayload('achat_usd', { ...P.achat_usd, usdCents: 10000, dzd: 100000 }).ok, true);
+  assert.equal(validerPayload('achat_usd', { ...P.achat_usd, usdCents: 10000, dzd: 100001 }).ok, false);
+});
+
+test('achat_usd : creerProposition + validerProposition (refId = id, collection achatsUsd)', () => {
+  const { id, doc } = creerProposition({ type: 'achat_usd', cle: 'achat-histo-2026-06', payload: P.achat_usd, motif: 'Import histo' }, { uid: 'ass' });
+  assert.equal(id, 'pa_achat-histo-2026-06');
+  assert.equal(doc.statut, 'a_valider');
+  assert.equal(validerProposition(id, { ...doc, creeLe: 1, statut: 'validee', refId: id, refCollection: 'achatsUsd', valideePar: 'adm', valideeLe: 2 }).ok, true);
+  assert.equal(validerProposition(id, { ...doc, creeLe: 1, statut: 'validee', refId: id, refCollection: 'depenses', valideePar: 'adm', valideeLe: 2 }).ok, false);
+});
+
+test('achat_usd : saisieDeValidation → enregistrerAchatUsd (id = proposition, taux = dzd/usd×100, total exact, caisse choisie)', () => {
+  const r = saisieDeValidation({ id: 'pa_a1', type: 'achat_usd', payload: P.achat_usd }, { caisseDzd: 'baridimob' });
+  assert.equal(r.fonction, 'enregistrerAchatUsd');
+  assert.deepEqual(r.saisie, { id: 'pa_a1', date: '2026-06-30', usdCents: 196998, taux: 253.81, totalDzd: 500000, caisseDzd: 'baridimob',
+    fournisseur: 'Binance', plateforme: 'binance', reference: 'histo-2026-06' });
+  assert.throws(() => saisieDeValidation({ id: 'pa_a1', type: 'achat_usd', payload: P.achat_usd }), /caisse_requise/);
+  assert.throws(() => saisieDeValidation({ id: 'pa_a1', type: 'achat_usd', payload: P.achat_usd }, { caisseDzd: 'usdt' }), /caisse_requise/);
+  assert.equal(saisieDeValidation({ id: 'pa_a1', type: 'achat_usd', payload: { ...P.achat_usd, plateforme: 'bybit' } }, { caisseDzd: 'liquide' }).saisie.fournisseur, 'Bybit');
+  // un achat n'a pas de client à choisir
+  assert.equal(clientAChoisir({ type: 'achat_usd', payload: P.achat_usd }, []), false);
+});
+
+test('achat_usd : les 7 lignes mensuelles 2026 ont un taux plausible et un total exact', () => {
+  const m = [['06', 196998, 500000], ['07', 1075941, 2719200], ['08', 766127, 1921700], ['09', 1340864, 3352431],
+    ['10', 1426016, 3639170], ['11', 1140278, 2984779], ['12', 699945, 1889200]];
+  let usd = 0; let dzd = 0;
+  for (const [mm, u, d] of m) {
+    const payload = { date: `2026-${mm}-28`, usdCents: u, dzd: d, plateforme: 'binance', reference: `histo-2026-${mm}`, note: '' };
+    assert.equal(validerPayload('achat_usd', payload).ok, true, mm);
+    const s = saisieDeValidation({ id: `pa_a${mm}`, type: 'achat_usd', payload }, { caisseDzd: 'baridimob' }).saisie;
+    assert.ok(s.taux > 240 && s.taux < 285, `${mm} ${s.taux}`);
+    assert.equal(s.totalDzd, d);
+    usd += u; dzd += d;
+  }
+  assert.equal(usd, 6646169);
+  assert.equal(dzd, 17006480);
+});
+
+test('achat_usd : resumeProposition (montants, plateforme, référence, taux)', () => {
+  const r = resumeProposition({ type: 'achat_usd', payload: P.achat_usd });
+  assert.equal(r.montantDzd, 500000);
+  assert.equal(r.montantUsdCents, 196998);
+  assert.equal(r.plateforme, 'binance');
+  assert.equal(r.reference, 'histo-2026-06');
+  assert.equal(r.taux, 253.81);
+  assert.equal(r.date, '2026-06-30');
+});
+
+test('dateVerrouilleeAchat : strictement avant le verrou caisses.depuis (jamais contourné)', () => {
+  assert.equal(dateVerrouilleeAchat('2026-06-30', '2026-12-01'), true);
+  assert.equal(dateVerrouilleeAchat('2026-12-01', '2026-12-01'), false);
+  assert.equal(dateVerrouilleeAchat('2026-12-02', '2026-12-01'), false);
+  assert.equal(dateVerrouilleeAchat('2026-06-30', null), false);
+});
+
+test('planifierLotAchats : séparation validables / bloquées (verrou, doublon de référence, doublon dans le lot) — rien n\'est contourné', () => {
+  const mk = (n, over = {}) => ({ id: `pa_${n}`, type: 'achat_usd', statut: 'a_valider', payload: { ...P.achat_usd, reference: `r-${n}`, date: '2026-12-10', ...over } });
+  const props = [mk('a'), mk('b', { date: '2026-06-30' }), mk('c'), mk('d', { reference: 'r-a' }), mk('e', { reference: 'deja' }),
+    { id: 'pa_f', type: 'frais', statut: 'a_valider', payload: P.frais }];
+  const r = planifierLotAchats(props, { depuis: '2026-12-01', achatsUsd: [{ id: 'ach_1', reference: 'deja' }, { id: 'pa_c', reference: 'r-c' }] });
+  assert.deepEqual(r.aValider.map((p) => p.id), ['pa_a', 'pa_c']);
+  assert.deepEqual(r.bloquees.map((b) => [b.prop.id, b.raison]), [['pa_b', 'date_verrouillee'], ['pa_d', 'doublon_lot'], ['pa_e', 'doublon_reference']]);
+  // sans verrou : plus de blocage par date
+  assert.equal(planifierLotAchats([mk('b', { date: '2026-06-30' })], { depuis: null, achatsUsd: [] }).aValider.length, 1);
 });

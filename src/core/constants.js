@@ -11,6 +11,9 @@ export const CATEGORIES = ['loyer', 'internet_telephone', 'transport', 'materiel
                            'salaire', 'acompte', 'prime', 'avance_salaire', 'autre'];
 export const CATEGORIES_PAIE = ['salaire', 'acompte', 'prime', 'avance_salaire'];
 export const PLATEFORMES = ['meta', 'tiktok', 'autre'];
+/** Lot 35 : plateforme d'achat de dollars (champ facultatif d'un achat USD) et forme d'une référence (id d'ordre, histo-AAAA-MM). */
+export const PLATEFORMES_ACHAT = ['binance', 'bybit', 'autre'];
+export const RE_REFERENCE_ACHAT = /^[A-Za-z0-9._-]{1,60}$/;
 export const CIBLES_SIGNALEMENT = ['client', 'compte'];            // `reclamations.cible` (défaut : client)
 export const TYPES_SIGNALEMENT = ['probleme', 'reclamation', 'sponsor']; // `reclamations.type` (facultatif)
 export const TYPES_VENTE = ['studio', 'shooting', 'autre'];

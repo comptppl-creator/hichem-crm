@@ -2,11 +2,12 @@
 // Forme commune : valider…(saisie, ctx?) → { ok, erreurs: [{champ, code}] }.
 import {
   EXECUTANTS, CIBLES_SIGNALEMENT, TYPES_SIGNALEMENT, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
-  ROLES_COMPTES, LANGUES, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
+  ROLES_COMPTES, LANGUES, PLATEFORMES_ACHAT, RE_REFERENCE_ACHAT, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
 } from './constants.js';
 import { estErreurMetier } from './erreurs.js';
 import { jourDe, estJour, estMois, estHeure, ajouterJours } from './dates.js';
 import { validerAlias } from './campagnes.js';
+import { totalCoherent } from './usd-purchases.js';
 
 // validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
 // reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
@@ -196,6 +197,15 @@ export function validerAchatUsd(s, { depuis = null } = {}) {
   taux(c, 'taux', s.taux);
   enumere(c, 'caisseDzd', s.caisseDzd, CAISSES_DZD);
   texte(c, 'fournisseur', s.fournisseur, { max: 60 });
+  // Lot 35 : champs facultatifs (achat proposé par l'assistante). Absents ou vides : rien à contrôler.
+  enumere(c, 'plateforme', s.plateforme, PLATEFORMES_ACHAT, { requis: false });
+  if (!vide(s.reference) && !(typeof s.reference === 'string' && RE_REFERENCE_ACHAT.test(s.reference))) c.err('reference', 'valeur_inconnue');
+  if (!vide(s.totalDzd)) {
+    montant(c, 'totalDzd', s.totalDzd, { min: 1, max: MAX_DZD });
+    if (typeof s.totalDzd === 'number' && Number.isInteger(s.totalDzd) && s.totalDzd >= 1
+        && Number.isSafeInteger(s.usdCents) && s.usdCents > 0 && typeof s.taux === 'number' && s.taux > 0
+        && !totalCoherent(s.usdCents, s.taux, s.totalDzd)) c.err('totalDzd', 'montant_invalide');
+  }
   return c.resultat();
 }
 

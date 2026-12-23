@@ -8,9 +8,12 @@ import * as C from './composants.js';
 import { t, formatDate, formatHeure } from '../i18n/index.js';
 import { listePaginee } from './pagination.js';
 import { jourDe } from '../core/dates.js';
-import { formatDzd, formatUsd } from '../core/money.js';
+import { formatDzd, formatUsd, formatTaux } from '../core/money.js';
+import { CAISSES_DZD } from '../core/constants.js';
+import { controleTaux } from '../core/usd-purchases.js';
 import {
   TYPES_PROPOSITION, MAX_ATTENTE, filtrerPropositions, compterParStatut, resumeProposition, clientAChoisir, msDe, motifRefusValide,
+  planifierLotAchats,
 } from '../core/propositions.js';
 
 const TON_STATUT = { a_valider: 'alerte', validee: 'bon', refusee: 'neutre' };
@@ -32,6 +35,12 @@ function lignesResume(p) {
     morceaux.push(`${t('avalider.duree')} : ${t('avalider.jours', { n: p.payload?.dureeJours ?? 0 })}`);
     morceaux.push(`${t('avalider.executant')} : ${C.libelleExecutant(p.payload?.executePar)}`);
   }
+  if (p.type === 'achat_usd') {
+    morceaux.push(`${t('avalider.usd')} : ${iso(formatUsd(r.montantUsdCents))}`);
+    if (r.taux) morceaux.push(`${t('avalider.taux')} : ${formatTaux(r.taux)}`);
+    morceaux.push(`${t('avalider.plateforme')} : ${t(`avalider.plateforme_achat.${r.plateforme}`)}`);
+    morceaux.push(`${t('avalider.reference')} : ${iso(r.reference ?? '')}`);
+  }
   if (p.type === 'paie') morceaux.push(`${t('avalider.employe')} : ${iso(r.employeId ?? '')} · ${t('avalider.periode')} : ${r.periode ?? ''}`);
   if (r.clientNom) morceaux.push(`${t('avalider.client')} : ${iso(r.clientNom)}`);
   return morceaux;
@@ -52,6 +61,7 @@ export async function afficher(conteneur, ctx) {
   const entete = () => C.titreEcran(t('avalider.titre'), { sousTitre: t('avalider.sous_titre'), retour: '#/alertes',
     actions: [C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: () => charger(), id: 'btn-actualiser-avalider' })] });
 
+  const zoneLot = C.el('div', { id: 'avalider-lot-zone' });
   const resume = C.el('p', { class: 'texte-discret', id: 'avalider-resume', attrs: { role: 'status' }, aria: { live: 'polite' } });
   const liste = listePaginee({ id: 'avalider', etiquette: t('avalider.liste'), rendreLigne: (p) => carteProposition(p),
     vide: C.etatVide({ titre: t('avalider.vide'), texte: t('avalider.vide_detail'), icone: 'check' }) });
@@ -72,6 +82,7 @@ export async function afficher(conteneur, ctx) {
     liste.definir(filtrerPropositions(toutes, filtres));
     const n = compterParStatut(toutes);
     resume.textContent = t('avalider.resume', { n: n.a_valider, max: MAX_ATTENTE, validees: n.validee, refusees: n.refusee });
+    afficherLot();
   };
   cStatut.input.addEventListener('change', appliquer);
   cType.input.addEventListener('change', appliquer);
@@ -111,8 +122,89 @@ export async function afficher(conteneur, ctx) {
     return res === 'ok' ? champ.lire() : null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Lot 35 (D35) : achats USD (ligne par ligne ou en lot). Verrou de date et doublon de référence : dits clairement,
+  // jamais contournés ; la proposition reste « à valider » (l'admin refuse ou décide du verrou).
+  // ---------------------------------------------------------------------------
+  const lireVerrou = async () => {
+    try { return (await (await import('../data/reglages.js')).lireReglages())?.caisses?.depuis ?? null; } catch { return null; }
+  };
+
+  function messageEchecAchat(e, p) {
+    const date = p?.payload?.date ? formatDate(p.payload.date) : '';
+    if (e?.code === 'date_verrouillee') return t('avalider.achat.verrou_court', { date, depuis: e.details?.depuis ? formatDate(e.details.depuis) : '' });
+    if (e?.code === 'doublon' && e.details?.champ === 'reference') return t('avalider.achat.doublon', { ref: p?.payload?.reference ?? '' });
+    return C.messageErreur(e);
+  }
+
+  /** Fenêtre « caisse payeuse » : résumé, liste des lignes bloquées, choix de la caisse. → caisse ou null (annulé). */
+  async function demanderCaisseAchats({ plan, depuis }) {
+    const { aValider, bloquees } = plan;
+    const usd = aValider.reduce((a, p) => a + p.payload.usdCents, 0);
+    const dzd = aValider.reduce((a, p) => a + p.payload.dzd, 0);
+    const inhabituels = aValider.filter((p) => controleTaux(resumeProposition(p).taux) !== 'ok').length;
+    const champ = C.champ({ nom: 'caisseDzd', libelle: t('avalider.achat.caisse'), type: 'select', requis: true, valeur: 'baridimob', aide: t('avalider.achat.caisse_aide'),
+      options: CAISSES_DZD.map((c) => ({ valeur: c, libelle: t(`caisse.${c}`) })) });
+    champ.input.removeChild(champ.input.firstElementChild);
+    champ.input.value = 'baridimob';
+    champ.input.id = 'avalider-achat-caisse';
+    const contenu = C.el('div', { class: 'formulaire', id: 'avalider-achat-modale' },
+      aValider.length ? C.el('p', { id: 'avalider-achat-resume', text: t('avalider.achat.resume', { n: aValider.length, usd: iso(formatUsd(usd)), dzd: iso(formatDzd(dzd)) }) }) : null,
+      inhabituels ? C.el('p', { class: 'texte-discret', text: t('avalider.achat.taux_inhabituel', { n: inhabituels }) }) : null,
+      bloquees.length ? C.el('div', { id: 'avalider-achat-bloquees' },
+        C.el('p', { text: t('avalider.achat.bloquees', { n: bloquees.length }) }),
+        C.el('ul', { class: 'liste-compteurs' }, ...bloquees.map((b) => C.el('li', { text: t(`avalider.achat.raison.${b.raison}`, {
+          ref: iso(b.prop.payload?.reference ?? ''), date: b.prop.payload?.date ? formatDate(b.prop.payload.date) : '', depuis: depuis ? formatDate(depuis) : '' }) })))) : null,
+      aValider.length ? champ.el : null);
+    const boutons = aValider.length
+      ? [{ libelle: t('avalider.achat.valider_n', { n: aValider.length }), valeur: 'ok', variante: 'principal' }, { libelle: t('bouton.annuler'), valeur: null, variante: 'discret' }]
+      : [{ libelle: t('avalider.achat.compris'), valeur: null, variante: 'principal' }];
+    const res = await C.ouvrirModale({ titre: aValider.length > 1 ? t('avalider.achat.titre_lot') : t('avalider.achat.titre'), contenu, boutons });
+    return res === 'ok' ? champ.input.value : null;
+  }
+
+  /** Valide une ou plusieurs propositions d'achat USD : une seule fenêtre, puis une validation après l'autre. */
+  async function validerAchat(props) {
+    const depuis = await lireVerrou();
+    let achatsUsd = [];
+    try { achatsUsd = await api.lireReferencesAchats(); } catch { achatsUsd = []; }
+    const plan = planifierLotAchats(props, { depuis, achatsUsd });
+    const caisseDzd = await demanderCaisseAchats({ plan, depuis });
+    if (!caisseDzd) return;
+    let ok = 0;
+    const echecs = [];
+    for (const p of plan.aValider) {
+      try { await api.validerPropositionAssistant(p, { caisseDzd }); ok += 1; } catch (e) {
+        console.error(e);
+        echecs.push({ prop: p, message: messageEchecAchat(e, p) });
+      }
+    }
+    if (ok) ctx.toast(t(ok > 1 ? 'avalider.achat.ok_n' : 'avalider.validee_ok', { n: ok }), 'succes');
+    if (echecs.length) {
+      await C.ouvrirModale({ titre: t('avalider.achat.echecs_titre'), contenu: C.el('div', { class: 'formulaire', id: 'avalider-achat-echecs' },
+        C.el('p', { text: t('avalider.achat.echecs', { n: echecs.length }) }),
+        C.el('ul', { class: 'liste-compteurs' }, ...echecs.map((x) => C.el('li', { text: `${x.prop.payload?.reference ?? ''} — ${x.message}` })))),
+      boutons: [{ libelle: t('avalider.achat.compris'), valeur: null, variante: 'principal' }] });
+    }
+    await charger();
+  }
+
+  /** Bouton « Valider tous les achats USD affichés » : seulement avec les filtres « À valider » + « Achat de dollars ». */
+  function afficherLot() {
+    C.vider(zoneLot);
+    if (filtres.statut !== 'a_valider' || filtres.type !== 'achat_usd') return;
+    const lot = filtrerPropositions(toutes, { statut: 'a_valider', type: 'achat_usd' });
+    if (!lot.length) return;
+    zoneLot.append(C.carte({ id: 'avalider-lot', titre: t('avalider.achat.lot_titre'), enfants: [
+      C.el('p', { class: 'texte-discret', text: t('avalider.achat.lot_aide', { n: lot.length }) }),
+      C.bouton({ libelle: t('avalider.achat.lot_bouton', { n: lot.length }), variante: 'principal', icone: 'check', plein: true, id: 'avalider-lot-btn',
+        onClick: async () => { try { await validerAchat(lot); } catch (e) { console.error(e); ctx.toast(C.messageErreur(e), 'erreur'); } } }),
+    ] }));
+  }
+
   async function valider(p) {
     try {
+      if (p.type === 'achat_usd') return await validerAchat([p]);
       let clientId = null;
       if (['encaissement', 'sponsor'].includes(p.type)) {
         clientId = await choisirClient(p);
@@ -154,6 +246,7 @@ export async function afficher(conteneur, ctx) {
         C.el('div', { class: 'pile' },
           C.carte({ enfants: [C.el('p', { text: t('avalider.explication') }), resume] }),
           C.carte({ enfants: [cStatut.el, cType.el] }),
+          zoneLot,
           liste.el));
       appliquer();
     } catch (e) {

@@ -432,6 +432,11 @@ service cloud.firestore {
     // =====================================================================
     // achatsUsd/{id} — achats de dollars / USDT (admin)
     // =====================================================================
+    // Lot 35 (D35) : champs FACULTATIFS d'un achat (proposé par l'assistante) : plateforme et référence (id d'ordre, anti-doublon).
+    function achatFacultatifsValides() {
+      return nouv().get('plateforme', 'autre') in ['binance', 'bybit', 'autre']
+          && nouv().get('reference', '') is string && nouv().get('reference', '').matches('^[A-Za-z0-9._-]{0,60}$');
+    }
     match /achatsUsd/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estAdmin() && sourceValide() && metaCreationSelonSource()
@@ -439,10 +444,10 @@ service cloud.firestore {
                     && entierStrict(nouv().usdCents) && taux(nouv().taux)
                     && entierStrict(nouv().totalDzd)
                     && nouv().caisseDzd in ['liquide', 'baridimob']
-                    && texte(nouv().fournisseur, 60);
+                    && texte(nouv().fournisseur, 60) && achatFacultatifsValides();
       allow update: if estAdmin() && metaMaj() && entierStrict(nouv().usdCents) && taux(nouv().taux)
                     && entierStrict(nouv().totalDzd) && nouv().caisseDzd in ['liquide', 'baridimob']
-                    && estJour(nouv().date) && dateMajOuverte('date');
+                    && estJour(nouv().date) && dateMajOuverte('date') && achatFacultatifsValides();
       allow delete: if estAdmin();
     }
 
@@ -1290,7 +1295,7 @@ service cloud.firestore {
     // =====================================================================
     // Lot 24 (D27) — saisie par le compte « assistant » en CRÉATION SEULE, « à valider » par l'admin.
     // Contrat miroir : src/core/propositions.js. Guide de l'agent : hors dépôt.
-    //  - propositionsAssistant/pa_{cle} : l'assistant CRÉE (frais, encaissement, sponsor, paie), jamais ne modifie ni ne
+    //  - propositionsAssistant/pa_{cle} : l'assistant CRÉE (frais, encaissement, sponsor, paie, achat_usd [lot 35]), jamais ne modifie ni ne
     //    supprime ; id déterministe = clé d'idempotence (rejouer = refus, aucun doublon) ; payload exact et borné ;
     //    horodatage serveur ; DANS LE MÊME LOT : entrée d'audit `{id}_creation` + compteur des propositions en attente
     //    incrémenté de 1 (plafond 200). Rien n'est lu par les écrans d'argent : rien ne compte avant validation.
@@ -1303,7 +1308,7 @@ service cloud.firestore {
     //  - paieAssistant/{employeId} : projection paie / congés écrite par l'ADMIN seul (net, payé, reste du mois ; droit,
     //    pris, solde de congés) ; lue par l'admin et l'assistant ; l'équipe n'y a aucun accès.
     // =====================================================================
-    function TYPES_PROP() { return ['frais', 'encaissement', 'sponsor', 'paie']; }
+    function TYPES_PROP() { return ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd']; }
     function CHAMPS_PROP() { return ['type', 'cle', 'payload', 'motif', 'source', 'statut', 'createdBy', 'creeLe']; }
     function montantProp(v) { return v is int && v > 0 && v <= 100000000; }
     function montantPosProp(v) { return v is int && v >= 0 && v <= 100000000; }
@@ -1334,12 +1339,19 @@ service cloud.firestore {
           && p.keys().hasOnly(['employeId', 'periode', 'categorie', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
           && p.keys().hasAll(['employeId', 'periode', 'categorie', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
           && p.employeId is string && p.employeId.matches('^[A-Za-z0-9_-]{1,128}$') && estMois(p.periode)
-          && p.categorie in ['salaire', 'acompte', 'prime'] && estJour(p.date) && argentProp(p)));
+          && p.categorie in ['salaire', 'acompte', 'prime'] && estJour(p.date) && argentProp(p))
+        || (t == 'achat_usd'
+          && p.keys().hasOnly(['date', 'usdCents', 'dzd', 'plateforme', 'reference', 'note'])
+          && p.keys().hasAll(['date', 'usdCents', 'dzd', 'plateforme', 'reference', 'note'])
+          && estJour(p.date) && montantProp(p.usdCents) && montantProp(p.dzd)
+          && p.dzd >= p.usdCents && p.dzd <= 10 * p.usdCents
+          && p.plateforme in ['binance', 'bybit', 'autre']
+          && p.reference is string && p.reference.matches('^[A-Za-z0-9._-]{1,60}$')));
     }
     function cheminProp(id) { return /databases/$(database)/documents/propositionsAssistant/$(id); }
     function cheminAuditProp(id) { return /databases/$(database)/documents/auditAssistant/$(id); }
     function cheminCompteurProp() { return /databases/$(database)/documents/compteursAssistant/propositions; }
-    function colCibleProp(t) { return t == 'encaissement' ? 'encaissements' : (t == 'sponsor' ? 'operations' : 'depenses'); }
+    function colCibleProp(t) { return t == 'encaissement' ? 'encaissements' : (t == 'sponsor' ? 'operations' : (t == 'achat_usd' ? 'achatsUsd' : 'depenses')); }
     function propCreation(id, d) {
       let apres = getAfter(cheminCompteurProp());
       let avant = exists(cheminCompteurProp()) ? get(cheminCompteurProp()).data.n : 0;

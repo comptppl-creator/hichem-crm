@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resultatPeriode, rentabiliteParGroupe } from '../../src/core/resultat.js';
+import { resultatPeriode, rentabiliteParGroupe, beneficesEncaisseEtAvecDettes, creancesFinPeriode } from '../../src/core/resultat.js';
 import { ErreurMetier } from '../../src/core/erreurs.js';
 
 const DU = '2026-12-01';
@@ -141,4 +141,81 @@ test('rentabiliteParGroupe : groupes, null (organique / offre perso), pct, tri',
 test('rentabiliteParGroupe : clé inconnue rejetée', () => {
   assert.throws(() => rentabiliteParGroupe([], DU, AU, 'prixDzd'), (e) => e instanceof ErreurMetier && e.code === 'valeur_inconnue');
   assert.throws(() => rentabiliteParGroupe([], DU, AU), (e) => e instanceof ErreurMetier && e.code === 'valeur_inconnue');
+});
+
+// ---- Lot 35 (D35) : bénéfice encaissé vs bénéfice avec dettes (fonctions ajoutées, resultatPeriode inchangée) ----
+const donnees = () => ({
+  operations: [
+    { id: 'o1', statut: 'lance', jourExecution: '2026-12-10', prixDzd: 30000, budgetUsdCents: 10000, tauxAchat: 250 }, // coût 25 000
+    { id: 'o2', statut: 'probleme', jourExecution: '2026-12-11', prixDzd: 9000, budgetUsdCents: 5000, tauxAchat: 250 },  // ne compte pas
+    { id: 'o3', statut: 'lance', jourExecution: '2026-11-30', prixDzd: 7000, budgetUsdCents: 1000, tauxAchat: 250 },    // hors période
+  ],
+  ventes: [{ id: 'v', date: '2026-12-11', prixDzd: 5000 }],
+  depenses: [{ id: 'd1', date: '2026-12-12', montantDzd: 2000 }, { id: 'd0', date: '2026-11-30', montantDzd: 999 }],
+  encaissements: [
+    { id: 'e1', date: '2026-12-05', montantDzd: 12000, clientId: 'c1' },
+    { id: 'e2', date: '2026-12-20', montantDzd: 8000, clientId: 'c2' },
+    { id: 'e3', date: '2027-01-02', montantDzd: 777, clientId: 'c2' },   // hors période
+  ],
+});
+
+test('beneficesEncaisseEtAvecDettes : encaissé = encaissements réels − coûts − dépenses de la période', () => {
+  const r = beneficesEncaisseEtAvecDettes(donnees(), DU, AU, 15000);
+  assert.deepEqual(r, {
+    encaisseDzd: 20000, nbEncaissements: 2, coutDzd: 25000, depensesDzd: 2000,
+    beneficeEncaisseDzd: 20000 - 25000 - 2000,
+    creancesDzd: 15000, beneficeAvecDettesDzd: 20000 - 25000 - 2000 + 15000,
+  });
+});
+
+test('beneficesEncaisseEtAvecDettes : créances inconnues → « avec dettes » null ; entiers ; entrées vides', () => {
+  const r = beneficesEncaisseEtAvecDettes(donnees(), DU, AU, null);
+  assert.equal(r.creancesDzd, null);
+  assert.equal(r.beneficeAvecDettesDzd, null);
+  assert.equal(r.beneficeEncaisseDzd, -7000);
+  const v = beneficesEncaisseEtAvecDettes({}, DU, AU, 0);
+  assert.deepEqual(v, { encaisseDzd: 0, nbEncaissements: 0, coutDzd: 0, depensesDzd: 0, beneficeEncaisseDzd: 0, creancesDzd: 0, beneficeAvecDettesDzd: 0 });
+  for (const x of Object.values(r)) assert.ok(x === null || Number.isInteger(x));
+});
+
+test('beneficesEncaisseEtAvecDettes : cohérent avec resultatPeriode (même coût, mêmes dépenses) et ne la modifie pas', () => {
+  const d = donnees();
+  const avant = JSON.stringify(d);
+  const rp = resultatPeriode(d, DU, AU);
+  const r = beneficesEncaisseEtAvecDettes(d, DU, AU, 0);
+  assert.equal(r.coutDzd, rp.coutDzd);
+  assert.equal(r.depensesDzd, rp.depensesDzd);
+  assert.equal(JSON.stringify(d), avant);
+  assert.equal(rp.resultatDzd, 30000 + 5000 - 25000 - 2000);   // formule §6.3 inchangée
+});
+
+test('creancesFinPeriode : solde de chaque client à la fin de la période = solde actuel − mouvements postérieurs (soldes de debts.js)', () => {
+  const clients = [
+    { id: 'c1', soldeDzd: 10000 },   // actuel
+    { id: 'c2', soldeDzd: 0 },
+    { id: 'c3', soldeDzd: -500 },    // avance : ne compte jamais comme créance
+    { id: 'c4', soldeDzd: 3000, archive: true },
+  ];
+  // Après le 31/12 : c1 a commandé 4000 (en attente) et payé 1000 ; c2 a reçu une vente de 6000 non payée.
+  const apres = {
+    operations: [{ id: 'oa', clientId: 'c1', statut: 'en_attente', date: '2027-01-03', prixDzd: 4000 },
+      { id: 'ob', clientId: 'c1', statut: 'probleme', date: '2027-01-04', prixDzd: 999 },
+      { id: 'oc', clientId: 'c1', statut: 'lance', date: '2026-12-30', prixDzd: 123456 }],   // avant la fin : ignorée ici
+    ventes: [{ id: 'va', clientId: 'c2', date: '2027-01-05', prixDzd: 6000 }],
+    encaissements: [{ id: 'ea', clientId: 'c1', date: '2027-01-06', montantDzd: 1000 }],
+  };
+  // c1 : 10000 − 4000 + 1000 = 7000 ; c2 : 0 − 6000 = −6000 (avance) → 0 ; c3 : 0 ; c4 : 3000 (archivé, compte encore)
+  const r = creancesFinPeriode({ clients, ...{ operations: apres.operations, ventes: apres.ventes, encaissements: apres.encaissements } }, AU);
+  assert.deepEqual(r, { creancesDzd: 10000, nbClients: 2 });
+});
+
+test('creancesFinPeriode : mois en cours (aucun mouvement postérieur) = somme des soldes positifs ; entrées vides', () => {
+  const clients = [{ id: 'a', soldeDzd: 2500 }, { id: 'b', soldeDzd: -10 }, { id: 'c', soldeDzd: 100 }];
+  assert.deepEqual(creancesFinPeriode({ clients }, AU), { creancesDzd: 2600, nbClients: 2 });
+  assert.deepEqual(creancesFinPeriode({}, AU), { creancesDzd: 0, nbClients: 0 });
+  assert.deepEqual(creancesFinPeriode(undefined, AU), { creancesDzd: 0, nbClients: 0 });
+  const entree = { clients, operations: [], ventes: [], encaissements: [] };
+  const copie = JSON.stringify(entree);
+  creancesFinPeriode(entree, AU);
+  assert.equal(JSON.stringify(entree), copie);
 });

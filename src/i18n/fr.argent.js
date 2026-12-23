@@ -222,6 +222,14 @@ export default {
   'argent.resultat.cout': 'Coût des dollars',
   'argent.resultat.marge': 'Marge brute',
   'argent.resultat.depenses': 'Dépenses',
+  'argent.resultat.ed_titre': 'Bénéfice du mois : encaissé et avec dettes',
+  'argent.resultat.ed_aide': 'Le bénéfice encaissé ne compte que l’argent réellement reçu. Le bénéfice avec dettes y ajoute ce que les clients doivent encore à la fin du mois.',
+  'argent.resultat.encaisse': 'Bénéfice encaissé',
+  'argent.resultat.encaisse_detail': 'Reçu {enc} − dollars {cout} − dépenses {dep}',
+  'argent.resultat.avec_dettes': 'Bénéfice avec dettes',
+  'argent.resultat.avec_dettes_detail': '+ {dettes} dus par {n} client(s) à la fin du mois',
+  'argent.resultat.dettes_inconnues': 'Dettes illisibles',
+  'argent.resultat.dettes_illisibles': 'Les dettes des clients n’ont pas pu être lues. Réessayez.',
   'argent.resultat.aide': 'Résultat net = chiffre d’affaires − coût des dollars − dépenses (paie comprise).',
 
   // Mois
