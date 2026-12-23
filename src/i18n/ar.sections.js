@@ -55,4 +55,9 @@ export default {
   'reglages.alertes.priseEnChargeH_aide': 'المدة المستهدفة بين الطلب والإطلاق.',
   'reglages.alertes.livraisonH': 'التسليم خلال (ساعات)',
   'reglages.alertes.livraisonH_aide': 'المدة المستهدفة بين الإطلاق والانتهاء.',
+
+  'reglages.modeles_wa.titre': 'نماذج واتساب',
+  'reglages.modeles_wa.resume': 'تذكير، نهاية الإعلان، ترحيب، تجديد',
+  'reglages.modeles_wa.sous_titre': 'اتركها فارغة لاستعمال النموذج المعتاد.',
+  'reglages.modeles_wa.aide': 'كلمات يمكن إدراجها: {client} {montant} {date}. تبقى الرسالة قابلة للتعديل قبل فتح واتساب.',
 };

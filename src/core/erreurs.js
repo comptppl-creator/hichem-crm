@@ -6,7 +6,7 @@ export const CODES = Object.freeze([
   'verificateur_identique', 'verificateur_requis', 'motif_requis', 'transition_interdite',
   'date_execution_requise', 'date_future', 'date_verrouillee', 'taux_invalide', 'client_introuvable',
   'operation_introuvable', 'doublon', 'refuse', 'hors_ligne', 'profil_absent', 'compte_inactif',
-  'connexion_refusee', 'import_format_inconnu', 'import_vide', 'inconnue',
+  'connexion_refusee', 'profil_non_cree', 'import_format_inconnu', 'import_vide', 'inconnue',
 ]);
 
 export class ErreurMetier extends Error {

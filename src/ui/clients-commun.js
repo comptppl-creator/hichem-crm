@@ -11,10 +11,10 @@
 //   lienFiche(id) / lienSponsoring(id) / lienRenouveler(clientId, operationId)
 // =============================================================================
 import * as C from './composants.js';
-import { t } from '../i18n/index.js';
+import { t, formatDate } from '../i18n/index.js';
 import { CAISSES } from '../core/constants.js';
 import { entier, formatDzd, lireDzd, lireUsdCents, lireTaux, usdCentsVersDzd } from '../core/money.js';
-import { lienWhatsApp } from '../core/text.js';
+import { MODELES_WA, gabaritsModeles, messageModele, preparerWhatsApp } from '../core/modeles-wa.js';
 import { ancienneteJours, tranche, messageRelance } from '../core/debts.js';
 import { gabaritsRelance } from '../core/reglages-sections.js';
 
@@ -148,43 +148,58 @@ function gabarits(reglages) {
 }
 
 /**
- * Ouvre la fenêtre de relance : message prêt, WhatsApp si le numéro est lisible, et « noté relancé »
- * (derniereRelance = aujourd'hui) pour ne pas relancer deux fois de suite.
+ * Fenêtre WhatsApp (lot 26, D28) : le message est AFFICHÉ et MODIFIABLE ; WhatsApp ne s'ouvre qu'au clic de l'employé
+ * (wa.me, aucun appel externe, aucun envoi automatique). Le modèle « rappel de paiement » note la relance
+ * (derniereRelance = aujourd'hui) pour ne pas relancer deux fois de suite ; les autres modèles ne notent rien.
  * Renvoie true si la relance a été notée.
  */
-export async function relancerClient(ctx, client, metier) {
+export async function relancerClient(ctx, client, metier, { modele = 'rappel' } = {}) {
   const today = ctx.today();
-  const message = messageRelance(client, { today, nomEntreprise: ctx.reglages?.nomEntreprise ?? t('app.nom'), gabarits: gabarits(ctx.reglages) });
-  const lien = lienWhatsApp(client.telephone ?? '', message);
+  const agence = ctx.reglages?.nomEntreprise ?? t('app.nom');
   const jours = ancienneteJours(client, today);
   const tr = tranche(jours ?? 0);
-  const noter = () => metier.noterRelance(client.id, today);
-  const boutons = [];
-  if (lien) {
-    boutons.push({
-      libelle: t('clients.relance_whatsapp'), variante: 'principal', valeur: 'wa',
-      avant: async () => {
-        window.open(lien, '_blank', 'noopener');
-        try { await noter(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); return false; }
-        return true;
-      },
-    });
-  }
-  boutons.push({
-    libelle: t('clients.relance_noter'), variante: lien ? 'secondaire' : 'principal', valeur: 'noter',
-    avant: async () => { try { await noter(); return true; } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); return false; } },
+  const garder = { client: '{client}', montant: '{montant}', date: '{date}', jours: '{jours}', agence: '{agence}' };
+  const perso = gabaritsModeles(ctx.reglages, Object.fromEntries(MODELES_WA.map((k) => [k, k === 'rappel' ? '' : t(`wa.texte.${k}`, garder)])));
+  const texteDe = (cle) => (cle === 'rappel' && !perso.rappel
+    ? messageRelance(client, { today, nomEntreprise: agence, gabarits: gabarits(ctx.reglages) })
+    : messageModele(cle === 'rappel' ? perso.rappel : perso[cle], { client: client.nom, montant: client.soldeDzd, date: formatDate(today), jours: jours ?? 0, agence }));
+  const modeleActif = MODELES_WA.includes(modele) ? modele : 'rappel';
+  const choix = C.champ({
+    nom: 'modeleWa', libelle: t('wa.modele_label'), type: 'select', valeur: modeleActif,
+    options: MODELES_WA.map((k) => ({ valeur: k, libelle: t(`wa.modele.${k}`) })),
   });
-  boutons.push({ libelle: t('bouton.annuler'), variante: 'discret', valeur: null });
+  const zone = C.champ({ nom: 'messageWa', libelle: t('wa.message_label'), type: 'textarea', lignes: 6, longueurMax: 1500, valeur: texteDe(modeleActif) });
+  zone.input.id = 'message-whatsapp';
+  choix.input.addEventListener('change', () => { if (MODELES_WA.includes(choix.input.value)) zone.ecrire(texteDe(choix.input.value)); });
+  const lecture = () => preparerWhatsApp(client.telephone, zone.input.value);
+  const valide = lecture().valide;
+  const noter = () => metier.noterRelance(client.id, today);
+  const boutons = [{
+    libelle: t('clients.relance_whatsapp'), variante: 'principal', valeur: 'wa', desactive: !valide, id: 'btn-relance-whatsapp',
+    avant: async () => {
+      const w = lecture();
+      if (!w.valide) return false;
+      if (!w.message) { ctx.toast(t('wa.vide'), 'erreur'); return false; }
+      window.open(w.lien, '_blank', 'noopener');
+      if (choix.input.value !== 'rappel') return true;
+      try { await noter(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); return false; }
+      return true;
+    },
+  }, {
+    libelle: t('clients.relance_noter'), variante: valide ? 'secondaire' : 'principal', valeur: 'noter',
+    avant: async () => { try { await noter(); return true; } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); return false; } },
+  }, { libelle: t('bouton.annuler'), variante: 'discret', valeur: null }];
   const r = await C.ouvrirModale({
     titre: t('clients.relance_titre', { client: client.nom }),
     contenu: [
       C.el('p', { class: 'modale-texte' }, C.badge(libelleTranche(tr), tonTranche(tr)),
         ' ', t('clients.relance_dette', { montant: C.isoler(formatDzd(entier(client.soldeDzd))), jours: jours ?? 0 })),
-      C.el('p', { class: 'modale-texte message-relance', text: message }),
-      lien ? null : C.el('p', { class: 'texte-discret', text: t('clients.relance_sans_numero') }),
+      choix.el, zone.el,
+      C.el('p', { class: 'texte-discret', text: t('wa.aide') }),
+      valide ? null : C.el('p', { class: 'champ-erreur', id: 'relance-sans-numero', attrs: { role: 'alert' }, text: t('clients.relance_sans_numero') }),
     ],
     boutons,
   });
-  if (r === 'wa' || r === 'noter') { ctx.toast(t('clients.relance_ok'), 'succes'); return true; }
+  if (r === 'wa' || r === 'noter') { ctx.toast(r === 'wa' && choix.input.value !== 'rappel' ? t('wa.ouvert') : t('clients.relance_ok'), 'succes'); return r === 'noter' || choix.input.value === 'rappel'; }
   return false;
 }

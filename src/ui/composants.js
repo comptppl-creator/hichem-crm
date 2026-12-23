@@ -547,7 +547,7 @@ export function ouvrirModale({ titre, contenu, boutons = [] } = {}) {
       resoudre(valeur);
     };
     const btns = boutons.map((b) => bouton({
-      libelle: b.libelle, variante: b.variante ?? 'secondaire', plein: true,
+      libelle: b.libelle, variante: b.variante ?? 'secondaire', plein: true, desactive: b.desactive === true, id: b.id,
       onClick: async () => {
         if (b.avant) { const ok = await b.avant(); if (!ok) return; }
         fermer(b.valeur ?? null);

@@ -592,10 +592,11 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     await capture(page, 'cl-12-dettes');
     await contexte.route('https://wa.me/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: 'ok' }));
     await page.locator('#relancer-cli_karim').getByRole('button', { name: 'Relancer' }).click();
-    await dlg(page).getByText('Bonjour Karim Déco', { exact: false }).waitFor();
-    assert.match(await dlg(page).locator('.message-relance').textContent(), /20\s000\sDA/);
+    await dlg(page).locator('#message-whatsapp').waitFor();
+    assert.match(await dlg(page).locator('#message-whatsapp').inputValue(), /^Bonjour Karim Déco/);
+    assert.match(await dlg(page).locator('#message-whatsapp').inputValue(), /20\s000\sDA/);
     await capture(page, 'cl-13-relance');
-    const [popup] = await Promise.all([contexte.waitForEvent('page'), dlg(page).getByRole('button', { name: 'Envoyer sur WhatsApp' }).click()]);
+    const [popup] = await Promise.all([contexte.waitForEvent('page'), dlg(page).getByRole('button', { name: 'Relancer sur WhatsApp' }).click()]);
     await popup.waitForLoadState('domcontentloaded');
     assert.match(popup.url(), /^https:\/\/wa\.me\/213661000000\?text=/);
     assert.match(decodeURIComponent(popup.url()), /Karim Déco/);

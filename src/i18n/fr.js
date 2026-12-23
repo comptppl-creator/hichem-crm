@@ -156,6 +156,7 @@ export default {
   'erreur.client_introuvable': 'Client introuvable.',
   'erreur.operation_introuvable': 'Sponsoring introuvable.',
   'erreur.doublon': 'Cela ressemble à une saisie en double.',
+  'erreur.profil_non_cree': 'Le compte de connexion existe déjà, mais sa fiche n’a pas pu être créée. Choisissez « Compte déjà créé : oui » et réessayez avec le même e-mail et mot de passe.',
   'erreur.refuse': 'Vous n’avez pas le droit de faire cela.',
   'erreur.hors_ligne': 'Pas de connexion internet. Réessayez dans un instant.',
   'erreur.profil_absent': 'Ce compte n’a pas encore d’accès. Demandez au responsable.',

@@ -17,15 +17,15 @@ test('details absent ou null → objet vide', () => {
   assert.deepEqual(new ErreurMetier('inconnue', null).details, {});
 });
 
-test('CODES : les 30 codes du §2.5, sans doublon', () => {
-  assert.equal(CODES.length, 30);
-  assert.equal(new Set(CODES).size, 30);
+test('CODES : les 31 codes (§2.5 + profil_non_cree), sans doublon', () => {
+  assert.equal(CODES.length, 31);
+  assert.equal(new Set(CODES).size, 31);
   for (const c of ['requis', 'montant_invalide', 'entier_attendu', 'positif_attendu', 'trop_grand', 'trop_long',
     'date_invalide', 'heure_invalide', 'mois_invalide', 'valeur_inconnue', 'executant_requis',
     'verificateur_identique', 'verificateur_requis', 'motif_requis', 'transition_interdite',
     'date_execution_requise', 'date_future', 'date_verrouillee', 'taux_invalide', 'client_introuvable',
     'operation_introuvable', 'doublon', 'refuse', 'hors_ligne', 'profil_absent', 'compte_inactif',
-    'connexion_refusee', 'import_format_inconnu', 'import_vide', 'inconnue']) {
+    'connexion_refusee', 'profil_non_cree', 'import_format_inconnu', 'import_vide', 'inconnue']) {
     assert.ok(CODES.includes(c), c);
   }
 });

@@ -38,6 +38,10 @@ async function semer() {
     nom: 'Client Dette', nomRecherche: 'client dette', telephone: '0555123456', telKey: '555123456', instagram: '', notes: '', studio: false, archive: false,
     soldeOuvertureDzd: 0, soldeDzd: 30000, detteDepuis: today, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta,
   });
+  await adminSet('clients/cli_sans_tel', {
+    nom: 'Client Sans Tel', nomRecherche: 'client sans tel', telephone: '12 34', telKey: '', instagram: '', notes: '', studio: false, archive: false,
+    soldeOuvertureDzd: 0, soldeDzd: 15000, detteDepuis: today, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta,
+  });
 }
 
 describe('Réglages complétés (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 }, () => {
@@ -121,8 +125,8 @@ describe('Réglages complétés (navigateur + émulateurs)', { skip: SAUTER, tim
     await page.evaluate(() => { location.hash = '#/clients?filtre=dettes'; });
     await page.locator('#relancer-cli_dette').waitFor();
     await page.locator('#relancer-cli_dette').getByRole('button', { name: 'Relancer' }).click();
-    await page.locator('.message-relance').waitFor();
-    assert.match(norm(await page.locator('.message-relance').textContent()), /^Salut Client Dette, il reste .*30.*DA chez /);
+    await page.locator('#message-whatsapp').waitFor();
+    assert.match(norm(await page.locator('#message-whatsapp').inputValue()), /^Salut Client Dette, il reste .*30.*DA chez /);
 
     // ----- Anciens réglages inchangés -----
     r = await adminGet('settings/general');
@@ -130,6 +134,75 @@ describe('Réglages complétés (navigateur + émulateurs)', { skip: SAUTER, tim
     assert.equal(r.margeMinDzdParUsd, 40);
     assert.equal(r.relanceEcartJours, 3);
     assert.deepEqual(r.passation, { debut: '16:00', fin: '16:30' });
+    assert.deepEqual(erreurs.filter((e) => !/favicon/.test(e)), []);
+    await contexte.close();
+  });
+
+  it('lot 26 : modèles WhatsApp (admin), message modifiable, wa.me sans appel externe, bouton désactivé sans numéro', async () => {
+    const { page, contexte, erreurs, aller } = await nouvellePage(navigateur, base, { width: 390, height: 844 });
+    const externes = [];
+    contexte.on('request', (r) => {
+      const u = new URL(r.url());
+      if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !['www.gstatic.com', 'wa.me', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(u.hostname)) externes.push(r.url());
+    });
+    await contexte.route('https://wa.me/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: 'ok' }));
+    await aller('#/reglages/modeles_wa');
+    await seConnecter(page, 'admin@test.dz');
+    await page.locator('#form-modeles-wa').waitFor();
+    assert.equal(await page.locator('#form-modeles-wa textarea').count(), 4);
+    await page.locator('#form-modeles-wa [name="rappel"]').fill('Cher {client}, rappel : {montant} le {date}.');
+    await page.locator('#form-modeles-wa [name="bienvenue"]').fill('Bienvenue {client} !');
+    await enregistrer(page, '#form-modeles-wa');
+    const r = await adminGet('settings/general');
+    assert.equal(r.modelesWhatsApp.rappel, 'Cher {client}, rappel : {montant} le {date}.');
+    assert.equal(r.modelesWhatsApp.finSponsor, '');
+    assert.equal(r.messages.relanceDouce.startsWith('Salut'), true, 'anciens messages de relance intacts');
+
+    // Fiche d'un client avec dette : modèle de rappel de l'admin, message modifiable, modèle « Bienvenue » (ne note rien)
+    await page.evaluate(() => { location.hash = '#/clients/cli_dette'; });
+    await page.locator('#btn-relancer').waitFor();
+    await page.locator('#btn-relancer').click();
+    const zone = page.locator('#message-whatsapp');
+    await zone.waitFor();
+    assert.match(norm(await zone.inputValue()), /^Cher Client Dette, rappel : .*30.*DA le \d{2}\/\d{2}\/\d{4}\.$/);
+    const bouton = page.getByRole('button', { name: 'Relancer sur WhatsApp' });
+    assert.equal(await bouton.isDisabled(), false);
+    assert.ok((await bouton.boundingBox()).height >= 48, 'bouton ≥ 48 px');
+    assert.ok((await zone.boundingBox()).x + (await zone.boundingBox()).width <= 390, 'tient dans 390 px');
+    await capture(page, 'wa-01-modele');
+    await page.locator('select[name="modeleWa"]').selectOption('bienvenue');
+    assert.equal(await zone.inputValue(), 'Bienvenue Client Dette !');
+    await zone.fill('Bienvenue Client Dette ! 100% à vous & à bientôt ?');
+    let [popup] = await Promise.all([contexte.waitForEvent('page'), bouton.click()]);
+    await popup.waitForLoadState('domcontentloaded');
+    assert.equal(popup.url(), 'https://wa.me/213555123456?text=' + encodeURIComponent('Bienvenue Client Dette ! 100% à vous & à bientôt ?'));
+    await popup.close();
+    assert.equal((await adminGet('clients/cli_dette')).derniereRelance, null, 'un modèle autre que le rappel ne note pas de relance');
+
+    // Rappel de paiement : message modifié par l'employé, URL encodée, derniereRelance notée
+    await page.locator('#btn-relancer').waitFor();
+    await page.locator('#btn-relancer').click();
+    await zone.waitFor();
+    await zone.fill('Merci de régler 30 000 DA avant demain.\nCordialement');
+    [popup] = await Promise.all([contexte.waitForEvent('page'), page.getByRole('button', { name: 'Relancer sur WhatsApp' }).click()]);
+    await popup.waitForLoadState('domcontentloaded');
+    assert.equal(popup.url(), 'https://wa.me/213555123456?text=' + encodeURIComponent('Merci de régler 30 000 DA avant demain.\nCordialement'));
+    await popup.close();
+    await page.getByText('Relance notée.').waitFor();
+    assert.equal((await adminGet('clients/cli_dette')).derniereRelance, today);
+
+    // Sans téléphone valide : message clair, bouton désactivé
+    await page.evaluate(() => { location.hash = '#/clients/cli_sans_tel'; });
+    await page.locator('#btn-relancer').waitFor();
+    await page.locator('#btn-relancer').click();
+    await page.locator('#relance-sans-numero').waitFor();
+    assert.match(norm(await page.locator('#relance-sans-numero').textContent()), /Pas de numéro WhatsApp valide/);
+    assert.equal(await page.getByRole('button', { name: 'Relancer sur WhatsApp' }).isDisabled(), true);
+    await capture(page, 'wa-02-sans-numero');
+    await page.getByRole('button', { name: 'Annuler' }).click();
+    assert.equal((await adminGet('clients/cli_sans_tel')).derniereRelance, null);
+
+    assert.deepEqual(externes, [], 'aucun appel réseau externe (seul wa.me, après clic, est ouvert dans un nouvel onglet)');
     assert.deepEqual(erreurs.filter((e) => !/favicon/.test(e)), []);
     await contexte.close();
   });

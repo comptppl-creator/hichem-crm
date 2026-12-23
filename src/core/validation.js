@@ -484,6 +484,13 @@ export function validerReglages(s) {
     for (const k of ['relanceDouce', 'relanceFerme', 'relanceUrgente']) texte(c, `messages.${k}`, m[k], { max: 500 });
   }
 
+  // Modèles WhatsApp personnalisés (lot 26) : facultatif, '' = modèle du code.
+  if (present('modelesWhatsApp')) {
+    const mw = obj(s.modelesWhatsApp);
+    if (s.modelesWhatsApp === null || typeof s.modelesWhatsApp !== 'object' || Array.isArray(s.modelesWhatsApp)) c.err('modelesWhatsApp', 'valeur_inconnue');
+    for (const k of ['rappel', 'finSponsor', 'bienvenue', 'renouvellement']) texte(c, `modelesWhatsApp.${k}`, mw[k], { max: 500 });
+  }
+
   // Plafond mensuel facultatif par catégorie de dépense (0 = pas de plafond).
   if (present('budgetsDepenses')) {
     const b = obj(s.budgetsDepenses);

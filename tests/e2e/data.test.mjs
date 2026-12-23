@@ -839,6 +839,31 @@ describe('utilisateurs', () => {
     assert.equal(s.uid, nouvelUid);
     assert.equal(s.estAdmin, false);
   });
+  it('creerUtilisateur : compte assistant (rôle assistant, sans membre)', async () => {
+    await login('admin');
+    const uid = await users.creerUtilisateur({ email: 'assistant@test.dz', motDePasse: MDP, nom: 'Assistant', role: 'assistant', membre: null, langue: 'fr' });
+    const p = await lire('users', uid);
+    assert.deepEqual([p.nom, p.role, p.membre, p.actif], ['Assistant', 'assistant', null, true]);
+  });
+  it('rattachement : un compte Auth existant sans fiche reçoit sa fiche (mauvais mot de passe refusé, fiche existante = doublon)', async () => {
+    await login('admin');
+    const r = await fetch(`http://${AU}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'orphelin@test.dz', password: MDP, returnSecureToken: true }),
+    });
+    assert.ok(r.ok);
+    // Sans rattachement : « doublon » (comportement historique).
+    await rejette(users.creerUtilisateur({ email: 'orphelin@test.dz', motDePasse: MDP, nom: 'Assistant', role: 'assistant', membre: null, langue: 'fr' }), 'doublon');
+    // Rattachement avec un mauvais mot de passe : refusé, rien de créé.
+    await rejette(users.creerUtilisateur({ email: 'orphelin@test.dz', motDePasse: 'mauvais-mdp-123', nom: 'Assistant', role: 'assistant', membre: null, langue: 'fr', rattacher: true }), 'connexion_refusee');
+    const uid = await users.creerUtilisateur({ email: 'orphelin@test.dz', motDePasse: MDP, nom: 'Assistant', role: 'assistant', membre: null, langue: 'fr', rattacher: true });
+    const p = await lire('users', uid);
+    assert.deepEqual([p.nom, p.role, p.actif, p.email], ['Assistant', 'assistant', true, 'orphelin@test.dz']);
+    assert.equal(auth.currentUser.uid, UIDS.admin, 'la session admin reste intacte');
+    // Une fiche existe déjà : on ne la remplace pas.
+    await rejette(users.creerUtilisateur({ email: 'orphelin@test.dz', motDePasse: MDP, nom: 'Autre', role: 'equipe', membre: null, langue: 'fr', rattacher: true }), 'doublon');
+    assert.equal((await lire('users', uid)).role, 'assistant');
+  });
   it('doublon d\'e-mail, mot de passe court, rôle inconnu, refus à l\'équipe', async () => {
     await login('admin');
     await rejette(users.creerUtilisateur({ email: 'wissem@test.dz', motDePasse: MDP, nom: 'W', role: 'equipe', membre: null, langue: 'fr' }), 'doublon');

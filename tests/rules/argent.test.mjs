@@ -20,6 +20,14 @@ test('settings : admin, taux négatif / caisses sans depuis / doc ≠ general re
   await ko(creer(U.admin, 'settings/general', { ...SETTINGS, caisses: { ...SETTINGS.caisses, liquideDzd: 10.5 } }));
   await ko(creer(U.admin, 'settings/autre', SETTINGS));
 });
+test('settings : modelesWhatsApp (lot 26) facultatif : admin l\'écrit, l\'équipe le lit mais ne l\'écrit pas', async () => {
+  await ok(creer(U.admin, 'settings/general', SETTINGS));                 // absent : valide (anciens documents)
+  const avec = { ...SETTINGS, modelesWhatsApp: { rappel: 'Cher {client}, {montant} le {date}.', finSponsor: '', bienvenue: '', renouvellement: '' } };
+  await ok(creer(U.admin, 'settings/general', avec));
+  await ok(lire(U.douaa, 'settings/general'));
+  await ko(creer(U.douaa, 'settings/general', avec));
+  await ko(modifier(U.douaa, 'settings/general', { 'modelesWhatsApp.rappel': 'piraté', ...maj(U.douaa) }));
+});
 test('settings : entreprise (en-tête des documents) et budgetsDepenses acceptés par les règles, lisibles par l\'équipe', async () => {
   const complet = { ...SETTINGS, entreprise: { nom: 'Agence', telephone: '0770 00 00 00', adresse: 'Alger' },
     budgetsDepenses: { loyer: 100000, transport: 0 } };

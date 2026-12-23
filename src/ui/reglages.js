@@ -160,7 +160,7 @@ async function ecranAccueil(conteneur, ctx) {
   const groupes = [
     ['entreprise', [['entreprise', 'reglages.entreprise'], ['legal', 'reglages.legal'], ['paiements', 'reglages.paiements']]],
     ['argent', [['taux', 'reglages.taux'], ['budgets', 'reglages.budgets'], ['caisses', 'reglages.caisses']]],
-    ['clients', [['relances', 'reglages.relances'], ['alertes', 'reglages.alertes']]],
+    ['clients', [['relances', 'reglages.relances'], ['modeles_wa', 'reglages.modeles_wa'], ['alertes', 'reglages.alertes']]],
     ['equipe', [['passation', 'reglages.passation'], ['primes', 'reglages.primes'], ['utilisateurs', 'reglages.users'], ['membres', 'reglages.membres']]],
     ['donnees', [['sauvegarde', 'reglages.sauvegarde'], ['import', 'import'], ['controle', 'reglages.controle']]],
   ];
@@ -487,12 +487,13 @@ async function ecranUtilisateurs(conteneur, ctx) {
       const cRole = C.champ({ nom: 'role', libelle: t('reglages.users.role'), aide: `${t('reglages.users.role_aide')} ${t('reglages.users.role_aide_assistant')}`, type: 'select', requis: true, options: optionsRoles() });
       const cMembre = champMembre('');
       const cLangue = C.champ({ nom: 'langue', libelle: t('reglages.users.langue'), type: 'select', valeur: 'fr', options: optionsLangues() });
+      const cDeja = C.champ({ nom: 'deja', libelle: t('reglages.users.deja'), aide: t('reglages.users.deja_aide'), type: 'select', valeur: 'non', options: [{ valeur: 'non', libelle: t('reglages.users.deja_non') }, { valeur: 'oui', libelle: t('reglages.users.deja_oui') }] });
       const form = C.formulaire({
-        id: 'form-utilisateur', champs: [cNom, cEmail, cMdp, cRole, cMembre, cLangue], libelleEnvoyer: t('reglages.users.creer'),
+        id: 'form-utilisateur', champs: [cNom, cEmail, cMdp, cRole, cMembre, cLangue, cDeja], libelleEnvoyer: t('reglages.users.creer'),
         valider: (v) => validerUtilisateur({ ...v, membre: v.role === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: true }).erreurs,
         onEnvoyer: async (v) => {
           // Compte assistant (« Alertes et suivi ») : jamais lié à un membre
-          await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: v.role === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr' });
+          await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: v.role === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr', rattacher: v.deja === 'oui' });
           ctx.toast(t('reglages.users.cree', { nom: v.nom }), 'succes');
           await recharger();
         },

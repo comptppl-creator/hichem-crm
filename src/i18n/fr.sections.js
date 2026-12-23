@@ -55,4 +55,9 @@ export default {
   'reglages.alertes.priseEnChargeH_aide': 'Délai cible entre la commande et le lancement.',
   'reglages.alertes.livraisonH': 'Livraison en (heures)',
   'reglages.alertes.livraisonH_aide': 'Délai cible entre le lancement et la fin.',
+
+  'reglages.modeles_wa.titre': 'Modèles WhatsApp',
+  'reglages.modeles_wa.resume': 'Rappel, fin de sponsor, bienvenue, renouvellement',
+  'reglages.modeles_wa.sous_titre': 'Laissez vide pour garder le modèle habituel.',
+  'reglages.modeles_wa.aide': 'Mots à insérer : {client} {montant} {date}. Le message reste modifiable avant l’ouverture de WhatsApp.',
 };

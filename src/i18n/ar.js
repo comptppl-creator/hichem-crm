@@ -98,6 +98,7 @@ export default {
   'erreur.montant_invalide': 'المبلغ غير مقروء. مثال: 12000',
   'erreur.executant_requis': 'اختر من قام بالعمل.',
   'erreur.verificateur_identique': 'يجب أن يتحقق شخص آخر.',
+  'erreur.profil_non_cree': 'حساب الدخول موجود لكن تعذّر إنشاء ملفه. اختر «الحساب منشأ مسبقًا: نعم» وأعد المحاولة بنفس البريد وكلمة المرور.',
   'erreur.refuse': 'لا تملك صلاحية القيام بذلك.',
   'erreur.hors_ligne': 'لا يوجد اتصال بالإنترنت. أعد المحاولة بعد قليل.',
   'erreur.profil_absent': 'هذا الحساب ليس له صلاحية بعد. اسأل المسؤول.',

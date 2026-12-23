@@ -9,6 +9,7 @@
 import * as C from './composants.js';
 import { t } from '../i18n/index.js';
 import { validerReglages } from '../core/validation.js';
+import { MODELES_WA } from '../core/modeles-wa.js';
 
 const GARDER = { client: '{client}', montant: '{montant}', jours: '{jours}', agence: '{agence}' };
 const entierTexte = (v) => (/^\d{1,4}$/.test(String(v ?? '').trim()) ? Number(String(v).trim()) : null);
@@ -95,6 +96,28 @@ async function ecranRelances(conteneur, ctx) {
   });
 }
 
+async function ecranModelesWa(conteneur, ctx) {
+  const m = ctx.reglages.modelesWhatsApp ?? {};
+  const garder = { client: '{client}', montant: '{montant}', date: '{date}', jours: '{jours}', agence: '{agence}' };
+  const champs = MODELES_WA.map((nom) => C.champ({
+    nom, libelle: t(`wa.modele.${nom}`), type: 'textarea', lignes: 4, longueurMax: 500, valeur: m[nom] ?? '',
+    placeholder: nom === 'rappel' ? t('clients.relance.douce', garder) : t(`wa.texte.${nom}`, garder),
+  }));
+  const lire = (v) => ({ modelesWhatsApp: Object.fromEntries(champs.map((c) => [c.nom, String(v[c.nom] ?? '').trim()])) });
+  return monter(conteneur, ctx, {
+    titre: t('reglages.modeles_wa.titre'), sousTitre: t('reglages.modeles_wa.sous_titre'),
+    construire: (enregistrer) => {
+      const form = C.formulaire({
+        id: 'form-modeles-wa', champs,
+        valider: (v) => erreursChamps(validerReglages(lire(v))),
+        onEnvoyer: async (v) => enregistrer(lire(v)),
+      });
+      form.el.prepend(C.el('p', { class: 'texte-discret', text: t('reglages.modeles_wa.aide') }));
+      return form;
+    },
+  });
+}
+
 async function ecranAlertes(conteneur, ctx) {
   const a = ctx.reglages.alertes ?? {};
   const f = (nom) => C.champ({ nom, libelle: t(`reglages.alertes.${nom}`), aide: t(`reglages.alertes.${nom}_aide`), inputmode: 'numeric', requis: true, valeur: String(a[nom] ?? '') });
@@ -115,4 +138,4 @@ async function ecranAlertes(conteneur, ctx) {
   });
 }
 
-export const ECRANS_SECTIONS = { legal: ecranLegal, paiements: ecranPaiements, relances: ecranRelances, alertes: ecranAlertes };
+export const ECRANS_SECTIONS = { legal: ecranLegal, paiements: ecranPaiements, relances: ecranRelances, modeles_wa: ecranModelesWa, alertes: ecranAlertes };
