@@ -62,4 +62,21 @@ export default {
   'reglages.modeles_wa.aide': 'Mots à insérer : {client} {montant} {date}. Le message reste modifiable avant l’ouverture de WhatsApp.',
   'reglages.modeles_wa.resultats_exemple': 'Bonjour {client}, votre campagne a généré {resultats}…',
   'reglages.modeles_wa.resultats_aide': 'Facultatif. Mots à insérer : {client} {resultats} {fin} {agence}. Aucun dollar, budget ni marge : un modèle qui en contient est ignoré.',
+
+  'reglages.assistant.titre': 'Discussion avec l’assistante',
+  'reglages.assistant.resume': 'Lien utilisé par le rappel du vendredi',
+  'reglages.assistant.sous_titre': 'Le lien n’est jamais fourni par l’application : collez-le ici.',
+  'reglages.assistant.lien': 'Lien de la discussion assistant',
+  'reglages.assistant.lien_aide': 'Adresse en https (WhatsApp, Telegram…). Laissez vide : le bouton n’apparaît pas dans le rappel.',
+  'reglages.assistant.lien_ex': 'https://…',
+
+  'rappel_vendredi.titre': 'Rappel du vendredi',
+  'rappel_vendredi.texte_admin': 'Rappel du vendredi : envoie les achats USDT de la semaine à l’assistante.',
+  'rappel_vendredi.texte_equipe': 'Rappel du vendredi : les achats USDT de la semaine doivent être transmis à l’assistante.',
+  'rappel_vendredi.dernier_jour': 'Dernier jour : à faire avant lundi.',
+  'rappel_vendredi.fait': 'Fait, envoyé',
+  'rappel_vendredi.reporter': 'Reporter à demain',
+  'rappel_vendredi.discussion': 'Ouvrir la discussion avec l’assistante',
+  'rappel_vendredi.fermer': 'Fermer',
+  'rappel_vendredi.erreur': 'Enregistrement impossible. Réessayez.',
 };

@@ -64,7 +64,7 @@ export const ROUTES = {
 export const SOUS_ROUTES_ADMIN = new Set([
   'equipe/paie', 'equipe/primes', 'equipe/evaluation', 'equipe/rh',
   'reglages/taux', 'reglages/entreprise', 'reglages/budgets', 'reglages/passation', 'reglages/caisses', 'reglages/primes', 'reglages/utilisateurs',
-  'reglages/legal', 'reglages/paiements', 'reglages/relances', 'reglages/alertes',
+  'reglages/legal', 'reglages/paiements', 'reglages/relances', 'reglages/alertes', 'reglages/assistant',
   'reglages/membres', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle',
   'alertes/supervision', 'alertes/a-valider',
   'argent/dollars', 'argent/caisses', 'argent/resultat', 'argent/dollars-achat', 'argent/ajustement',
@@ -287,6 +287,7 @@ function monterCoquille() {
   if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/aujourdhui');
   afficherRoute();
   lancerSponsorsOuverts();
+  lancerRappelVendredi(false);
 }
 
 // -----------------------------------------------------------------------------
@@ -303,7 +304,31 @@ function lancerSponsorsOuverts() {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && etat.vue === 'app' && jourSponsorsOuverts !== today()) lancerSponsorsOuverts();
+  if (document.visibilityState === 'visible') lancerRappelVendredi(true);
 });
+
+// -----------------------------------------------------------------------------
+// Rappel du vendredi 20h (lot 36, D36) : à l'ouverture de l'app et au retour sur l'onglet. Calcul local sur settings/general
+// (déjà lu) ; aucune lecture ajoutée à l'ouverture, une seule relecture de ce document au retour sur l'onglet si le rappel est dû.
+// Jamais bloquant en cas de panne : toute erreur est ignorée en silence.
+// -----------------------------------------------------------------------------
+let rappelOuvert = false;
+async function lancerRappelVendredi(relire) {
+  if (etat.vue !== 'app' || !etat.session || rappelOuvert) return;
+  rappelOuvert = true;
+  try {
+    const mod = await import('./rappel-vendredi.js');
+    let memoire = null;
+    try { memoire = window.localStorage; } catch { /* stockage indisponible */ }
+    const ctxRappel = () => ({ session: etat.session, reglages: etat.reglages, maintenant: now(), memoire });
+    if (!mod.rappelAMontrer(ctxRappel())) return;
+    if (relire) { try { etat.reglages = (await etat.data.reglages.lireReglages()) ?? etat.reglages; } catch { /* on garde le cache */ } }
+    await mod.afficherRappelVendredi({
+      session: etat.session, reglages: etat.reglages, now, memoire,
+      ecrire: async (patch) => { await etat.data.reglages.ecrireReglages(patch); etat.reglages = (await etat.data.reglages.lireReglages()) ?? etat.reglages; },
+    });
+  } catch (e) { console.error(e); } finally { rappelOuvert = false; }
+}
 
 let generation = 0;
 async function afficherRoute() {

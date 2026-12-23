@@ -28,6 +28,18 @@ test('settings : modelesWhatsApp (lot 26) facultatif : admin l\'écrit, l\'équi
   await ko(creer(U.douaa, 'settings/general', avec));
   await ko(modifier(U.douaa, 'settings/general', { 'modelesWhatsApp.rappel': 'piraté', ...maj(U.douaa) }));
 });
+test('settings : rappelVendredi + lienAssistant (lot 36) acceptés SANS changement de règle : admin écrit, équipe lit, ne modifie ni l\'un ni l\'autre', async () => {
+  const avec = { ...SETTINGS, lienAssistant: 'https://wa.me/213555000111', rappelVendredi: { semaine: '2026-12-18', faitLe: NOW, reporteJusqua: 0 } };
+  await ok(creer(U.admin, 'settings/general', avec));
+  await ok(creer(U.admin, 'settings/general', { ...SETTINGS, lienAssistant: '', rappelVendredi: { semaine: '', faitLe: 0, reporteJusqua: 0 } }));
+  await ok(creer(U.admin, 'settings/general', SETTINGS));                 // champs absents : anciens documents toujours valides
+  await ok(lire(U.douaa, 'settings/general'));
+  await ko(creer(U.douaa, 'settings/general', avec));
+  await ko(modifier(U.douaa, 'settings/general', { 'rappelVendredi.semaine': '2026-12-18', ...maj(U.douaa) }));
+  await ko(modifier(U.douaa, 'settings/general', { lienAssistant: 'https://pirate.example', ...maj(U.douaa) }));
+  await ok(lire(U.assistant, 'settings/general'));
+  await ko(creer(U.assistant, 'settings/general', avec));
+});
 test('settings : entreprise (en-tête des documents) et budgetsDepenses acceptés par les règles, lisibles par l\'équipe', async () => {
   const complet = { ...SETTINGS, entreprise: { nom: 'Agence', telephone: '0770 00 00 00', adresse: 'Alger' },
     budgetsDepenses: { loyer: 100000, transport: 0 } };

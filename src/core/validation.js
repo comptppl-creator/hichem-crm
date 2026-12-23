@@ -8,6 +8,7 @@ import { estErreurMetier } from './erreurs.js';
 import { jourDe, estJour, estMois, estHeure, ajouterJours } from './dates.js';
 import { validerAlias } from './campagnes.js';
 import { totalCoherent } from './usd-purchases.js';
+import { lienHttpsValide } from './rappel-vendredi.js';
 
 // validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
 // reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
@@ -492,6 +493,20 @@ export function validerReglages(s) {
     const m = obj(s.messages);
     if (s.messages === null || typeof s.messages !== 'object' || Array.isArray(s.messages)) c.err('messages', 'valeur_inconnue');
     for (const k of ['relanceDouce', 'relanceFerme', 'relanceUrgente']) texte(c, `messages.${k}`, m[k], { max: 500 });
+  }
+
+  // Lot 36 : lien de la discussion avec l'assistante (https seulement, '' = aucun) et état du rappel du vendredi.
+  if (present('lienAssistant')) {
+    const l = s.lienAssistant;
+    if (!vide(l) && !lienHttpsValide(l)) c.err('lienAssistant', 'valeur_inconnue');
+  }
+  if (present('rappelVendredi')) {
+    const r = obj(s.rappelVendredi);
+    if (s.rappelVendredi === null || typeof s.rappelVendredi !== 'object' || Array.isArray(s.rappelVendredi)) c.err('rappelVendredi', 'valeur_inconnue');
+    if (!vide(r.semaine) && !estJour(r.semaine)) c.err('rappelVendredi.semaine', 'date_invalide');
+    for (const k of ['faitLe', 'reporteJusqua']) {
+      if (r[k] !== undefined && (typeof r[k] !== 'number' || !Number.isInteger(r[k]) || r[k] < 0)) c.err(`rappelVendredi.${k}`, 'valeur_inconnue');
+    }
   }
 
   // Modèles WhatsApp personnalisés (lot 26) : facultatif, '' = modèle du code.

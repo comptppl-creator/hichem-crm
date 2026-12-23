@@ -88,6 +88,9 @@ export const DEFAUTS_REGLAGES = {
   paiements: { ccp: '', baridimob: '', redotpay: '', usdt: '', afficherSurDocuments: false },
   alertes: { clientInactifJours: 30, priseEnChargeH: 12, livraisonH: 48 },   // 0 = pas d'alerte
   messages: { relanceDouce: '', relanceFerme: '', relanceUrgente: '' },       // '' = message par défaut
+  // Lot 36 : rappel du vendredi 20h (achats USDT → assistante). Lien https saisi par l'admin ('' = bouton absent, jamais codé en dur).
+  lienAssistant: '',
+  rappelVendredi: { semaine: '', faitLe: 0, reporteJusqua: 0 },
 };
 
 function estObjetSimple(v) {

@@ -160,7 +160,7 @@ async function ecranAccueil(conteneur, ctx) {
   const groupes = [
     ['entreprise', [['entreprise', 'reglages.entreprise'], ['legal', 'reglages.legal'], ['paiements', 'reglages.paiements']]],
     ['argent', [['taux', 'reglages.taux'], ['budgets', 'reglages.budgets'], ['caisses', 'reglages.caisses']]],
-    ['clients', [['relances', 'reglages.relances'], ['modeles_wa', 'reglages.modeles_wa'], ['alertes', 'reglages.alertes']]],
+    ['clients', [['relances', 'reglages.relances'], ['modeles_wa', 'reglages.modeles_wa'], ['assistant', 'reglages.assistant'], ['alertes', 'reglages.alertes']]],
     ['equipe', [['passation', 'reglages.passation'], ['primes', 'reglages.primes'], ['utilisateurs', 'reglages.users'], ['membres', 'reglages.membres']]],
     ['donnees', [['sauvegarde', 'reglages.sauvegarde'], ['import', 'import'], ['controle', 'reglages.controle']]],
   ];

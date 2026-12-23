@@ -62,4 +62,21 @@ export default {
   'reglages.modeles_wa.aide': 'كلمات يمكن إدراجها: {client} {montant} {date}. تبقى الرسالة قابلة للتعديل قبل فتح واتساب.',
   'reglages.modeles_wa.resultats_exemple': 'مرحبا {client}، حققت حملتك {resultats}…',
   'reglages.modeles_wa.resultats_aide': 'اختياري. كلمات يمكن إدراجها: {client} {resultats} {fin} {agence}. لا دولار ولا ميزانية ولا هامش ربح: يتم تجاهل أي نموذج يحتويها.',
+
+  'reglages.assistant.titre': 'المحادثة مع المساعدة',
+  'reglages.assistant.resume': 'الرابط المستعمل في تذكير الجمعة',
+  'reglages.assistant.sous_titre': 'التطبيق لا يوفر الرابط أبدا: الصقه هنا.',
+  'reglages.assistant.lien': 'رابط محادثة المساعدة',
+  'reglages.assistant.lien_aide': 'عنوان بصيغة https (واتساب، تيليجرام…). اتركه فارغا: لن يظهر الزر في التذكير.',
+  'reglages.assistant.lien_ex': 'https://…',
+
+  'rappel_vendredi.titre': 'تذكير الجمعة',
+  'rappel_vendredi.texte_admin': 'تذكير الجمعة: أرسل مشتريات USDT لهذا الأسبوع إلى المساعدة.',
+  'rappel_vendredi.texte_equipe': 'تذكير الجمعة: يجب إرسال مشتريات USDT لهذا الأسبوع إلى المساعدة.',
+  'rappel_vendredi.dernier_jour': 'آخر يوم: يجب القيام بذلك قبل يوم الاثنين.',
+  'rappel_vendredi.fait': 'تم، أُرسلت',
+  'rappel_vendredi.reporter': 'التأجيل إلى الغد',
+  'rappel_vendredi.discussion': 'فتح المحادثة مع المساعدة',
+  'rappel_vendredi.fermer': 'إغلاق',
+  'rappel_vendredi.erreur': 'تعذر الحفظ. أعد المحاولة.',
 };

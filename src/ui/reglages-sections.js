@@ -121,6 +121,22 @@ async function ecranModelesWa(conteneur, ctx) {
   });
 }
 
+async function ecranAssistant(conteneur, ctx) {
+  const champ = C.champ({
+    nom: 'lienAssistant', libelle: t('reglages.assistant.lien'), aide: t('reglages.assistant.lien_aide'),
+    inputmode: 'url', autocomplete: 'off', longueurMax: 300, valeur: ctx.reglages.lienAssistant ?? '', placeholder: t('reglages.assistant.lien_ex'),
+  });
+  const lire = (v) => ({ lienAssistant: String(v.lienAssistant ?? '').trim() });
+  return monter(conteneur, ctx, {
+    titre: t('reglages.assistant.titre'), sousTitre: t('reglages.assistant.sous_titre'),
+    construire: (enregistrer) => C.formulaire({
+      id: 'form-assistant', champs: [champ],
+      valider: (v) => erreursChamps(validerReglages(lire(v))),
+      onEnvoyer: async (v) => enregistrer(lire(v)),
+    }),
+  });
+}
+
 async function ecranAlertes(conteneur, ctx) {
   const a = ctx.reglages.alertes ?? {};
   const f = (nom) => C.champ({ nom, libelle: t(`reglages.alertes.${nom}`), aide: t(`reglages.alertes.${nom}_aide`), inputmode: 'numeric', requis: true, valeur: String(a[nom] ?? '') });
@@ -141,4 +157,4 @@ async function ecranAlertes(conteneur, ctx) {
   });
 }
 
-export const ECRANS_SECTIONS = { legal: ecranLegal, paiements: ecranPaiements, relances: ecranRelances, modeles_wa: ecranModelesWa, alertes: ecranAlertes };
+export const ECRANS_SECTIONS = { legal: ecranLegal, paiements: ecranPaiements, relances: ecranRelances, modeles_wa: ecranModelesWa, assistant: ecranAssistant, alertes: ecranAlertes };
