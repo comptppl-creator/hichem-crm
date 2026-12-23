@@ -11,9 +11,11 @@ const conge = (uid, over = {}) => ({ employeId: 'douaa', type: 'annuel', du: '20
 for (const role of ROLES) {
   const permis = role === 'admin';
   const uid = ROLE_UID[role];
-  test(`dossiersRh — lecture par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
+  // Lot 29 (D31) : l'assistant actif lit aussi les dossiers RH (écriture : jamais).
+  const lecteurRh = permis || role === 'assistant';
+  test(`dossiersRh — lecture par ${role} : ${lecteurRh ? 'autorisée' : 'refusée'}`, async () => {
     const id = nid('emp'); await seed(`dossiersRh/${id}`, dossier(U.admin));
-    await (permis ? ok : ko)(lire(uid, `dossiersRh/${id}`));
+    await (lecteurRh ? ok : ko)(lire(uid, `dossiersRh/${id}`));
   });
   test(`dossiersRh — création par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
     await (permis ? ok : ko)(creer(uid, `dossiersRh/${nid('emp')}`, dossier(uid)));

@@ -114,26 +114,26 @@ test('assistant désactivé : ni lecture ni écriture', async () => {
 });
 
 // ------------------------------------------------------------------ assistant : RIEN d'autre
-test('assistant : lit son propre profil (connexion) mais pas celui des autres', async () => {
+test('assistant : lit son propre profil (connexion) ET celui des autres (lot 29, D31)', async () => {
   await ok(lire(U.assistant, `users/${U.assistant}`));
-  await ko(lire(U.assistant, `users/${U.admin}`));
+  await ok(lire(U.assistant, `users/${U.admin}`));
 });
 test('assistant : ne change ni son rôle, ni son membre, ni même sa langue', async () => {
   await ko(modifier(U.assistant, `users/${U.assistant}`, { role: 'admin', ...maj(U.assistant) }));
   await ko(modifier(U.assistant, `users/${U.assistant}`, { membre: 'douaa', ...maj(U.assistant) }));
   await ko(modifier(U.assistant, `users/${U.assistant}`, { langue: 'ar', ...maj(U.assistant) }));
 });
-test('assistant : réglages, journal et sous-collections d\'alertes refusés', async () => {
-  await ko(lire(U.assistant, 'settings/general'));
+test('assistant : réglages et journal LUS (lot 29), mais journal non écrit ; sous-collections d\'alertes refusées', async () => {
+  await ok(lire(U.assistant, 'settings/general'));
   await ko(creer(U.assistant, `journal/${nid('jrn')}`, F.journal(U.assistant)));
   await seed(`alertes/${nid('alr')}/notes/n1`, { a: 1 });
   await ko(creer(U.assistant, `alertes/${nid('alr')}/notes/n1`, { a: 2 }));
 });
-test('assistant : requêtes sur clients, argent, employés, paie, primes refusées', async () => {
+test('assistant : requêtes sur clients, argent, employés, paie, primes AUTORISÉES en lecture (lot 29, D31)', async () => {
   for (const col of ['clients', 'operations', 'encaissements', 'ventes', 'depenses', 'achatsUsd', 'mouvementsCaisse',
     'comptesPub', 'reclamations', 'services', 'employes', 'tachesPerf', 'absences', 'contratsPaie', 'avancesSalaire',
     'paieMois', 'evaluationsPrimes', 'journal', 'imports', 'users', 'offres', 'pixels', 'pubPaiements', 'chargesFixes']) {
-    await ko(getDocs(query(collection(await db(U.assistant), col))));
+    await ok(getDocs(query(collection(await db(U.assistant), col))));
   }
 });
 
@@ -225,12 +225,13 @@ test('contrôle : id hors motif ctl_, clé, visibilité équipe : refusés', asy
   await ko(creer(U.admin, P(`ctl_a_${nid('ope')}`), ctl(U.admin, { visibilite: 'equipe' })));
   await ko(creer(U.admin, P("ctl_a b"), ctl(U.admin)));
 });
-test('contrôle : un compte équipe ou assistant ne la crée pas, ne la lit pas, ne la modifie pas : refusé', async () => {
+test('contrôle : un compte équipe ou assistant ne la crée pas, ne la modifie pas ; l\'équipe ne la lit pas (l\'assistant la lit, lot 29)', async () => {
   await ko(creer(U.douaa, P(`ctl_x_${nid('ope')}`), ctl(U.douaa)));
   await ko(creer(U.assistant, P(`ctl_x_${nid('ope')}`), ctl(U.assistant)));
   const id = `ctl_y_${nid('ope')}`; await seed(P(id), ctl(U.admin));
   await ko(lire(U.douaa, P(id)));
-  await ko(lire(U.assistant, P(id)));
+  await ok(lire(U.assistant, P(id)));
+  await ko(modifier(U.assistant, P(id), { statut: 'ignoree', resoluPar: U.assistant, resoluLe: Date.now(), ...maj(U.assistant) }));
   await ko(modifier(U.douaa, P(id), { statut: 'ignoree', resoluPar: U.douaa, resoluLe: Date.now(), ...maj(U.douaa) }));
   await ko(supprimer(U.douaa, P(id)));
 });
@@ -295,7 +296,7 @@ test('requêtes : équipe filtrée sur visibilite equipe autorisée, sans filtre
   await ok(getDocs(query(collection(await db(U.douaa), 'alertes'), where('visibilite', '==', 'equipe'))));
   await ko(getDocs(query(collection(await db(U.douaa), 'alertes'))));
   await ok(getDocs(query(collection(await db(U.admin), 'alertes'))));
-  await ko(getDocs(query(collection(await db(U.assistant), 'alertes'))));
+  await ok(getDocs(query(collection(await db(U.assistant), 'alertes')))); // lot 29 : l'assistant lit tout, sans filtre
   await ko(getDocs(query(collection(await db(U.inactif), 'alertes'), where('visibilite', '==', 'equipe'))));
 });
 test('assistant : alerte sensible (visibilité admin) : créée ; l\'équipe ne la voit pas ; visibilité hors liste refusée', async () => {
@@ -307,9 +308,10 @@ test('assistant : alerte sensible (visibilité admin) : créée ; l\'équipe ne 
   const x = F.alerteAssistant(U.assistant, { visibilite: 'tous' });
   await ko(creer(U.assistant, pathAssistant(x), x));
 });
-test('assistant : ne lit pas une note admin de l\'équipe', async () => {
+test('assistant : lit une note admin de l\'équipe (lot 29), sans pouvoir la modifier', async () => {
   const id = nid('alr'); await seed(P(id), F.alerte(U.admin, { visibilite: 'admin' }));
-  await ko(lire(U.assistant, P(id)));
+  await ok(lire(U.assistant, P(id)));
+  await ko(modifier(U.assistant, P(id), { texte: 'piraté', ...maj(U.assistant) }));
 });
 
 void TODAY;
@@ -327,10 +329,11 @@ test('settings/controle : valeurs invalides ou champ inconnu : refusé', async (
   await ko(creer(U.admin, 'settings/controle', { ...CTL, seuilAssistantHeures: 500 }));
   await ko(creer(U.admin, 'settings/controle', { ...CTL, intrus: 'x' }));
 });
-test('settings/controle : équipe et assistant ne lisent ni n\'écrivent : refusé', async () => {
+test('settings/controle : l\'équipe ne lit ni n\'écrit ; l\'assistant la LIT (lot 29) mais n\'écrit jamais', async () => {
   await seed('settings/controle', CTL);
+  await ko(lire(U.douaa, 'settings/controle'));
+  await ok(lire(U.assistant, 'settings/controle'));
   for (const u of [U.douaa, U.assistant]) {
-    await ko(lire(u, 'settings/controle'));
     await ko(creer(u, 'settings/controle', CTL));
     await ko(modifier(u, 'settings/controle', { nbErreurs: 9 }));
   }

@@ -63,7 +63,7 @@ describe('Alertes et suivi (agent REST + navigateur + émulateurs)', { skip: SAU
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
-  it('agent externe : crée puis met à jour la même alerte (même clé), ne lit rien d\'autre', async () => {
+  it('agent externe : crée puis met à jour la même alerte (même clé), lit tout (lot 29) mais n\'écrit rien d\'autre', async () => {
     const { jeton, uid } = await connexionAgent('assistant@test.dz');
     const cle = 'pub.meta1.seuil';
     const url = `${docs()}/alertes/cle_${cle}`;
@@ -89,10 +89,13 @@ describe('Alertes et suivi (agent REST + navigateur + émulateurs)', { skip: SAU
     r = await agent(jeton, `${docs()}/alertes/cle_${cle2}?currentDocument.exists=false`, { method: 'PATCH',
       body: JSON.stringify({ fields: champs({ ...doc, cle: cle2, titre: 'Écart sensible', visibilite: 'admin', createdAt: Date.now(), updatedAt: Date.now() }) }) });
     assert.ok(r.ok, await r.text());
-    // 4) rien d'autre : clients, réglages, utilisateurs, et se faire passer pour l'équipe
-    assert.equal((await agent(jeton, `${docs()}/clients/cli_v`)).status, 403);
-    assert.equal((await agent(jeton, `${docs()}/settings/general`)).status, 403);
-    assert.equal((await agent(jeton, `${docs()}/users/${S.uids.admin}`)).status, 403);
+    // 4) lecture totale (lot 29, D31) mais aucune écriture ailleurs ; et se faire passer pour l'équipe : refusé
+    assert.notEqual((await agent(jeton, `${docs()}/clients/cli_v`)).status, 403);
+    assert.equal((await agent(jeton, `${docs()}/settings/general`)).status, 200);
+    assert.equal((await agent(jeton, `${docs()}/users/${S.uids.admin}`)).status, 200);
+    assert.equal((await agent(jeton, `${docs()}/clients/cli_v`, { method: 'DELETE' })).status, 403);
+    assert.equal((await agent(jeton, `${docs()}/settings/general?updateMask.fieldPaths=tauxVente`, { method: 'PATCH',
+      body: JSON.stringify({ fields: champs({ tauxVente: 1 }) }) })).status, 403);
     r = await agent(jeton, `${docs()}/alertes/cle_faux?currentDocument.exists=false`, { method: 'PATCH',
       body: JSON.stringify({ fields: champs({ ...doc, cle: 'faux', source: 'equipe' }) }) });
     assert.equal(r.status, 403);

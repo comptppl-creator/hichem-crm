@@ -76,7 +76,7 @@ describe('Observations pub (navigateur + émulateurs)', { skip: SAUTER, timeout:
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
-  it('agent externe : 404 sur un créneau libre, création, jamais d\'écrasement ni de relecture', async () => {
+  it('agent externe : 404 sur un créneau libre, création, jamais d\'écrasement ; relecture permise (lot 29)', async () => {
     const r0 = await fetch(`http://${AU}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'assistant@test.dz', password: MDP, returnSecureToken: true }) });
     const { idToken: jeton, localId: uid } = await r0.json();
@@ -87,10 +87,10 @@ describe('Observations pub (navigateur + émulateurs)', { skip: SAUTER, timeout:
     assert.equal((await agent(jeton, url)).status, 404);
     let r = await agent(jeton, `${url}?currentDocument.exists=false`, { method: 'PATCH', body: JSON.stringify({ fields: champs(o) }) });
     assert.ok(r.ok, await r.text());
-    // Même créneau renvoyé : refusé (jamais d'écrasement) ; relecture refusée ; modification refusée
+    // Même créneau renvoyé : refusé (jamais d'écrasement) ; relecture AUTORISÉE (lot 29, D31) ; modification refusée
     r = await agent(jeton, `${url}?currentDocument.exists=false`, { method: 'PATCH', body: JSON.stringify({ fields: champs({ ...o, budgetCents: 999 }) }) });
     assert.ok(!r.ok);
-    assert.equal((await agent(jeton, url)).status, 403);
+    assert.equal((await agent(jeton, url)).status, 200);
     r = await agent(jeton, `${url}?updateMask.fieldPaths=budgetCents`, { method: 'PATCH', body: JSON.stringify({ fields: champs({ budgetCents: 1 }) }) });
     assert.equal(r.status, 403);
     assert.equal((await agent(jeton, url, { method: 'DELETE' })).status, 403);

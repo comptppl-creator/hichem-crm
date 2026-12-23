@@ -90,7 +90,7 @@ describe('À valider par moi (navigateur + émulateurs)', { skip: SAUTER, timeou
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
-  it('assistant (REST) : 4 propositions en un commit chacune, doublon refusé, rien dans l\'argent, congés lisibles, aucune écriture ailleurs', async () => {
+  it('assistant (REST) : 4 propositions en un commit chacune, doublon refusé, rien dans l\'argent, tout lisible (lot 29), aucune écriture ailleurs', async () => {
     const jeton = await jetonDe('assistant@test.dz');
     assert.ok(jeton);
     const p = P(S.today);
@@ -108,15 +108,15 @@ describe('À valider par moi (navigateur + émulateurs)', { skip: SAUTER, timeou
     assert.equal((await adminGet('compteursAssistant/propositions')).n, 4);
     for (const col of ['depenses', 'encaissements', 'operations']) assert.equal((await adminList(col)).length, 0, col);
     assert.equal((await adminGet('clients/cli_nour')).soldeDzd, 20000);
-    // congés : lecture ; paie et RH : refusées
+    // congés, paie, RH, proposition et audit : LISIBLES (lot 29, D31 « Tout lire ») ; jamais modifiables ni supprimables
     assert.equal((await rest(jeton, `${docs()}/conges/cg_1`)).status, 200);
-    assert.equal((await rest(jeton, `${docs()}/dossiersRh/douaa`)).status, 403);
-    assert.equal((await rest(jeton, `${docs()}/contratsPaie/douaa`)).status, 403);
+    assert.notEqual((await rest(jeton, `${docs()}/dossiersRh/douaa`)).status, 403);
+    assert.notEqual((await rest(jeton, `${docs()}/contratsPaie/douaa`)).status, 403);
     assert.equal((await rest(jeton, `${docs()}/conges/cg_1`, { method: 'DELETE' })).status, 403);
-    // la proposition existante n'est ni lisible ni modifiable ni supprimable par l'assistant
-    assert.equal((await rest(jeton, `${docs()}/propositionsAssistant/pa_e2e-frais`)).status, 403);
+    assert.equal((await rest(jeton, `${docs()}/propositionsAssistant/pa_e2e-frais`)).status, 200);
     assert.equal((await rest(jeton, `${docs()}/propositionsAssistant/pa_e2e-frais`, { method: 'DELETE' })).status, 403);
-    assert.equal((await rest(jeton, `${docs()}/auditAssistant/pa_e2e-frais_creation`)).status, 403);
+    assert.equal((await rest(jeton, `${docs()}/auditAssistant/pa_e2e-frais_creation`)).status, 200);
+    assert.equal((await rest(jeton, `${docs()}/auditAssistant/pa_e2e-frais_creation`, { method: 'DELETE' })).status, 403);
     assert.equal((await adminList('auditAssistant')).length, 4);
   });
 

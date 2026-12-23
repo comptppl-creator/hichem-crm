@@ -139,12 +139,12 @@ test('suppression : admin seulement ; jamais l\'assistant ni l\'équipe', async 
 // ---------------------------------------------------------------------------
 // Lecture
 // ---------------------------------------------------------------------------
-test('lecture : admin et équipe lisent ; l\'assistant ne lit jamais une observation existante (même la sienne)', async () => {
+test('lecture : admin, équipe et assistant actif lisent (lot 29, D31) ; anonyme, sans profil et désactivés jamais', async () => {
   const d = observationPub(U.assistant);
   await seed(chemin(d), d);
   await ok(lire(U.admin, chemin(d)));
   await ok(lire(U.douaa, chemin(d)));
-  await ko(lire(U.assistant, chemin(d)));
+  await ok(lire(U.assistant, chemin(d)));
   for (const uid of ['anonyme', U.sansProfil, U.inactif, U.assistantInactif]) await ko(lire(uid, chemin(d)));
 });
 test('lecture : l\'assistant peut lire un id INEXISTANT (404 = créneau libre, idempotence)', async () => {
@@ -153,13 +153,14 @@ test('lecture : l\'assistant peut lire un id INEXISTANT (404 = créneau libre, i
   await ko(lire(U.assistantInactif, chemin(d)));
   await ko(lire('anonyme', chemin(d)));
 });
-test('requêtes : équipe et admin (historique d\'un sponsor) ; assistant et anonyme refusés', async () => {
+test('requêtes : équipe, admin et assistant (lot 29) autorisés ; anonyme et assistant désactivé refusés', async () => {
   const d = observationPub(U.assistant);
   await seed(chemin(d), d);
   const q = async (uid) => query(collection(await db(uid), 'observationsPub'), where('sponsorId', '==', d.sponsorId));
   await ok(getDocs(await q(U.douaa)));
   await ok(getDocs(await q(U.admin)));
-  await ko(getDocs(await q(U.assistant)));
+  await ok(getDocs(await q(U.assistant)));
   await ko(getDocs(await q('anonyme')));
-  await ko(getDocs(query(collection(await db(U.assistant), 'observationsPub'), where('source', '==', 'assistant'))));
+  await ko(getDocs(await q(U.assistantInactif)));
+  await ok(getDocs(query(collection(await db(U.assistant), 'observationsPub'), where('source', '==', 'assistant'))));
 });

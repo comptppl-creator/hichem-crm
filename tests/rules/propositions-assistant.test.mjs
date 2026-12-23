@@ -196,14 +196,14 @@ test('refusé : seul le rôle assistant actif propose (équipe, admin, désactiv
   await ko(proposer('anonyme', 'frais'));
 });
 
-test('assistant : ne lit ni ne modifie ni ne supprime une proposition existante ; lit un id libre ; aucune requête', async () => {
+test('assistant : LIT une proposition existante, un id libre et la liste (lot 29, D31) ; ne modifie ni ne supprime jamais', async () => {
   const id = await semerProp('frais');
-  await ko(lire(U.assistant, `propositionsAssistant/${id}`));
+  await ok(lire(U.assistant, `propositionsAssistant/${id}`));
   await ok(lire(U.assistant, `propositionsAssistant/pa_${cle('libre')}`));
   await ko(modifier(U.assistant, `propositionsAssistant/${id}`, { motif: 'changé' }));
   await ko(supprimer(U.assistant, `propositionsAssistant/${id}`));
-  await ko(getDocs(collection(await db(U.assistant), 'propositionsAssistant')));
-  await ko(getDocs(query(collection(await db(U.assistant), 'propositionsAssistant'), where('statut', '==', 'a_valider'))));
+  await ok(getDocs(collection(await db(U.assistant), 'propositionsAssistant')));
+  await ok(getDocs(query(collection(await db(U.assistant), 'propositionsAssistant'), where('statut', '==', 'a_valider'))));
 });
 
 test('compteur : l\'assistant le lit, ne le recule ni ne le fixe seul, ne le supprime pas ; l\'admin le recale ; l\'équipe rien', async () => {
@@ -282,15 +282,16 @@ test('équipe : ne lit, ne requête, ne décide, ne supprime aucune proposition 
 // ---------------------------------------------------------------------------
 // Journal d'audit
 // ---------------------------------------------------------------------------
-test('audit : admin seul lit ; personne ne modifie ni ne supprime ; jamais d\'entrée isolée ou incohérente', async () => {
+test('audit : admin et assistant (lot 29) lisent, l\'équipe non ; personne ne modifie ni ne supprime ; jamais d\'entrée isolée ou incohérente', async () => {
   await poserCompteur(0);
   const id = await proposer(U.assistant, 'frais');
   const chemin = `auditAssistant/${id}_creation`;
   await ok(lire(U.admin, chemin));
   await ok(getDocs(collection(await db(U.admin), 'auditAssistant')));
-  await ko(lire(U.assistant, chemin));
+  await ok(lire(U.assistant, chemin));
   await ko(lire(U.douaa, chemin));
-  await ko(getDocs(collection(await db(U.assistant), 'auditAssistant')));
+  await ok(getDocs(collection(await db(U.assistant), 'auditAssistant')));
+  await ko(getDocs(collection(await db(U.douaa), 'auditAssistant')));
   await ko(modifier(U.admin, chemin, { motif: 'x' }));
   await ko(supprimer(U.admin, chemin));
   await ko(supprimer(U.assistant, chemin));
@@ -336,15 +337,21 @@ test('paieAssistant refusé : salaire de base / prime en plus, id différent, au
   await ko(creer(U.admin, `paieAssistant/${id}`, proj(U.admin, id, { nom: '' })));
 });
 
-test('paie et RH restent fermés à l\'assistant : dossiersRh, contratsPaie, paieMois, avances, primes évaluées, employés', async () => {
+test('paie et RH : l\'assistant les LIT (lot 29, D31) mais n\'y écrit jamais ; l\'équipe n\'y a toujours aucun accès', async () => {
   await seed('dossiersRh/douaa', { poste: 'x', droitAnnuel: 30 });
   await seed('contratsPaie/douaa', F.contratPaie(U.admin));
-  for (const chemin of ['dossiersRh/douaa', 'contratsPaie/douaa', 'paieMois/2026-12', 'avancesSalaire/x', 'evaluationsPrimes/2026-12', 'employes/douaa']) {
-    await ko(lire(U.assistant, chemin));
+  for (const chemin of ['dossiersRh/douaa', 'contratsPaie/douaa', 'paieMois/2026-12', 'avancesSalaire/x', 'evaluationsPrimes/2026-12']) {
+    await seed(chemin, { a: 1 });
+    await ok(lire(U.assistant, chemin));
+    await ko(lire(U.douaa, chemin));
+    await ko(creer(U.assistant, `${chemin}x`, { a: 2 }));
+    await ko(modifier(U.assistant, chemin, { a: 3 }));
+    await ko(supprimer(U.assistant, chemin));
   }
   for (const col of ['dossiersRh', 'contratsPaie', 'paieMois', 'depenses', 'encaissements', 'clients']) {
-    await ko(getDocs(collection(await db(U.assistant), col)));
+    await ok(getDocs(collection(await db(U.assistant), col)));
   }
+  for (const col of ['dossiersRh', 'contratsPaie', 'paieMois']) await ko(getDocs(collection(await db(U.douaa), col)));
 });
 
 const conge = (uid) => ({ employeId: 'douaa', type: 'annuel', du: '2026-03-01', au: '2026-03-05', jours: 5, note: '', source: 'app',

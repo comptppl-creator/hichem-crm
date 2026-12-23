@@ -33,18 +33,22 @@ test('get d\'une projection ACTIVE : autorisé pour anonyme, assistant, sans pro
   const c = await actifSeme();
   for (const uid of ['anonyme', U.assistant, U.sansProfil, U.inactif, U.douaa, U.admin]) await ok(lire(uid, pub(c)));
 });
-test('get d\'une projection RÉVOQUÉE : refusé pour anonyme, assistant, sans profil, désactivé ; équipe et admin la voient', async () => {
+test('get d\'une projection RÉVOQUÉE : refusé pour anonyme, sans profil, désactivés ; équipe, admin et assistant actif (lot 29) la voient', async () => {
   const c = await revoqueSeme();
-  for (const uid of ['anonyme', U.assistant, U.sansProfil, U.inactif]) await ko(lire(uid, pub(c)));
+  for (const uid of ['anonyme', U.sansProfil, U.inactif, U.assistantInactif]) await ko(lire(uid, pub(c)));
+  await ok(lire(U.assistant, pub(c)));
   await ok(lire(U.douaa, pub(c)));
   await ok(lire(U.admin, pub(c)));
 });
-test('get d\'un code INEXISTANT : même refus que révoqué (aucune fuite) pour anonyme et assistant', async () => {
-  for (const uid of ['anonyme', U.assistant]) await ko(lire(uid, pub(genererCode())));
+test('get d\'un code INEXISTANT : même refus que révoqué pour anonyme et désactivés ; l\'assistant actif (lot 29) lit un document absent sans erreur de droit', async () => {
+  for (const uid of ['anonyme', U.assistantInactif]) await ko(lire(uid, pub(genererCode())));
+  await ok(lire(U.assistant, pub(genererCode())));
 });
-test('list interdit à TOUS : collection entière, filtre actif, filtre par nom, limite 1', async () => {
+test('list interdit à tous SAUF l\'assistant actif (lot 29, D31) : collection entière, filtre actif, filtre par nom, limite 1', async () => {
   await actifSeme();
-  for (const uid of ['anonyme', U.assistant, U.sansProfil, U.douaa, U.admin]) {
+  await ok(getDocs(query(collection(await db(U.assistant), 'trackingPublic'))));
+  await ko(getDocs(query(collection(await db(U.assistantInactif), 'trackingPublic'))));
+  for (const uid of ['anonyme', U.sansProfil, U.douaa, U.admin]) {
     const col = collection(await db(uid), 'trackingPublic');
     await ko(getDocs(query(col)));
     await ko(getDocs(query(col, where('actif', '==', true))));
@@ -161,8 +165,10 @@ test('lien : l\'équipe crée lien + projection dans le même lot ; lecture équ
   await ok(lot(U.douaa, [[pub(c), projection()], [lien(id), docLien(U.douaa, c)]]));
   await ok(lire(U.douaa, lien(id)));
   await ok(lire(U.admin, lien(id)));
-  for (const uid of ['anonyme', U.assistant, U.sansProfil, U.inactif]) await ko(lire(uid, lien(id)));
-  for (const uid of ['anonyme', U.assistant]) await ko(getDocs(query(collection(await db(uid), 'trackingLiens'))));
+  await ok(lire(U.assistant, lien(id))); // lot 29 : l'assistant lit aussi les liens secrets (risque résiduel, §25)
+  for (const uid of ['anonyme', U.sansProfil, U.inactif, U.assistantInactif]) await ko(lire(uid, lien(id)));
+  await ok(getDocs(query(collection(await db(U.assistant), 'trackingLiens'))));
+  await ko(getDocs(query(collection(await db('anonyme'), 'trackingLiens'))));
 });
 test('lien : `get` équipe autorisé, `list` équipe REFUSÉ (aucune récupération de tous les codes), `list` admin autorisé', async () => {
   const id = await clientSeme();

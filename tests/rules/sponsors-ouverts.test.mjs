@@ -45,9 +45,10 @@ async function preparer(over = {}, { client = {} } = {}) {
 // ------------------------------------------------------------------ matrice des rôles
 for (const role of ROLES) {
   const permis = role === 'equipe' || role === 'admin';
-  test(`sponsorsOuverts — lecture par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
+  const lecteur = permis || role === 'assistant'; // lot 29 (D31) : l'assistant actif lit tout (jamais d'écriture)
+  test(`sponsorsOuverts — lecture par ${role} : ${lecteur ? 'autorisée' : 'refusée'}`, async () => {
     const { sid } = await preparer();
-    await (permis ? ok : ko)(lire(ROLE_UID[role], PS(sid)));
+    await (lecteur ? ok : ko)(lire(ROLE_UID[role], PS(sid)));
   });
   test(`sponsorsOuverts — création par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
     const cid = nid('cli_so');
@@ -55,10 +56,10 @@ for (const role of ROLES) {
     const uid = ROLE_UID[role];
     await (permis ? ok : ko)(creer(uid, PS(nid('so')), sponsorDoc(uid, cid, { debut: TODAY, paliers: [palier(uid, TODAY)] })));
   });
-  test(`lignesSponsorOuvert — lecture par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
+  test(`lignesSponsorOuvert — lecture par ${role} : ${lecteur ? 'autorisée' : 'refusée'}`, async () => {
     const { sid, cid } = await preparer();
     await seed(PL(sid, HIER), ligneDoc(U.douaa, sid, cid, HIER));
-    await (permis ? ok : ko)(lire(ROLE_UID[role], PL(sid, HIER)));
+    await (lecteur ? ok : ko)(lire(ROLE_UID[role], PL(sid, HIER)));
   });
 }
 test('requêtes : équipe oui (statut in, clientId ==, sponsorId ==), anonyme non', async () => {

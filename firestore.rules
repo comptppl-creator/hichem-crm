@@ -6,8 +6,13 @@ rules_version = '2';
 //
 // Principes :
 //  - Rien sans connexion ET sans profil users/{uid} actif.
-//  - Deux rôles : 'admin' (tout) et 'equipe' (travail quotidien).
+//  - Trois rôles : 'admin' (tout), 'equipe' (travail quotidien) et 'assistant' (agent externe).
 //  - L'équipe ne touche ni aux réglages, ni à la paie, ni aux rôles.
+//  - Lot 29 (D31, décision du dirigeant « Tout lire ») : l'assistant ACTIF LIT toutes les collections (get et list,
+//    via estAssistant(), uniquement dans des clauses de lecture). Son ÉCRITURE ne change pas : alertes, observations
+//    pub, campagnes pub, état des demandes d'actualisation, propositions « à valider » (création seule). Jamais de
+//    modification ni de suppression ailleurs ; rien sur l'argent, les profils, les rôles ou les règles.
+//    Désactivé (Réglages › Utilisateurs › Actif : non) = plus aucun droit, effet immédiat.
 //  - Personne ne peut se donner un rôle ; le premier admin est créé depuis la
 //    console Firebase (voir ARCHITECTURE.md §4.3 « Amorçage »).
 //  - Instants = entiers en millisecondes (UTC) ; dates métier = 'AAAA-MM-JJ'.
@@ -29,6 +34,11 @@ service cloud.firestore {
     function estEquipe() { return actif() && profil().get('role', '') in ['admin', 'equipe']; }
     // Rôle du compte s'il est actif, sinon '' (à passer en paramètre : évalué une seule fois).
     function roleActif() { return actif() ? profil().get('role', '') : ''; }
+    // Lot 29 (D31) : l'assistant ACTIF LIT toutes les collections (get ET list), décision du dirigeant « Tout lire ».
+    // Cette fonction n'apparaît QUE dans des clauses `allow read` / `allow get` / `allow list` : elle ne donne jamais le
+    // moindre droit d'écriture (les écritures de l'assistant restent celles, nominatives, de ses blocs). Un assistant
+    // désactivé (ou dont le profil n'existe plus) n'a plus aucun droit : `actif()` est faux.
+    function estAssistant() { return actif() && profil().get('role', '') == 'assistant'; }
     function monMembre() { return profil().get('membre', null); }
 
     // ---------------------------------------------------------------------
@@ -118,7 +128,7 @@ service cloud.firestore {
           && d.langue in ['fr', 'ar'];
     }
     match /users/{uid} {
-      allow read: if estEquipe() || (connecte() && request.auth.uid == uid);
+      allow read: if estEquipe() || (connecte() && request.auth.uid == uid) || estAssistant();
       // Seul un admin crée un profil, jamais le sien (anti auto-promotion).
       allow create: if estAdmin() && uid != request.auth.uid && userValide(nouv())
                     && nouv().createdBy == request.auth.uid;
@@ -138,6 +148,8 @@ service cloud.firestore {
     // =====================================================================
     match /settings/{docId} {
       allow get: if estEquipe() && docId != 'controle';
+      // Lot 29 : l'assistant lit tous les réglages (get et liste, settings/controle compris) ; jamais d'écriture.
+      allow get, list: if estAssistant();
       // La liste de la collection est réservée à l'admin (elle contiendrait settings/controle) ; l'app ne lit que settings/general.
       allow list: if estAdmin();
       // settings/controle (supervision admin) : lu et écrit par l'admin seul, champs facultatifs bornés.
@@ -179,7 +191,7 @@ service cloud.firestore {
           && d.keys().size() <= 30;
     }
     match /clients/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && clientValide(nouv()) && metaCreationSelonSource()
                     && (estAdmin() || (nouv().soldeOuvertureDzd == 0 && nouv().soldeDzd == 0));
       // Le solde (cache) est mis à jour par les transactions métier ; le solde d'ouverture est admin.
@@ -192,7 +204,7 @@ service cloud.firestore {
     // offres/{id}
     // =====================================================================
     match /offres/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create, update: if estAdmin() && texteRequis(nouv().nom, 80) && entierPos(nouv().prixDzd)
                             && entierPos(nouv().budgetUsdCents)
                             && nouv().dureeJours is int && nouv().dureeJours >= 1 && nouv().dureeJours <= 365
@@ -343,7 +355,7 @@ service cloud.firestore {
                   && (monMembre() == null || d.verifiePar == monMembre())));
     }
     match /operations/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if opCreation(roleActif(), nouv());
       allow update: if opMaj(roleActif(), nouv(), anc());
       allow delete: if estAdmin();
@@ -365,7 +377,7 @@ service cloud.firestore {
           && idOuNull(d.operationId) && texte(d.note, 300);
     }
     match /encaissements/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && encaissementValide(nouv())
                     && metaCreationSelonSource() && dateOuverte(nouv().date);
       allow update: if estAdmin() && encaissementValide(nouv()) && metaMaj() && dateMajOuverte('date');
@@ -376,7 +388,7 @@ service cloud.firestore {
     // ventes/{id} — ventes hors sponsoring (studio, shooting, autre)
     // =====================================================================
     match /ventes/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && metaCreationSelonSource()
                     && texteRequis(nouv().clientId, 128) && estJour(nouv().date)
                     && nouv().type in ['studio', 'shooting', 'autre']
@@ -407,7 +419,7 @@ service cloud.firestore {
           && (!(d.categorie in CATEGORIES_PAIE()) || (d.employeId != null && d.periode != null));
     }
     match /depenses/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && depenseValide(nouv()) && metaCreationSelonSource()
                     && dateOuverte(nouv().date)
                     // Équipe : hors paie, et jamais rattachée à une avance ni à une charge fixe (admin)
@@ -421,7 +433,7 @@ service cloud.firestore {
     // achatsUsd/{id} — achats de dollars / USDT (admin)
     // =====================================================================
     match /achatsUsd/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estAdmin() && sourceValide() && metaCreationSelonSource()
                     && estJour(nouv().date) && dateOuverte(nouv().date)
                     && entierStrict(nouv().usdCents) && taux(nouv().taux)
@@ -438,7 +450,7 @@ service cloud.firestore {
     // mouvementsCaisse/{id} — ajustements et transferts (admin)
     // =====================================================================
     match /mouvementsCaisse/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estAdmin() && sourceValide() && metaCreationSelonSource()
                     && estJour(nouv().date) && dateOuverte(nouv().date)
                     && texteRequis(nouv().motif, 200)
@@ -455,7 +467,7 @@ service cloud.firestore {
     // chargesFixes/{id} (admin)
     // =====================================================================
     match /chargesFixes/{id} {
-      allow read: if estAdmin();
+      allow read: if estAdmin() || estAssistant();
       allow write: if estAdmin();
     }
 
@@ -463,7 +475,7 @@ service cloud.firestore {
     // comptesPub/{id}, pubPaiements/{id}, pixels/{id}
     // =====================================================================
     match /comptesPub/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create, delete: if estAdmin();
       allow update: if estAdmin()
                     || (estEquipe() && metaMaj()
@@ -474,7 +486,7 @@ service cloud.firestore {
                         && ms(nouv().soldeMisAJourLe));
     }
     match /pubPaiements/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && metaCreation() && texteRequis(nouv().comptePubId, 128)
                     && estJour(nouv().date) && entierStrict(nouv().usdCents)
                     && texte(nouv().get('note', ''), 300) && nouv().keys().size() <= 12;
@@ -482,7 +494,7 @@ service cloud.firestore {
       allow delete: if estAdmin();
     }
     match /pixels/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create, update: if estEquipe() && texteRequis(nouv().nom, 80)
                             && nouv().idPixel is string && nouv().idPixel.matches('^[A-Za-z0-9]{8,32}$')
                             && nouv().plateforme in ['meta', 'tiktok']
@@ -504,7 +516,7 @@ service cloud.firestore {
     }
     function confirmationInchangee() { return confirmationDe(nouv()) == confirmationDe(anc()); }
     match /services/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && metaCreation()
                     && estJour(nouv().jour) && nouv().membre in EXECUTANTS()
                     && id == nouv().jour + '_' + nouv().membre
@@ -553,7 +565,7 @@ service cloud.firestore {
               ? (d.get('plateforme', null) != null || d.get('comptePubId', null) != null)
               : texteRequis(d.get('clientId', null), 128));
       }
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && metaCreation() && champsSignalement(nouv())
                     && estJour(nouv().date) && texteRequis(nouv().motif, 300)
                     && nouv().statut == 'ouverte'
@@ -577,15 +589,15 @@ service cloud.firestore {
     // Équipe : fiches, tâches, absences (lecture équipe, écriture admin)
     // =====================================================================
     match /employes/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow write: if estAdmin();
     }
     match /tachesPerf/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow write: if estAdmin();
     }
     match /absences/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow write: if estAdmin();
     }
 
@@ -593,13 +605,16 @@ service cloud.firestore {
     // Paie : strictement admin (lecture comprise)
     // =====================================================================
     match /contratsPaie/{id} {
-      allow read, write: if estAdmin();
+      allow read: if estAdmin() || estAssistant();   // lot 29 : l'assistant LIT (jamais d'écriture)
+      allow write: if estAdmin();
     }
     match /avancesSalaire/{id} {
-      allow read, write: if estAdmin();
+      allow read: if estAdmin() || estAssistant();   // lot 29 : l'assistant LIT (jamais d'écriture)
+      allow write: if estAdmin();
     }
     match /paieMois/{mois} {
-      allow read, write: if estAdmin();
+      allow read: if estAdmin() || estAssistant();   // lot 29 : l'assistant LIT (jamais d'écriture)
+      allow write: if estAdmin();
     }
 
     // =====================================================================
@@ -620,7 +635,7 @@ service cloud.firestore {
               || (d.etat == 'valide' && d.resultat is map && ms(d.valideLe) && d.valideParUid == request.auth.uid));
     }
     match /evaluationsPrimes/{mois} {
-      allow read: if estAdmin();
+      allow read: if estAdmin() || estAssistant();
       allow create: if estAdmin() && evaluationValide(mois, nouv()) && metaCreation();
       allow update: if estAdmin() && evaluationValide(mois, nouv()) && metaMaj()
                     && (anc().etat == 'brouillon'
@@ -634,7 +649,7 @@ service cloud.firestore {
     // journal/{id} — traces (ajout seul)
     // =====================================================================
     match /journal/{id} {
-      allow read: if estAdmin();
+      allow read: if estAdmin() || estAssistant();
       allow create: if estEquipe() && nouv().uid == request.auth.uid && ms(nouv().ts)
                     && texteRequis(nouv().action, 60) && nouv().keys().size() <= 8;
       allow update, delete: if false;
@@ -644,7 +659,8 @@ service cloud.firestore {
     // imports/{id} — rapports d'import de l'ancien CRM (admin)
     // =====================================================================
     match /imports/{id} {
-      allow read, write: if estAdmin();
+      allow read: if estAdmin() || estAssistant();
+      allow write: if estAdmin();
     }
 
     // =====================================================================
@@ -739,7 +755,7 @@ service cloud.firestore {
           );
     }
     match /sponsorsOuverts/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && soValide(nouv()) && metaCreation()
                     && nouv().enregistrePar == request.auth.uid
                     && nouv().statut == 'actif' && nouv().fin == null
@@ -768,7 +784,7 @@ service cloud.firestore {
           && l.jour >= s.debut && (s.fin == null || l.jour <= s.fin);
     }
     match /lignesSponsorOuvert/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       // Une ligne par jour TERMINÉ (heure serveur), id déterministe : deux téléphones ne facturent jamais deux fois.
       allow create: if estEquipe() && metaCreation()
                     && nouv().keys().hasAll(CHAMPS_LIGNE_SO()) && nouv().keys().hasOnly(CHAMPS_LIGNE_SO())
@@ -808,7 +824,7 @@ service cloud.firestore {
           && (d.get('droitAnnuel', null) == null || (d.droitAnnuel is int && d.droitAnnuel >= 0 && d.droitAnnuel <= 365));
     }
     match /dossiersRh/{employeId} {
-      allow read: if estAdmin();
+      allow read: if estAdmin() || estAssistant();
       allow create: if estAdmin() && dossierRhValide(nouv()) && metaCreation();
       allow update: if estAdmin() && dossierRhValide(nouv()) && metaMaj();
       allow delete: if false;
@@ -826,9 +842,8 @@ service cloud.firestore {
           && texte(d.get('note', ''), 120);
     }
     match /conges/{id} {
-      allow read: if estAdmin();
-      // Lot 24 (D27) : le compte assistant LIT les demandes de congé (rappels) ; il n'y écrit jamais. L'équipe : rien.
-      allow read: if roleActif() == 'assistant';
+      // Lot 24 (D27) puis lot 29 : le compte assistant LIT les congés (rappels) ; il n'y écrit jamais. L'équipe : rien.
+      allow read: if estAdmin() || estAssistant();
       allow create: if estAdmin() && congeValide(nouv()) && metaCreation();
       allow update: if estAdmin() && congeValide(nouv()) && metaMaj();
       allow delete: if estAdmin();
@@ -836,8 +851,8 @@ service cloud.firestore {
 
     // =====================================================================
     // alertes/{id} — Alertes et suivi (ARCHITECTURE « Alertes et suivi »). Notes de l'équipe (source 'equipe') et
-    // alertes du compte « assistant » (agent externe, source 'assistant'). Le rôle 'assistant' ne lit
-    // et n'écrit QUE cette collection (toutes les autres exigent estEquipe()/estAdmin()).
+    // alertes du compte « assistant » (agent externe, source 'assistant'). Lot 29 : l'assistant les LIT toutes ;
+    // il n'écrit que les siennes (source 'assistant').
     //  - assistant : crée/met à jour SES alertes ; id = 'cle_' + cle (même clé = même alerte) ;
     //    jamais d'alerte d'une autre source ; jamais de suppression.
     //  - équipe : lit, crée des notes, change l'état de toute alerte, modifie le contenu des notes.
@@ -879,10 +894,10 @@ service cloud.firestore {
     function alerteActive(d) { return d.statut in ['nouvelle', 'en_cours', 'confirmee', 'ouvert']; }
     // Lecture : admin tout ; équipe seulement visibilite 'equipe' ; assistant les siennes + celles de l'équipe.
     // (resource == null : document absent → lecture permise, pour que l'agent sache qu'une clé est libre.)
+    // Lot 29 (D31) : l'assistant lit TOUTES les alertes (visibilité 'admin' et contrôle interne compris), requêtes sans filtre.
     function alerteLisible(role, r) {
-      return role == 'admin'
-          || (role == 'equipe' && (r == null || r.data.visibilite == 'equipe'))
-          || (role == 'assistant' && (r == null || r.data.visibilite == 'equipe' || r.data.source == 'assistant'));
+      return role in ['admin', 'assistant']
+          || (role == 'equipe' && (r == null || r.data.visibilite == 'equipe'));
     }
     // Qui règle : tracé au nom du compte connecté, à l'instant présent.
     function alerteResolutionTracee(ch, d) {
@@ -926,8 +941,7 @@ service cloud.firestore {
     //  - Création SEULE par l'assistant (source 'assistant') ou l'admin (source 'admin') ; id déterministe
     //    sponsorId + '_' + créneau (heure d'Alger) ; collecte dans les 2 h du créneau, jamais dans le futur.
     //  - HISTORIQUE : jamais modifié (personne) ; suppression admin seulement.
-    //  - Lecture : admin + équipe (données publicitaires seulement, aucun secret) ; l'assistant ne lit qu'un id
-    //    INEXISTANT (réponse 404 = créneau libre), jamais une observation existante ; aucune requête.
+    //  - Lecture : admin, équipe et assistant (lot 29 : get et liste ; l'id inexistant = 404 = créneau libre).
     // =====================================================================
     function CHAMPS_OBS() {
       return ['sponsorId', 'sponsorType', 'plateforme', 'comptePubId', 'compteExterne', 'campagneId', 'annonceId',
@@ -979,8 +993,8 @@ service cloud.firestore {
       return role in ['assistant', 'admin'] && d.get('source', '') == role && obsValide(id, d);
     }
     match /observationsPub/{id} {
-      allow get: if estEquipe() || (roleActif() == 'assistant' && resource == null);
-      allow list: if estEquipe();
+      // Lot 29 (D31) : l'assistant lit toute observation existante (get et liste) ; l'id inexistant reste lisible (404 = créneau libre).
+      allow get, list: if estEquipe() || estAssistant();
       allow create: if obsCreation(roleActif(), id, nouv());
       allow update: if false;
       allow delete: if estAdmin();
@@ -1007,7 +1021,7 @@ service cloud.firestore {
           && d.campagnes is list && d.campagnes.size() <= 200;
     }
     match /campagnesPub/{id} {
-      allow read: if estEquipe() || roleActif() == 'assistant';
+      allow read: if estEquipe() || estAssistant();
       allow create, update: if roleActif() in ['admin', 'assistant'] && campagnesPubValide(id, nouv());
       allow delete: if estAdmin();
     }
@@ -1100,7 +1114,7 @@ service cloud.firestore {
           && (n.date == a.date || a.statut == 'annule' || rdvRetireDe(id, a.date));
     }
     match /rdvStudio/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if rdvCreation(roleActif(), id, nouv());
       allow update: if rdvMaj(roleActif(), id, nouv(), anc());
       allow delete: if estAdmin() && anc().versements.size() == 0 && anc().venteId == null
@@ -1113,7 +1127,7 @@ service cloud.firestore {
           && d.updatedBy == request.auth.uid && ms(d.updatedAt);
     }
     match /rdvStudioJours/{jour} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && estJour(jour) && jourStudioValide(nouv()) && nouv().creneaux.size() <= 1;
       allow update: if estEquipe() && jourStudioValide(nouv()) && nouv().creneaux.size() <= 48
                     && nouv().creneaux.diff(anc().creneaux).affectedKeys().size() <= 1
@@ -1133,7 +1147,7 @@ service cloud.firestore {
       return role in ['admin', 'equipe'] && shootingValide(n) && metaMaj() && studioMaj(role == 'admin', n, a);
     }
     match /shootingsStudio/{id} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && metaCreationSelonSource() && shootingValide(nouv())
                     && nouv().venteId == null && versementsCreation(nouv());
       allow update: if shootingMaj(roleActif(), nouv(), anc());
@@ -1142,7 +1156,7 @@ service cloud.firestore {
 
     // Réglages du studio (heures d'ouverture, durée par défaut, un seul rendez-vous par jour).
     match /studioReglages/{docId} {
-      allow read: if estEquipe();
+      allow read: if estEquipe() || estAssistant();
       allow write: if estAdmin() && docId == 'general'
                    && nouv().keys().hasOnly(['ouverture', 'fermeture', 'dureeDefautMin', 'unParJour', 'updatedAt', 'updatedBy'])
                    && estHeure(nouv().ouverture) && estHeure(nouv().fermeture) && nouv().fermeture > nouv().ouverture
@@ -1155,11 +1169,11 @@ service cloud.firestore {
     // Portail « Tracking client » (lot 19, ARCHITECTURE « Portail Tracking client », D24).
     //  - trackingPublic/{code} : projection destinée au client (liste blanche stricte, core/tracking.projeterPourClient).
     //    Lecture par `get` SEULEMENT, par n'importe qui (même sans compte) et seulement si elle est active ;
-    //    `list` interdit à TOUS (aucune énumération ni requête par champ) ; code = 128 bits aléatoires (≥ 22 car.).
+    //    `list` interdit à TOUS (aucune énumération publique ni requête par champ) SAUF l'assistant actif (lot 29, D31) ; code = 128 bits aléatoires (≥ 22 car.).
     //    Écriture : équipe et admin ; seul l'admin révoque (actif → false, contenu vidé) ; une révocation est DÉFINITIVE
     //    (renouveler = nouveau code) ; suppression interdite à TOUS : la projection révoquée sert de pierre tombale.
-    //  - trackingLiens/{clientId} : correspondance client → code (jamais dans le document public) ; `get` équipe et admin,
-    //    `list` admin seulement (un employé ne récupère pas tous les codes d'un coup) ; suppression admin seulement si la
+    //  - trackingLiens/{clientId} : correspondance client → code (jamais dans le document public) ; `get` équipe, admin et assistant,
+    //    `list` admin et assistant (lot 29) seulement (un employé ne récupère pas tous les codes d'un coup) ; suppression admin seulement si la
     //    projection associée est révoquée ou inexistante (jamais de projection active orpheline).
     //  Aucun rate limiting possible ici : la protection d'un lien repose sur l'entropie du code. Les règles ne vérifient que
     //  la FORME du code ; son entropie (128 bits) dépend de l'application (core/tracking.genererCode), pas des règles.
@@ -1196,8 +1210,9 @@ service cloud.firestore {
     }
     match /trackingPublic/{code} {
       // `resource == null` (code inexistant) et révoqué : même refus, aucune différence observable.
-      allow get: if (resource != null && resource.data.get('actif', false) == true) || estEquipe();
-      allow list: if false;
+      allow get: if (resource != null && resource.data.get('actif', false) == true) || estEquipe() || estAssistant();
+      // Lot 29 (D31) : seul l'assistant actif liste ces projections (aucun autre rôle, ni anonyme : aucune énumération publique).
+      allow list: if estAssistant();
       allow create: if estEquipe() && code.matches(reCodeTracking()) && trackingValide(nouv()) && nouv().actif == true;
       allow update: if estEquipe() && trackingValide(nouv()) && anc().actif == true
                     && (nouv().actif == true || estAdmin());
@@ -1222,8 +1237,8 @@ service cloud.firestore {
           || !existsAfter(cheminTrPublic(a.code)) || getAfter(cheminTrPublic(a.code)).data.actif == false;
     }
     match /trackingLiens/{clientId} {
-      allow get: if estEquipe();
-      allow list: if estAdmin();
+      allow get: if estEquipe() || estAssistant();
+      allow list: if estAdmin() || estAssistant();   // lot 29 : l'assistant voit les codes secrets (risque résiduel, ARCHITECTURE §25)
       allow create: if estEquipe() && lienTrValide(nouv()) && nouv().actif == true
                     && exists(cheminClient(clientId)) && lienTrPublie(nouv());
       allow update: if estEquipe() && lienTrValide(nouv()) && lienTrPublie(nouv()) && ancienTrRevoque(nouv(), anc())
@@ -1266,7 +1281,7 @@ service cloud.firestore {
           && (n.get('message', null) == null || texte(n.message, 300));
     }
     match /demandesActualisation/{id} {
-      allow get, list: if estEquipe() || roleActif() == 'assistant';
+      allow get, list: if estEquipe() || estAssistant();
       allow create: if estEquipe() && demandeActCreation(id, nouv());
       allow update: if demandeActMaj(roleActif(), nouv(), anc());
       allow delete: if false;
@@ -1355,9 +1370,8 @@ service cloud.firestore {
                && existsAfter(cheminAuditProp(id + '_refus'))));
     }
     match /propositionsAssistant/{id} {
-      allow read: if estAdmin();
-      // L'assistant ne lit qu'un id INEXISTANT (404 = clé libre), jamais une proposition existante ; aucune requête.
-      allow get: if roleActif() == 'assistant' && resource == null;
+      allow read: if estAdmin() || estAssistant();
+      // Lot 29 (D31) : l'assistant lit aussi les propositions existantes (get et liste) ; il ne les modifie jamais.
       allow create: if roleActif() == 'assistant' && propCreation(id, nouv());
       allow update: if estAdmin() && propDecision(id, nouv(), anc());
       allow delete: if false;
@@ -1369,8 +1383,9 @@ service cloud.firestore {
           && d.dernier is string && d.dernier.matches('^pa_[A-Za-z0-9_-]{1,100}$');
     }
     match /compteursAssistant/{docId} {
-      allow get: if docId == 'propositions' && (estAdmin() || roleActif() == 'assistant');
-      allow list: if false;
+      allow get: if docId == 'propositions' && estAdmin();
+      // Lot 29 (D31) : l'assistant lit tous les documents et la liste (la liste reste refusée à tous les autres).
+      allow get, list: if estAssistant();
       allow create, update: if docId == 'propositions' && compteurPropValide(nouv())
                             && (estAdmin()
                                 || (roleActif() == 'assistant'
@@ -1400,7 +1415,7 @@ service cloud.firestore {
                && get(cheminProp(d.propositionId)).data.statut == 'a_valider' && apres.data.statut == 'refusee'));
     }
     match /auditAssistant/{id} {
-      allow read: if estAdmin();
+      allow read: if estAdmin() || estAssistant();
       allow create: if auditPropValide(id, nouv()) && auditPropCoherent(roleActif(), nouv());
       allow update, delete: if false;
     }
@@ -1420,7 +1435,7 @@ service cloud.firestore {
           && d.publieLe == request.time && d.publiePar == request.auth.uid;
     }
     match /paieAssistant/{employeId} {
-      allow read: if estAdmin() || roleActif() == 'assistant';
+      allow read: if estAdmin() || estAssistant();
       allow create, update: if estAdmin() && paieAssistantValide(employeId, nouv());
       allow delete: if estAdmin();
     }

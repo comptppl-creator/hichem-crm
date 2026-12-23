@@ -19,9 +19,10 @@ const P = (m) => `evaluationsPrimes/${m}`;
 // ------------------------------------------------------------------ lecture / matrice des rôles
 for (const role of ROLES) {
   const permis = role === 'admin';
-  test(`evaluationsPrimes — lecture par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
+  const lecteur = permis || role === 'assistant'; // lot 29 (D31) : l'assistant actif lit tout
+  test(`evaluationsPrimes — lecture par ${role} : ${lecteur ? 'autorisée' : 'refusée'}`, async () => {
     const m = moisUnique(); await seed(P(m), valide(U.admin, m));
-    await (permis ? ok : ko)(lire(ROLE_UID[role], P(m)));
+    await (lecteur ? ok : ko)(lire(ROLE_UID[role], P(m)));
   });
   test(`evaluationsPrimes — création par ${role} : ${permis ? 'autorisée' : 'refusée'}`, async () => {
     const m = moisUnique();

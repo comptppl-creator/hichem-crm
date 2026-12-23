@@ -9,7 +9,10 @@ import {
 import * as F from './fabriques.mjs';
 
 const E = ['equipe', 'admin'];
-const EA = ['equipe', 'admin', 'assistant']; // alertes (« Alertes et suivi ») : seule collection ouverte au compte assistant
+const EA = ['equipe', 'admin', 'assistant']; // alertes, campagnes : l'assistant y ÉCRIT aussi (création / modification)
+// Lot 29 (D31) : l'assistant ACTIF LIT toutes les collections (get et list). Sa colonne « lecture » est donc ajoutée
+// automatiquement ; ses droits d'écriture restent ceux listés (création / modif / suppression) : voir assistant-lecture.test.mjs.
+const avecAssistant = (liste) => (liste.includes('assistant') ? liste : [...liste, 'assistant']);
 const A = ['admin'];
 const AUCUN = [];
 
@@ -95,12 +98,13 @@ for (const s of SPECS) {
     const uid = ROLE_UID[role];
     const attend = (liste) => (liste.includes(role) ? ok : ko);
     const verbe = (liste) => (liste.includes(role) ? 'autorisé' : 'refusé');
+    const lecteurs = avecAssistant(s.lecture);
 
-    test(`${s.col} — lecture par ${role} : ${verbe(s.lecture)}`, async () => {
+    test(`${s.col} — lecture par ${role} : ${verbe(lecteurs)}`, async () => {
       const data = s.fab(U.admin);
       const path = `${s.col}/${idDe(data)}`;
       await seed(path, data);
-      await attend(s.lecture)(lire(uid, path));
+      await attend(lecteurs)(lire(uid, path));
     });
 
     test(`${s.col} — création par ${role} : ${verbe(s.creation)}`, async () => {
@@ -124,11 +128,18 @@ for (const s of SPECS) {
   }
 }
 
-// Requêtes (list) : mêmes droits que la lecture
-for (const [col, roles] of [['operations', E], ['clients', E], ['contratsPaie', A], ['journal', A], ['chargesFixes', A],
+// Requêtes (list) : mêmes droits que la lecture (+ assistant actif, lot 29)
+for (const [col, rolesBruts] of [['operations', E], ['clients', E], ['contratsPaie', A], ['journal', A], ['chargesFixes', A],
   ['users', E], ['settings', A], ['encaissements', E], ['employes', E], ['paieMois', A], ['observationsPub', E], ['campagnesPub', EA],
-  // Lot 24 (D27) : file « à valider » et audit = admin seul ; projection paie = admin + assistant (jamais l'équipe)
-  ['propositionsAssistant', A], ['auditAssistant', A], ['paieAssistant', ['admin', 'assistant']], ['compteursAssistant', AUCUN]]) {
+  // Lot 24 (D27) : file « à valider » et audit = admin seul ; projection paie = admin + assistant (jamais l'équipe).
+  // Lot 29 (D31) : l'assistant actif lit aussi ces collections (colonne ajoutée par avecAssistant).
+  ['propositionsAssistant', A], ['auditAssistant', A], ['paieAssistant', ['admin', 'assistant']], ['compteursAssistant', AUCUN],
+  ['evaluationsPrimes', A], ['avancesSalaire', A], ['imports', A], ['dossiersRh', A], ['conges', A], ['trackingLiens', A],
+  ['sponsorsOuverts', E], ['lignesSponsorOuvert', E], ['rdvStudio', E], ['rdvStudioJours', E], ['shootingsStudio', E],
+  ['studioReglages', E], ['offres', E], ['pixels', E], ['pubPaiements', E], ['depenses', E], ['ventes', E], ['achatsUsd', E],
+  ['mouvementsCaisse', E], ['comptesPub', E], ['services', E], ['reclamations', E], ['tachesPerf', E], ['absences', E],
+  ['demandesActualisation', EA], ['trackingPublic', AUCUN]]) {
+  const roles = avecAssistant(rolesBruts);
   for (const role of ROLES) {
     test(`${col} — requête par ${role} : ${roles.includes(role) ? 'autorisée' : 'refusée'}`, async () => {
       const q = query(collection(await db(ROLE_UID[role]), col));
