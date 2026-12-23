@@ -1,0 +1,56 @@
+# Publie firestore.rules (et RIEN d'autre) sur le projet new-crm-2027,
+# uniquement après réussite des tests de règles. Voir docs/ARCHITECTURE.md §33.
+name: Publier les règles Firestore
+
+on:
+  push:
+    branches: [main]
+    paths: ['firestore.rules']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deployer-regles
+  cancel-in-progress: false
+
+jobs:
+  regles:
+    # jamais sur un fork
+    if: github.repository == 'comptppl-creator/hichem-crm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+    steps:
+      - name: Vérifier que le secret existe
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::secret FIREBASE_SERVICE_ACCOUNT absent (Settings > Secrets and variables > Actions). Les règles n'ont PAS été publiées ; le push n'est pas affecté."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - name: Tests des règles (bloquants)
+        run: npm run test:rules
+      - name: Publier les règles uniquement
+        run: |
+          umask 077
+          CLE="$RUNNER_TEMP/compte-service.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$CLE"
+          export GOOGLE_APPLICATION_CREDENTIALS="$CLE"
+          npx firebase deploy --only firestore:rules --project new-crm-2027 --non-interactive
+      - name: Effacer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP/compte-service.json"
