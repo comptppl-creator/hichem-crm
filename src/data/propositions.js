@@ -109,7 +109,9 @@ export async function validerPropositionAssistant(prop, { clientId = null, caiss
     const champ = e.message === 'caisse_requise' ? 'caisseDzd' : 'clientId';
     throw new ErreurMetier(e.message === 'client_requis' ? 'client_introuvable' : 'valeur_inconnue', { champ });
   }
-  await metier[appel.fonction](appel.saisie);
+  // D45 : la page d'un sponsor proposé est facultative (l'assistante ne la connaît pas toujours) ; si elle est donnée, elle doit
+  // appartenir à client.pages (sinon la validation est refusée : valider d'abord la proposition « Page du client »).
+  await metier[appel.fonction](appel.fonction === 'enregistrerOperation' ? { ...appel.saisie, pageFacultative: true } : appel.saisie);
   return decider(prop, (lu, existe, uid) => {
     if (!existe) throw new ErreurMetier('inconnue', { raison: 'ecriture_absente' });
     return {

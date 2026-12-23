@@ -11,6 +11,7 @@ import { totalCoherent } from './usd-purchases.js';
 import { lienHttpsValide } from './rappel-vendredi.js';
 import { validerPages, validerExtras } from './client-pages.js';
 import { validerCampagne } from './campagne-nom.js';
+import { normaliserPageId, MAX_PAGE_ID } from './par-page.js';
 
 // validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
 // reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
@@ -117,6 +118,13 @@ export function validerClient(s) {
   return c.resultat();
 }
 
+/** D45 : `pageId` facultatif (texte ≤ 64). Son appartenance à `client.pages` est contrôlée par par-page.validerPageSponsor (couche data). */
+function pageIdFacultatif(c, v) {
+  if (v === undefined || v === null) return;
+  if (typeof v !== 'string') c.err('pageId', 'valeur_inconnue');
+  else if (normaliserPageId(v).length > MAX_PAGE_ID) c.err('pageId', 'trop_long');
+}
+
 export function validerOperation(s, { today = null, now = null, depuis = null } = {}) {
   s = obj(s);
   const c = creer();
@@ -138,6 +146,7 @@ export function validerOperation(s, { today = null, now = null, depuis = null } 
 
   texte(c, 'note', s.note, { max: 500 });
   for (const e of validerCampagne(s.campagne).erreurs) c.err(e.champ, e.code);      // D44 : facultatif, ≤ 120
+  pageIdFacultatif(c, s.pageId);                                                     // D45 : facultatif, ≤ 64
 
   if (s.lanceMaintenant) {
     const de = s.dateExecution;
@@ -164,6 +173,7 @@ export function validerEncaissement(s, { depuis = null } = {}) {
   jour(c, 'date', s.date, depuis);
   argentCaisse(c, '', s);
   texte(c, 'note', s.note, { max: 300 });
+  pageIdFacultatif(c, s.pageId);                                                     // D45 : affectation à une page, facultative
   return c.resultat();
 }
 
@@ -279,6 +289,7 @@ export function validerSponsorOuvert(s, { today = null, depuis = null, rattrapag
   if (!vide(s.comptePubId) && typeof s.comptePubId !== 'string') c.err('comptePubId', 'valeur_inconnue');
   texte(c, 'note', s.note, { max: 500 });
   for (const e of validerCampagne(s.campagne).erreurs) c.err(e.champ, e.code);      // D44 : facultatif, ≤ 120
+  pageIdFacultatif(c, s.pageId);                                                     // D45 : facultatif, ≤ 64
   return c.resultat();
 }
 

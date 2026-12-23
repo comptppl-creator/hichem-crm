@@ -11,6 +11,7 @@ import { ErreurMetier } from './erreurs.js';
 import { entier, usdCentsVersDzd } from './money.js';
 import { estJour, ajouterJours, joursEntre, msDe } from './dates.js';
 import { champCampagne } from './campagne-nom.js';
+import { champPageId } from './par-page.js';
 
 export const STATUTS = STATUTS_SPONSOR_OUVERT;
 export const VIVANTS = VIVANTS_SPONSOR_OUVERT;
@@ -203,6 +204,7 @@ export function recapCloture(sponsor, lignes, { depuis = null, today, now, maxJo
       executePar: s.executePar, lanceMaintenant: true, dateExecution, commandeLe: dateExecution,
       note: `Sponsor ouvert ${s.id} · ${tot.nbEstimes} jour(s) estimé(s)`.slice(0, 500),
       ...champCampagne(s.campagne),      // D44 : le récapitulatif garde le nom de la campagne (recherche, Historique)
+      ...champPageId(s.pageId),          // D45 : et la page du sponsor
     },
   };
 }

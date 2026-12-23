@@ -339,8 +339,9 @@ service cloud.firestore {
     }
     function operationValide(d) {
       let champs = CHAMPS_OPERATION();
-      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien', 'campagne']))
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien', 'campagne', 'pageId']))
           && texte(d.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF (≤ 120)
+          && texte(d.get('pageId', ''), 64)                   // D45 : page du client, FACULTATIVE (≤ 64)
           && opChampsValides(d.keys(), d)
           && opEtatValide(d) && opJourCoherent(d)
           && texteRequis(d.enregistrePar, 128);
@@ -377,7 +378,7 @@ service cloud.firestore {
           && df.removedKeys().size() == 0
           && df.addedKeys().hasOnly(['ancien'].concat(CHAMPS_LIEN_CAMPAGNE()))
           && (!ch.hasAny(CHAMPS_LIEN_CAMPAGNE()) || lienCampagneValide(d))
-          && !ch.hasAny(['enregistrePar', 'createdBy', 'createdAt', 'source', 'campagne'])   // `campagne` : chemin léger seulement
+          && !ch.hasAny(['enregistrePar', 'createdBy', 'createdAt', 'source', 'campagne', 'pageId'])   // `campagne`, `pageId` : chemin léger seulement
           && d.updatedBy == request.auth.uid && ms(d.updatedAt)
           // Équipe : ni montants, ni client, ni exécutant, ni historique importé ; pas après 'termine' ;
           // nbErreurs ne diminue pas ; dateExecution jamais dans le futur
@@ -409,6 +410,10 @@ service cloud.firestore {
       // modifications (le budget d'expressions du contrôle complet est déjà presque épuisé).
       allow update: if changes().hasOnly(['campagne', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
                     && texte(nouv().campagne, 120);
+      // D45 — chemin léger « Rattacher à une page » : `pageId` seul (+ updatedAt/By), à tout moment, équipe et admin. Que la page
+      // appartienne à `client.pages` n'est PAS vérifiable ici (une règle ne parcourt pas la liste du client sans coûter cher) : l'application.
+      allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
+                    && texte(nouv().pageId, 64);
       allow update: if opMaj(roleActif(), nouv(), anc());
       allow delete: if estAdmin();
     }
@@ -421,7 +426,8 @@ service cloud.firestore {
               'operationId', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
     }
     function encaissementValide(d) {
-      return d.keys().hasAll(CHAMPS_ENCAISSEMENT()) && d.keys().hasOnly(CHAMPS_ENCAISSEMENT().concat(['ancien']))
+      return d.keys().hasAll(CHAMPS_ENCAISSEMENT()) && d.keys().hasOnly(CHAMPS_ENCAISSEMENT().concat(['ancien', 'pageId']))
+          && texte(d.get('pageId', ''), 64)                   // D45 : affectation à une page du client, FACULTATIVE (≤ 64)
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
           && estJour(d.date) && d.caisse in CAISSES()
           && entierStrict(d.montantDzd)
@@ -432,6 +438,10 @@ service cloud.firestore {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && encaissementValide(nouv())
                     && metaCreationSelonSource() && dateOuverte(nouv().date);
+      // D45 — chemin léger « Affecter à une page » : `pageId` seul (+ updatedAt/By). Aucun montant, date, caisse ni client ne
+      // peut changer avec lui ; le verrou de caisse ne s'applique pas (rien ne bouge dans les caisses). Équipe et admin.
+      allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
+                    && texte(nouv().pageId, 64);
       allow update: if estAdmin() && encaissementValide(nouv()) && metaMaj() && dateMajOuverte('date');
       allow delete: if estAdmin();
     }
@@ -750,8 +760,9 @@ service cloud.firestore {
     }
     function soValide(d) {
       let champs = CHAMPS_SO();
-      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['campagne']))
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['campagne', 'pageId']))
           && texte(d.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF (≤ 120)
+          && texte(d.get('pageId', ''), 64)                   // D45 : page du client, FACULTATIVE (≤ 64)
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
           && d.plateforme in ['meta', 'tiktok', 'autre'] && idOuNull(d.comptePubId)
           && d.executePar in EXECUTANTS() && texteRequis(d.enregistrePar, 128)
@@ -781,7 +792,7 @@ service cloud.firestore {
       let ch = d.diff(a).affectedKeys();
       let arret = ['statut', 'fin', 'arreteLe', 'arreteJour', 'arreteParUid', 'updatedAt', 'updatedBy'];
       return a.statut in ['actif', 'arrete']                        // cloture / annule : figés (admin compris)
-          && !ch.hasAny(['clientId', 'executePar', 'enregistrePar', 'debut', 'tauxAchat', 'plateforme', 'campagne'])
+          && !ch.hasAny(['clientId', 'executePar', 'enregistrePar', 'debut', 'tauxAchat', 'plateforme', 'campagne', 'pageId'])
           && (
             // 1. Même statut : budget (actif seulement), note, compte pub
             (d.statut == a.statut
@@ -827,6 +838,9 @@ service cloud.firestore {
       // D44 — chemin léger « nom de la campagne » : modifiable À TOUT MOMENT (actif, arrêté, clôturé, annulé), rien d'autre ne bouge.
       allow update: if changes().hasOnly(['campagne', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
                     && texte(nouv().campagne, 120);
+      // D45 — chemin léger « Rattacher à une page » (comme `campagne`) : `pageId` seul, tous états.
+      allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
+                    && texte(nouv().pageId, 64);
       allow update: if estEquipe() && soValide(nouv()) && metaMaj() && soMaj(id, nouv(), anc(), estAdmin());
       allow delete: if false;
     }
@@ -1451,9 +1465,10 @@ service cloud.firestore {
           && p.keys().hasAll(['clientId', 'clientNom', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'])
           && idDocOuNullProp(p.clientId) && texteRequis(p.clientNom, 80) && estJour(p.date) && argentProp(p))
         || (t == 'sponsor'
-          && p.keys().hasOnly(['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'prixDzd', 'budgetUsdCents', 'dureeJours', 'executePar', 'note', 'campagne'])
+          && p.keys().hasOnly(['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'prixDzd', 'budgetUsdCents', 'dureeJours', 'executePar', 'note', 'campagne', 'pageId'])
           && p.keys().hasAll(['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'prixDzd', 'budgetUsdCents', 'dureeJours', 'executePar', 'note'])
           && texte(p.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF
+          && texte(p.get('pageId', ''), 64)                   // D45 : page du client, FACULTATIVE (≤ 64) ; appartenance à client.pages : l'application
           && idDocOuNullProp(p.clientId) && texteRequis(p.clientNom, 80) && idDocOuNullProp(p.offreId)
           && texteRequis(p.libelle, 80) && p.plateforme in ['meta', 'tiktok', 'autre']
           && montantPosProp(p.prixDzd) && montantPosProp(p.budgetUsdCents)

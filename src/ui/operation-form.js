@@ -31,6 +31,7 @@ import { PLATEFORMES } from '../core/constants.js';
 import { validerOperation } from '../core/validation.js';
 import { MAX_CAMPAGNE, normaliserCampagne } from '../core/campagne-nom.js';
 import { ouvrirLienCampagne } from './campagne-lien.js';
+import { champPageSponsor } from './par-page.js';
 import { reprendreDernier, reprisesAEcrire } from '../core/saisie-rapide.js';
 import { blocSaisiePhrase } from './saisie-phrase.js';
 import { blocAntiFautes } from './anti-fautes.js';
@@ -81,6 +82,9 @@ export async function afficher(conteneur, ctx) {
   const montant = (n) => C.isoler(formatDzd(n));
   const client = champClient({ nom: 'client', libelle: t('sponso.client'), requis: true, valeur: clientsOk.some((c) => c.id === idClient) ? idClient : '',
     clients: clientsOk });
+  // Page du client (D45) : liste obligatoire dès 2 pages, automatique à 1, rien à 0 ; suit le client choisi.
+  const clientDe = (id) => clientsOk.find((c) => c.id === id) ?? null;
+  const page = champPageSponsor({ client: clientDe(client.lire()) });
   const offre = C.champ({ nom: 'offre', libelle: t('sponso.offre'), type: 'select', requis: true, valeur: '', aide: offres.length ? undefined : t('sponso.offre_aucune'),
     options: [...offres.map((o) => ({ valeur: o.id, libelle: `${o.nom} — ${formatDzd(o.prixDzd)}` })), { valeur: 'perso', libelle: t('sponso.offre_perso') }] });
   const libelle = C.champ({ nom: 'libelle', libelle: t('sponso.libelle'), longueurMax: 80, placeholder: t('sponso.libelle_exemple') });
@@ -131,6 +135,7 @@ export async function afficher(conteneur, ctx) {
   // -- Renouvellement : conditions du sponsoring précédent (même client uniquement) ------------------
   const precedent = donnees.precedent && donnees.precedent.clientId === idClient ? donnees.precedent : null;
   if (precedent) {
+    page.maj(clientDe(idClient), precedent.pageId ?? '');
     if (precedent.offreId && offres.some((o) => o.id === precedent.offreId)) offre.ecrire(precedent.offreId);
     else { offre.ecrire('perso'); libelle.ecrire(precedent.libelle ?? ''); libelle.el.hidden = false; }
     if (PLATEFORMES.includes(precedent.plateforme)) plateforme.ecrire(precedent.plateforme);
@@ -144,7 +149,7 @@ export async function afficher(conteneur, ctx) {
   badgeRepris.id = 'badge-repris';
   const reprisDetail = C.el('p', { class: 'texte-discret', id: 'repris-detail', attrs: { role: 'status' } });
   const blocRepris = C.el('div', { class: 'repris-bloc', hidden: true }, badgeRepris, reprisDetail);
-  const champs = [client, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, campagne, blocLien, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
+  const champs = [client, page, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, campagne, blocLien, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
     mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
 
   // -- Comportements ----------------------------------------------------------
@@ -238,6 +243,7 @@ export async function afficher(conteneur, ctx) {
     majApercu(); majPaiement();
   }
 
+  client.input.addEventListener('change', () => page.maj(clientDe(client.lire())));
   client.input.addEventListener('change', reprendreSurClient);
   if (client.lire()) reprendreSurClient();
 
@@ -275,6 +281,7 @@ export async function afficher(conteneur, ctx) {
       prixDzd: saisieDzd(v.prix), budgetUsdCents: saisieUsd(v.budget), tauxAchat: saisieTaux(v.taux), dureeJours: saisieEntier(v.duree),
       executePar: v.executePar, note: v.note ?? '', lanceMaintenant: false,
       campagne: normaliserCampagne(v.campagne),
+      pageId: v.page ?? '',
       paiement: m === 'aucun' ? undefined : g.lire(),
     };
   };
@@ -285,6 +292,7 @@ export async function afficher(conteneur, ctx) {
     const carte = { clientId: 'client', libelle: v.offre === 'perso' ? 'libelle' : 'offre', prixDzd: 'prix', budgetUsdCents: 'budget', tauxAchat: 'taux', dureeJours: 'duree' };
     const erreurs = res.erreurs.filter((e) => !e.champ.startsWith('paiement.')).map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ }));
     erreurs.push(...g.erreurs(res, 'paiement.'));
+    erreurs.push(...page.erreurs());                                     // D45 : page obligatoire dès 2 pages
     if (s.paiement && Number.isSafeInteger(s.paiement.montantDzd) && Number.isSafeInteger(s.prixDzd) && s.paiement.montantDzd > s.prixDzd
       && !erreurs.some((e) => e.champ === g.montant.nom)) {
       erreurs.push({ champ: g.montant.nom, code: 'trop_grand', message: t('sponso.paiement_trop', { prix: montant(s.prixDzd) }) });

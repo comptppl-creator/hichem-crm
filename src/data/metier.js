@@ -44,6 +44,7 @@ import { nouveauSolde, soldesClients } from '../core/debts.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
 import { construireLien } from '../core/campagnes.js';
 import { normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
+import { champPageId, normaliserPageId, pageDe, pageParDefaut, validerPageSponsor } from '../core/par-page.js';
 import { appliquerPage, normaliserPages, normaliserVoulues, clePage } from '../core/client-pages.js';
 import { totalDzdAchat } from '../core/usd-purchases.js';
 import { depensesChargesFixes } from '../core/expenses.js';
@@ -132,7 +133,7 @@ export function appliquerSolde(tx, client, deltaDzd, { uid, now, today }) {
   });
 }
 
-function documentEncaissement({ client, saisie, date, operationId, note, ctx }) {
+function documentEncaissement({ client, saisie, date, operationId, note, ctx, pageId = saisie?.pageId }) {
   return {
     clientId: client.id,
     clientNom: client.nom,
@@ -142,8 +143,20 @@ function documentEncaissement({ client, saisie, date, operationId, note, ctx }) 
     montantUsdCents: saisie.caisse === 'usdt' ? saisie.montantUsdCents : 0,
     operationId: operationId ?? null,
     note: note ?? '',
+    ...champPageId(pageId),            // D45 : affectation à une page du client, facultative (absente si vide)
     ...metaCreation(ctx.uid, ctx.now),
   };
+}
+
+/**
+ * D45 — contrôle APPLICATIF de la page d'un sponsor (les règles Firestore ne savent pas lire `client.pages`) : la page choisie
+ * appartient à la fiche du client ; obligatoire dès 2 pages (sauf `facultatif` : proposition de l'assistante) ; posée
+ * automatiquement s'il n'y en a qu'une. Renvoie le `pageId` à écrire ('' si aucun).
+ */
+export function pageDuSponsor(client, pageId, { facultatif = false } = {}) {
+  exiger(validerPageSponsor(client, pageId, { facultatif }));
+  const choisie = pageDe(client, pageId);
+  return choisie ? choisie.pageId : (pageParDefaut(client) || '');          // identifiant exact de la fiche (casse comprise)
 }
 
 // ---------------------------------------------------------------------------
@@ -293,8 +306,9 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
     const reglages = await lireReglagesTx(tx);
     const depuis = depuisDe(reglages);
 
-    const { id: _i, paiement: _p, ...base } = saisie ?? {};
-    const entree = { ...base, clientNom: base.clientNom ?? client.nom, paiement: paiement ?? undefined };
+    const { id: _i, paiement: _p, pageFacultative, ...base } = saisie ?? {};
+    const pageId = pageDuSponsor(client, base.pageId, { facultatif: pageFacultative === true });      // D45
+    const entree = { ...base, pageId, clientNom: base.clientNom ?? client.nom, paiement: paiement ?? undefined };
     exiger(validerOperation(entree, { today: ctx.today, now: ctx.now, depuis }));
     const op = nouvelleOperation(entree, { uid: ctx.uid, now: ctx.now, today: ctx.today });
 
@@ -304,7 +318,7 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
       exiger(validerEncaissement(e, { depuis }));
       paye = paiement.montantDzd;
       tx.set(ref('encaissements', idEnc), versFirestore(documentEncaissement({
-        client, saisie: paiement, date: e.date, operationId: id, note: paiement.note ?? '', ctx,
+        client, saisie: paiement, date: e.date, operationId: id, note: paiement.note ?? '', ctx, pageId,   // même page que le sponsor
       })));
     }
     tx.set(opRef, versFirestore(op));
@@ -372,6 +386,27 @@ export async function nommerCampagneOperation(opId, valeur) {
   });
 }
 
+/**
+ * D45 — « Rattacher à une page » : pose (ou change) la page d'un sponsoring, à tout moment (même terminé), équipe et admin,
+ * UN par un (ancien historique « sans page »). Écrit UNIQUEMENT `pageId` (+ updatedAt/By) et le journal : aucun montant, statut,
+ * dette ni caisse. La page doit appartenir à `client.pages` (contrôle de l'application).
+ */
+export async function rattacherPageOperation(opId, pageId) {
+  const ctx = contexte();
+  const page = normaliserPageId(pageId);
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    const client = await lireClient(tx, op.clientId);
+    if (!page) throw new ErreurMetier('requis', { champ: 'pageId' });
+    exiger(validerPageSponsor(client, page));
+    const choisie = pageDe(client, page);
+    if (normaliserPageId(op.pageId) === choisie.pageId) return false;
+    tx.update(ref('operations', opId), versFirestore({ pageId: choisie.pageId, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'operation.page', 'operations', opId, { client: op.clientId, page: choisie.pageId });
+    return true;
+  });
+}
+
 const CHAMPS_OPERATION_ADMIN = ['libelle', 'plateforme', 'comptePubId', 'offreId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
   'dureeJours', 'statut', 'executePar', 'dateExecution', 'jourExecution', 'verifiePar', 'verifieParUid', 'verifieLe',
   'erreur', 'nbErreurs', 'termineLe', 'note', 'commandeLe', 'stockUsd', 'clientNom'];
@@ -418,12 +453,33 @@ export async function enregistrerEncaissement(saisie) {
     const depuis = depuisDe(await lireReglagesTx(tx));
     const e = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerEncaissement(e, { depuis }));
+    // D45 : affectation à une page FACULTATIVE ; si elle est donnée, elle doit appartenir à la fiche du client
+    const pageEnc = normaliserPageId(e.pageId) ? pageDuSponsor(client, e.pageId, { facultatif: true }) : '';
     tx.set(ref('encaissements', id), versFirestore(documentEncaissement({
-      client, saisie: e, date: e.date, operationId: null, note: e.note ?? '', ctx,
+      client, saisie: e, date: e.date, operationId: null, note: e.note ?? '', ctx, pageId: pageEnc,
     })));
     appliquerSolde(tx, client, -e.montantDzd, ctx);
     journaliser(tx, 'encaissement.creer', 'encaissements', id, { client: client.id, montant: e.montantDzd, caisse: e.caisse });
     return id;
+  });
+}
+
+/**
+ * D45 — « Affecter à une page » (ou retirer l'affectation avec '') : écrit UNIQUEMENT `pageId` (+ updatedAt/By) et le journal ;
+ * aucun montant, date, caisse ni solde ne bouge. Équipe et admin (règles : chemin léger des encaissements).
+ */
+export async function affecterEncaissementPage(id, pageId) {
+  const ctx = contexte();
+  const page = normaliserPageId(pageId);
+  return transaction(async (tx) => {
+    const enc = await lireDoc(tx, 'encaissements', id);
+    const client = await lireClient(tx, enc.clientId);
+    let valeur = '';
+    if (page) { exiger(validerPageSponsor(client, page, { facultatif: true })); valeur = pageDe(client, page).pageId; }
+    if (normaliserPageId(enc.pageId) === valeur) return false;
+    tx.update(ref('encaissements', id), versFirestore({ pageId: valeur, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'encaissement.page', 'encaissements', id, { client: enc.clientId, page: valeur });
+    return true;
   });
 }
 

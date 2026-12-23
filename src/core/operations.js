@@ -5,6 +5,7 @@ import { entier, arrondi, round1, usdCentsVersDzd, margeParDollar } from './mone
 import { jourDe, ajouterJours, joursEntre, minutesEntre, dansPeriode, estJour } from './dates.js';
 import { normaliser } from './text.js';
 import { champCampagne } from './campagne-nom.js';
+import { champPageId } from './par-page.js';
 import { tachesParEmploye } from './bonuses.js';
 import { estRecapSponsorOuvert } from './sponsors-ouverts.js';
 
@@ -95,6 +96,7 @@ export function nouvelleOperation(saisie, { uid, now, today } = {}) {
     updatedAt: now,
     updatedBy: uid,
     ...champCampagne(s.campagne),      // D44 : nom de la campagne, facultatif (absent si vide)
+    ...champPageId(s.pageId),          // D45 : page du client (client.pages), facultative (absente si vide)
   };
 }
 

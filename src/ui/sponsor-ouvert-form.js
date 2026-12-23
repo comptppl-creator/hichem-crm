@@ -18,6 +18,7 @@ import { validerSponsorOuvert } from '../core/validation.js';
 import { MAX_CAMPAGNE, normaliserCampagne } from '../core/campagne-nom.js';
 import { avertissementsSponsorOuvert, parametres } from '../core/sponsors-ouverts.js';
 import { joursEntre } from '../core/dates.js';
+import { champPageSponsor } from './par-page.js';
 import { saisieUsd, saisieTaux, lienFiche, lienSponsoring, lienSponsorOuvert } from './clients-commun.js';
 
 /** Les deux gros boutons « Date fixe » | « Ouvert (budget / jour) » en haut de « Nouveau sponsoring ». */
@@ -73,6 +74,10 @@ export async function afficher(conteneur, ctx) {
 
   // -- Champs -----------------------------------------------------------------
   const client = champClient({ nom: 'client', libelle: t('sponso.client'), requis: true, valeur: choisi, clients: clientsOk });
+  // Page du client (D45) : obligatoire dès 2 pages, automatique à 1 ; suit le client choisi.
+  const clientDe = (id) => clientsOk.find((c) => c.id === id) ?? null;
+  const page = champPageSponsor({ client: clientDe(choisi), valeur: precedent?.pageId ?? '' });
+  client.input.addEventListener('change', () => page.maj(clientDe(client.lire())));
   const debut = C.champ({ nom: 'debut', libelle: t('so.debut'), type: 'date', requis: true, valeur: ctx.today(), aide: t('so.debut_aide', { n: prm.rattrapageMaxJours }) });
   const plateforme = C.champ({ nom: 'plateforme', libelle: t('sponso.plateforme'), type: 'select', requis: true, valeur: precedent?.plateforme ?? 'meta',
     options: PLATEFORMES.map((p) => ({ valeur: p, libelle: t(`sponso.plateforme.${p}`) })) });
@@ -89,13 +94,14 @@ export async function afficher(conteneur, ctx) {
   const apercu = C.el('p', { class: 'carte ton-info', id: 'apercu-ouvert', attrs: { role: 'status' } });
   const executePar = C.selecteurExecutant();
   const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
-  const champs = [client, debut, plateforme, comptePub, campagne, budget, taux,
+  const champs = [client, page, debut, plateforme, comptePub, campagne, budget, taux,
     { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} }, executePar, note].filter(Boolean);
 
   const saisie = (v) => ({
     clientId: v.client, plateforme: v.plateforme, comptePubId: comptes.some((c) => c.id === v.comptePub) ? v.comptePub : null,
     executePar: v.executePar, debut: v.debut, budgetUsdCents: saisieUsd(v.budget), tauxVente: saisieTaux(v.taux), note: v.note ?? '',
     campagne: normaliserCampagne(v.campagne),
+    pageId: v.page ?? '',
   });
 
   const majApercu = () => {
@@ -118,7 +124,7 @@ export async function afficher(conteneur, ctx) {
     const s = saisie(v);
     const res = validerSponsorOuvert(s, { today: ctx.today(), depuis: ctx.reglages?.caisses?.depuis ?? null, rattrapageMaxJours: prm.rattrapageMaxJours });
     const carte = { clientId: 'client', budgetUsdCents: 'budget', tauxVente: 'taux', comptePubId: 'comptePub' };
-    return res.erreurs.map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ }));
+    return [...res.erreurs.map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ })), ...page.erreurs()];     // D45 : page obligatoire dès 2 pages
   };
 
   function texteAvertissement(a) {

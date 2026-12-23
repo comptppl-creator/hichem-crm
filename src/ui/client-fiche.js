@@ -34,6 +34,8 @@ import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
 import { indexComptesPub, textePubSponsor } from '../core/campagne-nom.js';
 import { libellesComptePub, modifierNomCampagne } from './campagne-nom.js';
+import { affecterAUnePage, champPagePaiement, filtrePage, predicatPage, rattacherAUnePage, sectionParPage, textePageCarte } from './par-page.js';
+import { pageDe, pagesDe } from '../core/par-page.js';
 import { blocSuiviClient } from './suivi-client.js';
 import { ouvrirLienCampagne, texteResume } from './campagne-lien.js';
 import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
@@ -123,6 +125,7 @@ export async function afficher(conteneur, ctx) {
       aideMontant: solde > 0 ? t('fiche.enc_aide_dette', { montant: montant(solde) }) : t('fiche.enc_aide_avance'),
     });
     const note = C.champ({ nom: 'note', libelle: t('fiche.note'), longueurMax: 300 });
+    const pagePaiement = champPagePaiement(client);                // D45 : affectation facultative à une page (null sans page)
     const tout = solde > 0
       ? C.bouton({ libelle: t('fiche.enc_tout', { montant: montant(solde) }), variante: 'secondaire', plein: true, id: 'btn-enc-tout',
         onClick: () => { g.montant.ecrire(String(solde)); g.montant.erreur(null); } })
@@ -130,7 +133,7 @@ export async function afficher(conteneur, ctx) {
     let resultat = null;
     const ok = await modaleSaisie({
       titre: t('fiche.enc_titre', { client: client.nom }), ok: t('fiche.enc_ok_bouton'),
-      champs: [...g.champs, note],
+      champs: [...g.champs, ...(pagePaiement ? [pagePaiement] : []), note],
       contenu: [C.el('p', { class: 'modale-texte', text: solde > 0 ? t('fiche.enc_doit', { montant: montant(solde) }) : solde < 0 ? t('fiche.enc_avance_actuelle', { montant: montant(-solde) }) : t('fiche.enc_a_jour') }), tout],
       valider: (v) => {
         const res = validerEncaissement({ clientId: client.id, date: ctx.today(), ...g.lire(), note: v.note ?? '' }, { depuis: depuis() });
@@ -150,6 +153,7 @@ export async function afficher(conteneur, ctx) {
         }
         await metier.enregistrerEncaissement({
           clientId: client.id, caisse: p.caisse, montantDzd: p.montantDzd, montantUsdCents: p.caisse === 'usdt' ? p.montantUsdCents : 0, note: v.note ?? '',
+          pageId: v.page ?? '',
         });
         const reste = solde - p.montantDzd;
         resultat = reste > 0 ? t('fiche.enc_resultat_partiel', { reste: montant(reste) })
@@ -433,6 +437,9 @@ export async function afficher(conteneur, ctx) {
     return zone;
   }
 
+  /** Combine des prédicats de liste (les null sont ignorés) ; null si aucun. */
+  const ensemble = (...predicats) => { const l = predicats.filter(Boolean); return l.length ? (x) => l.every((p) => p(x)) : null; };
+
   function filtreSelect(id, libelle, valeurs, lib, etat, cle, surChoix) {
     const ch_ = C.champ({ nom: cle, libelle, type: 'select', valeur: etat[cle], options: valeurs.map((v) => ({ valeur: v, libelle: lib(v) })) });
     ch_.input.id = id;
@@ -488,6 +495,7 @@ export async function afficher(conteneur, ctx) {
         kv(t('cnom.type'), t('cnom.type_ferme')),
         kv(t('cnom.compte'), textePubSponsor(op, indexPub(), libellesComptePub())),
         kv(t('cnom.label'), op.campagne ? op.campagne : t('cnom.aucune')),
+        pagesDe(d.client).length ? kv(t('page.label'), pageDe(d.client, op.pageId)?.nom ?? t('page.sans')) : null,
         kv(t('fsec.d_commande'), formatDate(op.date)),
         kv(t('fsec.d_lance'), c ? formatDate(c.debut) : ''),
         kv(t('fsec.d_fin'), c ? formatDate(c.dernierJour) : ''),
@@ -504,6 +512,7 @@ export async function afficher(conteneur, ctx) {
         op.statut !== 'probleme' ? { libelle: t('res.bouton'), variante: 'secondaire', valeur: 'resultats', desactive: !peutResultats, id: 'btn-envoyer-resultats' } : null,
         op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
         { libelle: t('cnom.modifier'), variante: 'secondaire', valeur: 'nomCampagne', id: 'btn-nom-campagne' },
+        pagesDe(d.client).length ? { libelle: t('page.rattacher'), variante: 'secondaire', valeur: 'page', id: 'btn-rattacher-page' } : null,
         peutLier ? { libelle: t(lienOp ? 'campagnes.bouton_modifier' : 'campagnes.bouton'), variante: 'secondaire', valeur: 'lien' } : null,
         ...actions.map((a, i) => ({ libelle: a.libelle, variante: a.variante ?? 'secondaire', valeur: String(i) })),
         { libelle: t('bouton.fermer'), variante: 'discret', valeur: null },
@@ -513,6 +522,7 @@ export async function afficher(conteneur, ctx) {
     else if (k === 'resultats') await envoyerResultats(ctx, { client: d.client, sponsorId: op.id, fin: c ? c.dernierJour : null });
     else if (k === 'lien') await confirmerLienOperation(op, lienOp);
     else if (k === 'nomCampagne') await nommerCampagne(op);
+    else if (k === 'page') await rattacherPage(op);
     else if (k !== null && k !== undefined) await actions[Number(k)]?.onClick();
   }
 
@@ -520,6 +530,24 @@ export async function afficher(conteneur, ctx) {
   async function nommerCampagne(op) {
     const ok = await modifierNomCampagne({ actuel: op.campagne ?? '', enregistrer: (v) => metier.nommerCampagneOperation(op.id, v) });
     if (ok === true) await apres(t('cnom.ok'));
+  }
+
+  /** D45 : données de l'onglet « Par page » (tout l'historique du client, lu UNE fois, comme le relevé). */
+  async function chargerParPage() {
+    const x = await chargerTout();
+    return { client: d.client, operations: x.operations, sponsorsOuverts: x.sponsorsOuverts, lignes: x.lignesSo, encaissements: x.encaissements };
+  }
+
+  /** D45 : « Rattacher à une page » — n'écrit que `pageId` (+ journal) ; ancien historique « sans page » rattaché UN par un. */
+  async function rattacherPage(op) {
+    const ok = await rattacherAUnePage({ client: d.client, actuel: op.pageId ?? '', enregistrer: (p) => metier.rattacherPageOperation(op.id, p) });
+    if (ok === true) await apres(t('page.rattacher_ok'));
+  }
+
+  /** D45 : affecte un paiement à une page (ou retire l'affectation) — n'écrit que `pageId`, aucun montant ne bouge. */
+  async function affecterPaiement(e) {
+    const ok = await affecterAUnePage({ client: d.client, actuel: e.pageId ?? '', enregistrer: (p) => metier.affecterEncaissementPage(e.id, p) });
+    if (ok === true) await apres(t('page.affecter_ok'));
   }
 
   /** Lot 23 : « Confirmer le lien de la campagne » depuis la fiche d'un sponsoring existant (équipe et admin). */
@@ -551,7 +579,7 @@ export async function afficher(conteneur, ctx) {
     return carteResultat({
       id: `fsp-${op.id}`, etat, titre: op.libelle || t('doc.sponsoring'),
       statut: t(`statut.${op.statut}`), sousTitre: [op.plateforme ? t(`plateforme.${op.plateforme}`) : null, formatDate(op.date)].filter(Boolean).join(' · '),
-      comptePub: textePubSponsor(op, indexPub(), libellesComptePub()), campagne: op.campagne || null,
+      comptePub: textePubSponsor(op, indexPub(), libellesComptePub()), campagne: op.campagne || null, page: textePageCarte(d.client, op.pageId),
       chiffres: [
         { valeur: montant(entier(op.prixDzd)), libelle: t('fsec.prix') },
         { valeur: C.isoler(formatUsd(entier(op.budgetUsdCents))), libelle: t('fsec.budget') },
@@ -562,33 +590,40 @@ export async function afficher(conteneur, ctx) {
   }
 
   function sectionSponsors() {
-    const etat = { periode: 'tout', statut: '' };
+    const etat = { periode: 'tout', statut: '', page: '' };
     return section({
       filtres: (surChoix) => [filtrePeriode('fsp', etat, surChoix),
-        filtreSelect('fsp-statut', t('histo.statut'), STATUTS, (x) => t(`statut.${x}`), etat, 'statut', surChoix)],
+        filtreSelect('fsp-statut', t('histo.statut'), STATUTS, (x) => t(`statut.${x}`), etat, 'statut', surChoix),
+        filtrePage({ client: d.client, etat, id: 'fsp-page', surChoix })],           // D45 : filtre « Page » (absent si le client n'a aucune page)
       creerListe: () => listeCurseur({
         id: 'fsp', etiquette: t('fsec.sponsors'), vide: C.el('p', { class: 'texte-discret', text: t('fsec.sponsors_vide') }),
         paginateur: creerPaginateur({ flux: ch.fluxClient('operations', id, { du: debutPeriode(etat.periode, ctx.today()),
-          filtre: etat.statut ? (o) => o.statut === etat.statut : null }) }),
+          filtre: ensemble(etat.statut ? (o) => o.statut === etat.statut : null, predicatPage(d.client, etat.page)) }) }),
         rendreLigne: carteOperation,
       }),
     });
   }
 
   function sectionPaiements() {
-    const etat = { periode: 'tout' };
+    const etat = { periode: 'tout', page: '' };
+    const avecPages = pagesDe(d.client).length > 0;
     return section({
-      filtres: (surChoix) => [filtrePeriode('fpa', etat, surChoix)],
+      filtres: (surChoix) => [filtrePeriode('fpa', etat, surChoix), filtrePage({ client: d.client, etat, id: 'fpa-page', surChoix, paiement: true })],
       avant: async () => {
         const r = await ch.totalEncaisseClient(id, debutPeriode(etat.periode, ctx.today()));
+        // Filtre « Page » : le total du serveur ne connaît pas les pages ; on ne l'affiche donc que pour « toutes les pages ».
+        if (etat.page) return null;
         return C.grosChiffre({ id: 'fpa-total', libelle: t('fsec.paiements_total', { n: r.n }), valeur: formatDzd(r.montantDzd), ton: 'bon' });
       },
       creerListe: () => listeCurseur({
         id: 'fpa', etiquette: t('fsec.paiements'), vide: C.el('p', { class: 'texte-discret', text: t('fsec.paiements_vide') }),
-        paginateur: creerPaginateur({ flux: ch.fluxClient('encaissements', id, { du: debutPeriode(etat.periode, ctx.today()) }) }),
+        paginateur: creerPaginateur({ flux: ch.fluxClient('encaissements', id, { du: debutPeriode(etat.periode, ctx.today()), filtre: predicatPage(d.client, etat.page) }) }),
         rendreLigne: (e) => C.ligneCliquable({
           id: `fpa-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
-          detail: [formatDate(e.date), e.note || null].filter(Boolean).join(' · '), badge: C.badge(`−${montant(entier(e.montantDzd))}`, 'bon'),
+          // D45 : la page (ou « Non affecté ») est dans le détail ; toucher la ligne ouvre « Affecter à une page » (aucun montant ne bouge)
+          detail: [formatDate(e.date), e.note || null, avecPages ? (pageDe(d.client, e.pageId)?.nom ?? t('page.non_affecte')) : null].filter(Boolean).join(' · '),
+          badge: C.badge(`−${montant(entier(e.montantDzd))}`, 'bon'),
+          onClick: avecPages ? () => affecterPaiement(e) : undefined,
           action: { libelle: t('doc.bouton_recu'), onClick: () => ouvrirDocumentRecu('encaissement', e.id) },
         }),
       }),
@@ -727,7 +762,7 @@ export async function afficher(conteneur, ctx) {
     const carteOuverts = !vivantsSo.length ? boutonOuvert : C.carte({
       id: 'fiche-ouverts', titre: t('so.titre_fiche'),
       enfants: [
-        C.liste(vivantsSo.map((x) => carteSponsorOuvert(x, { today, aConfirmer: estimeesParSo.get(x.id) ?? 0, titre: t(`sponso.plateforme.${x.plateforme}`), id: `so-${x.id}`, indexPub: indexPub() })),
+        C.liste(vivantsSo.map((x) => carteSponsorOuvert(x, { today, aConfirmer: estimeesParSo.get(x.id) ?? 0, titre: t(`sponso.plateforme.${x.plateforme}`), id: `so-${x.id}`, indexPub: indexPub(), page: textePageCarte(client, x.pageId) })),
           { etiquette: t('so.titre_fiche') }),
         boutonOuvert,
       ].filter(Boolean),
@@ -849,7 +884,10 @@ export async function afficher(conteneur, ctx) {
     // -- Onglets (lot 16) : Résumé | Sponsors | Paiements | Réclamations — une section n'est lue qu'à sa 1re ouverture --
     const sections = {
       resume: { el: C.el('div', { class: 'pile' }, historique, offres, coordonnees, pagesPlateformes), demarrer: () => {} },
-      sponsors: sectionSponsors(), paiements: sectionPaiements(), reclamations: sectionReclamations(),
+      sponsors: sectionSponsors(), paiements: sectionPaiements(),
+      // D45 : onglet « Par page » (seulement si la fiche du client a au moins une page) — lu à la 1re ouverture
+      ...(pagesDe(client).length ? { parpage: sectionParPage({ ctx, charger: chargerParPage }) } : {}),
+      reclamations: sectionReclamations(),
       // D43 : relances tracées (lues à la 1re ouverture de l'onglet, une seule lecture bornée à 100)
       relances: sectionRelancesClient(ctx, { clientId: id, client }),
     };

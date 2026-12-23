@@ -14,6 +14,7 @@ import { CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, EXECUTANTS, PLATEFOR
 import { estJour, estMois } from './dates.js';
 import { tauxDeAchat, achatParReference } from './usd-purchases.js';
 import { champCampagne } from './campagne-nom.js';
+import { champPageId } from './par-page.js';
 import { ACTIONS_PAGE, CHAMPS_PAGE, validerPage, normaliserPage } from './client-pages.js';
 
 // Lot 35 (D35) : `achat_usd` = achat de dollars/USDT proposé par l'assistante, validé vers `achatsUsd` (collection existante).
@@ -44,8 +45,8 @@ export const CHAMPS_PAYLOAD = {
   client_pages: ['clientId', 'action', 'page', 'note'],
 };
 
-/** Champs FACULTATIFS du payload (D44) : `campagne` (texte ≤ 120) pour un sponsor ; jamais exigés, jamais acceptés ailleurs. */
-export const CHAMPS_PAYLOAD_FACULTATIFS = { sponsor: ['campagne'] };
+/** Champs FACULTATIFS du payload : `campagne` (D44, texte ≤ 120) et `pageId` (D45, texte ≤ 64) pour un sponsor ; jamais exigés, jamais acceptés ailleurs. */
+export const CHAMPS_PAYLOAD_FACULTATIFS = { sponsor: ['campagne', 'pageId'] };
 
 /** Collection de la vraie écriture créée à la validation (même id que la proposition). */
 export const COLLECTION_CIBLE = { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd', client_pages: 'clients' };
@@ -125,6 +126,10 @@ export function validerPayload(type, p) {
     // D44 : nom de la campagne FACULTATIF (texte ≤ 120 ; null / nombre refusés comme par les règles)
     if ('campagne' in p) {
       if (typeof p.campagne !== 'string' || p.campagne.length > 120) c.push({ champ: 'campagne', code: typeof p.campagne === 'string' ? 'trop_long' : 'valeur_inconnue' });
+    }
+    // D45 : page du client FACULTATIVE (texte ≤ 64) ; son appartenance à client.pages est contrôlée à la validation par l'admin
+    if ('pageId' in p) {
+      if (typeof p.pageId !== 'string' || p.pageId.length > 64) c.push({ champ: 'pageId', code: typeof p.pageId === 'string' ? 'trop_long' : 'valeur_inconnue' });
     }
   } else if (type === 'paie') {
     if (!idDoc(p.employeId)) c.push({ champ: 'employeId', code: 'requis' });
@@ -222,7 +227,7 @@ export function saisieDeValidation(prop, { reglages = {}, clientId = null, caiss
       return { fonction: 'enregistrerOperation', saisie: {
         id, clientId: cli, offreId: p.offreId ?? null, libelle: p.libelle, plateforme: p.plateforme, comptePubId: null,
         prixDzd: p.prixDzd, budgetUsdCents: p.budgetUsdCents, tauxAchat: reglages?.tauxAchat, dureeJours: p.dureeJours,
-        executePar: p.executePar, note: p.note ?? '', ...champCampagne(p.campagne) } };
+        executePar: p.executePar, note: p.note ?? '', ...champCampagne(p.campagne), ...champPageId(p.pageId) } };
     }
     case 'achat_usd': {
       // La caisse DZD qui a payé n'est pas dans la proposition : l'admin la choisit à la validation (jamais devinée).

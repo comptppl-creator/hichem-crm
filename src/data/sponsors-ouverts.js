@@ -16,7 +16,7 @@ import { repos } from './repo.js';
 import { lireReglages } from './reglages.js';
 import { versDoc, versFirestore } from './outils.js';
 import {
-  contexte, transaction, exiger, appliquerSolde, lireClient, lireDoc, lireReglagesTx, idChoisi, metaCreation, metaMaj, journaliser,
+  contexte, transaction, exiger, appliquerSolde, lireClient, lireDoc, lireReglagesTx, idChoisi, metaCreation, metaMaj, journaliser, pageDuSponsor,
 } from './metier.js';
 import * as SO from '../core/sponsors-ouverts.js';
 import { fusionnerReglages, VIVANTS_SPONSOR_OUVERT } from '../core/constants.js';
@@ -26,6 +26,7 @@ import { tauxActuel } from '../core/usd-purchases.js';
 import { ajouterJours, joursEntre } from '../core/dates.js';
 import { ErreurMetier, estErreurMetier } from '../core/erreurs.js';
 import { champCampagne, normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
+import { champPageId, normaliserPageId, pageDe, validerPageSponsor } from '../core/par-page.js';
 
 const ref = (col, id) => S.doc(db, col, id);
 const refSo = (id) => ref('sponsorsOuverts', id);
@@ -63,6 +64,7 @@ export async function creerSponsorOuvert(saisie) {
     const reglages = await lireReglagesTx(tx);
     const prm = SO.parametres(reglages);
     exiger(validerSponsorOuvert(s, { today: ctx.today, depuis: depuisDe(reglages), rattrapageMaxJours: prm.rattrapageMaxJours }));
+    const pageId = pageDuSponsor(client, s.pageId);          // D45 : ∈ client.pages, obligatoire dès 2 pages, auto s'il n'y en a qu'une
     const tauxAchat = tauxActuel(achats, reglages.tauxAchat);
     tx.set(refSo(id), versFirestore({
       clientId: client.id, clientNom: String(client.nom ?? '').slice(0, 80), plateforme: s.plateforme,
@@ -71,6 +73,7 @@ export async function creerSponsorOuvert(saisie) {
       paliers: [{ du: s.debut, budgetUsdCents: s.budgetUsdCents, tauxVente: s.tauxVente, parUid: ctx.uid, le: ctx.now }],
       tauxAchat, note: typeof s.note === 'string' ? s.note : '',
       ...champCampagne(s.campagne),      // D44 : facultatif (absent si vide)
+      ...champPageId(pageId),            // D45 : page du client, facultative en base (absente si vide)
       arreteLe: null, arreteJour: null, arreteParUid: null, recapOperationId: null, recap: null, clotureLe: null, clotureParUid: null,
       ...metaCreation(ctx.uid, ctx.now),
     }));
@@ -247,6 +250,34 @@ export async function nommerCampagneSponsorOuvert(id, valeur) {
     if (normaliserCampagne(sp.campagne) === campagne) return false;
     tx.update(refSo(id), { campagne, ...metaMaj(ctx.uid, ctx.now) });
     journaliser(tx, 'sponsor_ouvert.campagne', 'sponsorsOuverts', id, { client: sp.clientId, campagne });
+    return true;
+  });
+}
+
+/**
+ * D45 — « Rattacher à une page » : pose (ou change) la page d'un sponsor ouvert, à tout moment (actif, arrêté, clôturé, annulé),
+ * UN par un (ancien historique « sans page »). Écrit UNIQUEMENT `pageId` (+ updatedAt/By) et le journal ; aucune ligne, aucun
+ * montant, aucune dette ne bouge. S'il est clôturé, son opération récapitulative est rattachée à la même page dans la même
+ * transaction (même chemin léger : `pageId` seul), pour que l'Historique reste cohérent.
+ */
+export async function rattacherPageSponsorOuvert(id, pageId) {
+  const ctx = contexte();
+  const page = normaliserPageId(pageId);
+  return transaction(async (tx) => {
+    const sp = await lireSponsor(tx, id);
+    const client = await lireClient(tx, sp.clientId);
+    if (!page) throw new ErreurMetier('requis', { champ: 'pageId' });
+    exiger(validerPageSponsor(client, page));
+    const choisie = pageDe(client, page).pageId;
+    if (normaliserPageId(sp.pageId) === choisie) return false;
+    let recap = null;
+    if (sp.recapOperationId) {
+      const snap = await tx.get(ref('operations', sp.recapOperationId));
+      if (snap.exists()) recap = sp.recapOperationId;
+    }
+    tx.update(refSo(id), versFirestore({ pageId: choisie, ...metaMaj(ctx.uid, ctx.now) }));
+    if (recap) tx.update(ref('operations', recap), versFirestore({ pageId: choisie, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'sponsor_ouvert.page', 'sponsorsOuverts', id, { client: sp.clientId, page: choisie, recap });
     return true;
   });
 }
