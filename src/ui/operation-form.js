@@ -31,6 +31,7 @@ import { PLATEFORMES } from '../core/constants.js';
 import { validerOperation } from '../core/validation.js';
 import { ouvrirLienCampagne } from './campagne-lien.js';
 import { reprendreDernier, reprisesAEcrire } from '../core/saisie-rapide.js';
+import { blocSaisiePhrase } from './saisie-phrase.js';
 import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFiche } from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
@@ -168,13 +169,14 @@ export async function afficher(conteneur, ctx) {
   majApercu();
 
   // -- Saisie en 3 clics : reprise du dernier sponsor du client choisi ----------------------------------
-  const touches = new Set();          // champs que l'employé a lui-même modifiés
+  const touches = new Set();          // champs que l'employé a lui-même modifiés (ou que la saisie rapide a posés)
+  const phraseEcrits = new Set();     // champs posés par la saisie rapide (réécrivables par elle, tant que l'employé n'y touche pas)
   const reprisPose = new Set();       // champs écrits par la reprise (à vider si on change de client)
   const ordre = { offre, plateforme, comptePub, prix, budget, duree };
   for (const [nom, c] of Object.entries(ordre)) {
     if (!c) continue;
     const marquer = () => {
-      touches.add(nom);
+      touches.add(nom); phraseEcrits.delete(nom);
       // Prix, budget et durée d'une offre choisie à la main viennent de ce choix : on ne les remplace pas non plus.
       if (nom === 'offre') for (const x of ['prix', 'budget', 'duree']) touches.add(x);
     };
@@ -216,6 +218,27 @@ export async function afficher(conteneur, ctx) {
 
   client.input.addEventListener('change', reprendreSurClient);
   if (client.lire()) reprendreSurClient();
+
+  // -- Saisie rapide par phrase (lot 30, D32) : pré-remplit, n'enregistre jamais, ne touche pas à ce que l'employé a saisi ----
+  async function appliquerPhrase(v) {
+    const touchesEmploye = new Set([...touches].filter((k) => !phraseEcrits.has(k)));
+    const { client: idClient2, ...autres } = v;
+    const ecrire = reprisesAEcrire(autres, touchesEmploye);
+    const ignores = Object.keys(autres).filter((k) => !(k in ecrire) && !(k === 'offre' && ('offre' in ecrire)));
+    for (const [k, val] of Object.entries(ecrire)) {
+      ordre[k]?.ecrire(val);
+      touches.add(k); phraseEcrits.add(k);
+      if (k === 'offre') { libelle.el.hidden = true; for (const x of ['prix', 'budget', 'duree']) { touches.add(x); phraseEcrits.add(x); } }
+    }
+    for (const c of [prix, budget, duree]) c.erreur(null);
+    if (idClient2) {
+      const actuel = client.lire();
+      if (!actuel) { client.ecrire(idClient2); await reprendreSurClient(); } else if (actuel !== idClient2) ignores.push('client');
+    }
+    majApercu(); majPaiement();
+    return ignores;
+  }
+  const phrase = blocSaisiePhrase({ clients: clientsOk, offres, appliquer: appliquerPhrase });
 
   /** Saisie typée (NaN quand illisible) prête pour core/validation et core/operations. */
   const saisie = (v, nomClient = null) => {
@@ -305,6 +328,7 @@ export async function afficher(conteneur, ctx) {
     entete(),
     ...(precedent ? [] : [choixType('fixe', idClient)]),
     C.el('p', { class: 'texte-discret', text: t('sponso.intro') }),
+    ...(precedent ? [] : [phrase.el]),
     ...(precedent ? [C.el('p', { class: 'carte ton-info', id: 'renouvellement-info', text: t('sponso.renouveler_info', { libelle: precedent.libelle ?? '' }) })] : []),
     form.el);
   return () => { actif = false; };

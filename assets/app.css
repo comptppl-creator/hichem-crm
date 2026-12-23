@@ -689,3 +689,15 @@ select[size] { height: auto; }
 .tableau-groupe { margin-top: var(--esp-3, 16px); }
 .tableau-groupe-titre { font-size: 1.05rem; margin: 0 0 8px; }
 .tableau-lignes > .btn { margin-top: 8px; }
+
+/* ---- Saisie rapide par phrase (lot 30) ---- */
+.phrase-bloc { display: flex; flex-direction: column; gap: 10px; }
+.phrase-titre { margin: 0; font-size: 1.125rem; }
+.phrase-barre { display: flex; flex-wrap: wrap; gap: 10px; }
+.phrase-barre .btn { flex: 1 1 140px; }
+.phrase-recap { display: flex; flex-direction: column; gap: 8px; }
+.phrase-recap p { margin: 0; }
+.phrase-compris { font-weight: 600; overflow-wrap: anywhere; }
+.phrase-question { font-weight: 600; }
+.phrase-candidats { display: flex; flex-wrap: wrap; gap: 8px; }
+.phrase-candidats .btn { min-height: 48px; max-width: 100%; }
