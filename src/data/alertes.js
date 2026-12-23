@@ -34,6 +34,15 @@ const ANCIENS_CLOS = Object.keys(ANCIENS_STATUTS).filter((k) => STATUTS_CLOS.inc
 const filtreVisibilite = () => (sessionCourante()?.estAdmin ? [] : [S.where('visibilite', '==', 'equipe')]);
 const actives = () => lister(S.where('statut', 'in', [...STATUTS_ACTIFS, ...ANCIENS_ACTIFS]), ...filtreVisibilite(), S.limit(MAX_OUVERTES));
 
+/**
+ * Rappels actifs pour « Mon tableau du jour » (lot 27) : UNE lecture bornée (MAX_OUVERTES), mêmes filtres que l'écran
+ * Alertes (l'équipe ne lit jamais une alerte 'admin'), catégorie « rappel » gardée localement ; aucun index composé
+ * nécessaire. Jamais bloquant : en cas d'erreur (règles non publiées, hors ligne), [].
+ */
+export async function chargerRappelsActifs() {
+  try { return (await actives()).filter((a) => a.categorie === 'rappel'); } catch { return []; }
+}
+
 /** Alertes stockées utiles : toutes les actives (borne MAX_OUVERTES) + des closes (borne MAX_RECENTES), sans doublon. */
 export async function listerAlertesStockees() {
   const [a, closes] = await Promise.all([

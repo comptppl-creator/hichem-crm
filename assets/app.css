@@ -684,3 +684,8 @@ select[size] { height: auto; }
 .doublon-ligne { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .doublon-nom { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .doublon-ligne .btn { flex: 0 0 auto; min-height: 48px; }
+
+/* Mon tableau du jour (lot 27) */
+.tableau-groupe { margin-top: var(--esp-3, 16px); }
+.tableau-groupe-titre { font-size: 1.05rem; margin: 0 0 8px; }
+.tableau-lignes > .btn { margin-top: 8px; }

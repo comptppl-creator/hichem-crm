@@ -4,6 +4,7 @@
 // afficher(conteneur, ctx) → () => void
 //   - Gros bouton « Nouveau sponsoring » (→ #/nouveau-sponsoring).
 //   - Les chiffres du jour (§6.4) : 4 tuiles pour l'équipe, 5 pour l'admin (« À décider »).
+//   - « Mon tableau du jour » (lot 27, ui/mon-tableau.js) : sponsors qui finissent, clients à relancer, liens à confirmer, rappels.
 //   - « À décider » (admin) : core/dashboard.casADecider.
 //   - « À faire » : core/dashboard.aFaire, chaque ligne porte son action directe
 //     (Lancer, Vérifier, Clôturer ici même ; Relancer, Payer, Passation → écran concerné).
@@ -18,6 +19,8 @@ import { encaissementsDe } from '../core/mon-encaisse.js';
 import { comptesEnAlerte } from '../core/ad-accounts.js';
 import { boutonAlertes, ligneAlertesUrgentes } from './alertes.js';
 import { alertesStudio, tacheStudio } from '../core/studio.js';
+import { sectionMonTableau } from './mon-tableau.js';
+import { tableauDuJour } from '../core/mon-tableau.js';
 
 const ACTIONS = {
   passation: { libelle: 'bouton.passation', ton: 'alerte' },
@@ -52,6 +55,8 @@ export async function afficher(conteneur, ctx) {
       const studio = import('../data/studio.js').then((M) => M.chargerAlertesStudio(today)).catch(() => null);
       const d = await chargerAccueil(today, ctx.session.membre ?? null);
       const alertes = await studio;
+      // Lot 27 : une lecture bornée de plus (rappels actifs), jamais bloquante ; le reste vient de ce qui est déjà lu.
+      const rappels = (await import('../data/alertes.js')).chargerRappelsActifs();
       if (!actif) return;
       const aDecider = ctx.estAdmin
         ? casADecider({ today, operations: d.operations, clients: d.clients, reclamations: d.reclamations, services: d.services, reglages: ctx.reglages,
@@ -61,6 +66,8 @@ export async function afficher(conteneur, ctx) {
       const encChiffres = ctx.estAdmin ? d.encaissements : encaissementsDe(d.encaissements, ctx.session?.uid ?? null);
       const chiffres = chiffresAccueil({ today, encaissements: encChiffres, clients: d.clients, operations: d.operations,
         comptesPub: d.comptesPub, reglages: ctx.reglages, aDecider });
+      const tableau = tableauDuJour({ today, membre: ctx.session.membre ?? null, uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin,
+        operations: d.operations, clients: d.clients, alertes: await rappels, reglages: ctx.reglages });
       const nbUrgentes = await (await import('../data/alertes.js')).nbAlertesUrgentes({ today, now, d, reglages: ctx.reglages });
       if (!actif) return;
       const taches = aFaire({ now, today, membre: ctx.session.membre ?? null, operations: d.operations, clients: d.clients,
@@ -74,6 +81,7 @@ export async function afficher(conteneur, ctx) {
         boutonNouveau(),
         boutonAlertes(nbUrgentes),
         sectionChiffres(ctx, chiffres),
+        sectionMonTableau(ctx, tableau, { metier: () => metier, recharger: charger }),
         ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d) : null,
         sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
         sectionDetails(ctx, chiffres, d, now),

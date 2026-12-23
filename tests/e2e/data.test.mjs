@@ -952,7 +952,7 @@ describe('repo générique', () => {
     const vus = [];
     const stop = repos.offres.watch({}, (docs) => vus.push(docs.length));
     await repos.offres.update(id, { prixDzd: 12000 });
-    await new Promise((r) => setTimeout(r, 800));
+    for (let i = 0; i < 50 && vus.length < 1; i += 1) await new Promise((r) => setTimeout(r, 100));
     stop();
     assert.ok(vus.length >= 1);
     assert.equal((await repos.offres.get(id)).prixDzd, 12000);
