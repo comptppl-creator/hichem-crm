@@ -177,6 +177,43 @@ service cloud.firestore {
           && aliasNomValide(l, 0) && aliasNomValide(l, 1) && aliasNomValide(l, 2) && aliasNomValide(l, 3) && aliasNomValide(l, 4)
           && aliasNomValide(l, 5) && aliasNomValide(l, 6) && aliasNomValide(l, 7) && aliasNomValide(l, 8) && aliasNomValide(l, 9);
     }
+    // D38 — champs OPTIONNELS de la fiche client : pages (liste ≤ 20), pixel, siteWeb, plateformesVoulues.
+    // Chaque entrée de `pages` : {plateforme, pageId, nom, lien, principale} (5 champs exacts, lien '' ou https). L'unicité de
+    // (plateforme, pageId) et « une seule principale par plateforme » sont garanties par l'application (core/client-pages.js) :
+    // les comparer deux à deux dépasserait le budget d'expressions des règles.
+    function lienHttpsOuVide(v) { return v is string && v.size() <= 300 && (v == '' || v.matches('^https://[^\\s]+$')); }
+    // Entrée de la LISTE `pages` — contrôle « léger » (4 expressions régulières) : 20 entrées doivent tenir dans le budget de
+    // 1000 expressions d'une modification (mesuré à l'émulateur : 5 contrôles par entrée le dépassent). Ici : lien '' ou https
+    // sans espace (≤ 300), plateforme connue, identifiant 1–64, nom 1–120. Le jeu de champs exact et `principale` booléen sont
+    // normalisés par l'application (core/client-pages.js) ; la proposition de l'assistante (`pageProp`) est, elle, contrôlée
+    // champ par champ.
+    function pageMapValide(e) {
+      return e.lien.matches('^(https://[^\\s]{1,292})?$') && e.pageId.matches('^.{1,64}$') && e.nom.matches('^.{1,120}$')
+          && e.plateforme.matches('^(facebook|instagram|tiktok)$');
+    }
+    // Contrôle STRICT d'une page proposée par l'assistante (une seule entrée : le budget le permet).
+    function pageProp(e) {
+      return e is map && e.keys().hasOnly(['plateforme', 'pageId', 'nom', 'lien', 'principale'])
+          && e.keys().hasAll(['plateforme', 'pageId', 'nom', 'lien', 'principale'])
+          && e.plateforme in ['facebook', 'instagram', 'tiktok'] && texteRequis(e.pageId, 64) && texteRequis(e.nom, 120)
+          && lienHttpsOuVide(e.lien) && e.principale is bool;
+    }
+    function pageRang(l, i) { return l.size() <= i || pageMapValide(l[i]); }
+    function pagesListeValide(l) {
+      return l is list && l.size() <= 20
+          && pageRang(l, 0) && pageRang(l, 1) && pageRang(l, 2) && pageRang(l, 3) && pageRang(l, 4)
+          && pageRang(l, 5) && pageRang(l, 6) && pageRang(l, 7) && pageRang(l, 8) && pageRang(l, 9)
+          && pageRang(l, 10) && pageRang(l, 11) && pageRang(l, 12) && pageRang(l, 13) && pageRang(l, 14)
+          && pageRang(l, 15) && pageRang(l, 16) && pageRang(l, 17) && pageRang(l, 18) && pageRang(l, 19);
+    }
+    function clientExtrasValides(d) {
+      return (!d.keys().hasAny(['pixel']) || texte(d.pixel, 64))
+          && (!d.keys().hasAny(['siteWeb']) || lienHttpsOuVide(d.siteWeb))
+          && (!d.keys().hasAny(['plateformesVoulues'])
+              || (d.plateformesVoulues is list && d.plateformesVoulues.size() <= 4
+                  && d.plateformesVoulues.toSet().hasOnly(['instagram', 'facebook', 'whatsapp', 'tiktok'])
+                  && d.plateformesVoulues.toSet().size() == d.plateformesVoulues.size()));
+    }
     function clientValide(d) {
       return texteRequis(d.nom, 80) && texte(d.nomRecherche, 80)
           && texte(d.telephone, 30) && texte(d.telKey, 9) && texte(d.instagram, 60)
@@ -188,14 +225,23 @@ service cloud.firestore {
           && (d.promesse == null || (d.promesse is map && estJour(d.promesse.date) && entierPos(d.promesse.montantDzd)))
           // Lot 23 : noms des campagnes du client sur la plateforme (facultatif, ≤ 10 noms de 1 à 80 caractères)
           && (!d.keys().hasAny(['aliasCampagnes']) || aliasCampagnesValides(d.aliasCampagnes))
+          && clientExtrasValides(d)
           && d.keys().size() <= 30;
     }
     match /clients/{id} {
       allow read: if estEquipe() || estAssistant();
+      // D38 : `pages` ne se pose PAS à la création (comme le lien de campagne, lot 23 : la création évalue déjà ~700 expressions
+      // de règles sur 1000) mais par modification, sur le chemin léger ci-dessous.
       allow create: if estEquipe() && sourceValide() && clientValide(nouv()) && metaCreationSelonSource()
+                    && !nouv().keys().hasAny(['pages'])
                     && (estAdmin() || (nouv().soldeOuvertureDzd == 0 && nouv().soldeDzd == 0));
+      // Chemin léger « fiche client » (D38) : modification des SEULS champs pages / pixel / siteWeb / plateformesVoulues (le
+      // document stocké est valide par construction : on ne revalide que ce qui change) — 20 entrées tiennent dans le budget.
+      allow update: if estEquipe() && changes().hasOnly(['pages', 'pixel', 'siteWeb', 'plateformesVoulues', 'updatedAt', 'updatedBy'])
+                    && metaMaj() && clientExtrasValides(nouv())
+                    && (!nouv().keys().hasAny(['pages']) || !changes().hasAny(['pages']) || pagesListeValide(nouv().pages));
       // Le solde (cache) est mis à jour par les transactions métier ; le solde d'ouverture est admin.
-      allow update: if estEquipe() && clientValide(nouv()) && metaMaj()
+      allow update: if estEquipe() && clientValide(nouv()) && metaMaj() && !changes().hasAny(['pages'])
                     && (estAdmin() || inchanges(['soldeOuvertureDzd']));
       allow delete: if estAdmin();
     }
@@ -1295,7 +1341,7 @@ service cloud.firestore {
     // =====================================================================
     // Lot 24 (D27) — saisie par le compte « assistant » en CRÉATION SEULE, « à valider » par l'admin.
     // Contrat miroir : src/core/propositions.js. Guide de l'agent : hors dépôt.
-    //  - propositionsAssistant/pa_{cle} : l'assistant CRÉE (frais, encaissement, sponsor, paie, achat_usd [lot 35]), jamais ne modifie ni ne
+    //  - propositionsAssistant/pa_{cle} : l'assistant CRÉE (frais, encaissement, sponsor, paie, achat_usd [lot 35], client_pages [D38 : cible = le client, refId = clientId]), jamais ne modifie ni ne
     //    supprime ; id déterministe = clé d'idempotence (rejouer = refus, aucun doublon) ; payload exact et borné ;
     //    horodatage serveur ; DANS LE MÊME LOT : entrée d'audit `{id}_creation` + compteur des propositions en attente
     //    incrémenté de 1 (plafond 200). Rien n'est lu par les écrans d'argent : rien ne compte avant validation.
@@ -1308,7 +1354,7 @@ service cloud.firestore {
     //  - paieAssistant/{employeId} : projection paie / congés écrite par l'ADMIN seul (net, payé, reste du mois ; droit,
     //    pris, solde de congés) ; lue par l'admin et l'assistant ; l'équipe n'y a aucun accès.
     // =====================================================================
-    function TYPES_PROP() { return ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd']; }
+    function TYPES_PROP() { return ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd', 'client_pages']; }
     function CHAMPS_PROP() { return ['type', 'cle', 'payload', 'motif', 'source', 'statut', 'createdBy', 'creeLe']; }
     function montantProp(v) { return v is int && v > 0 && v <= 100000000; }
     function montantPosProp(v) { return v is int && v >= 0 && v <= 100000000; }
@@ -1346,12 +1392,18 @@ service cloud.firestore {
           && estJour(p.date) && montantProp(p.usdCents) && montantProp(p.dzd)
           && p.dzd >= p.usdCents && p.dzd <= 10 * p.usdCents
           && p.plateforme in ['binance', 'bybit', 'autre']
-          && p.reference is string && p.reference.matches('^[A-Za-z0-9._-]{1,60}$')));
+          && p.reference is string && p.reference.matches('^[A-Za-z0-9._-]{1,60}$'))
+        || (t == 'client_pages'
+          && p.keys().hasOnly(['clientId', 'action', 'page', 'note']) && p.keys().hasAll(['clientId', 'action', 'page', 'note'])
+          && p.clientId is string && p.clientId.matches('^[A-Za-z0-9_-]{1,128}$')
+          && p.action in ['ajouter', 'modifier'] && pageProp(p.page)));
     }
     function cheminProp(id) { return /databases/$(database)/documents/propositionsAssistant/$(id); }
     function cheminAuditProp(id) { return /databases/$(database)/documents/auditAssistant/$(id); }
     function cheminCompteurProp() { return /databases/$(database)/documents/compteursAssistant/propositions; }
-    function colCibleProp(t) { return t == 'encaissement' ? 'encaissements' : (t == 'sponsor' ? 'operations' : (t == 'achat_usd' ? 'achatsUsd' : 'depenses')); }
+    function colCibleProp(t) { return t == 'encaissement' ? 'encaissements' : (t == 'sponsor' ? 'operations' : (t == 'achat_usd' ? 'achatsUsd' : (t == 'client_pages' ? 'clients' : 'depenses'))); }
+    // D38 : la cible de `client_pages` est le CLIENT modifié (refId = clientId) ; les autres types : même id que la proposition.
+    function idCibleProp(id, a) { return a.type == 'client_pages' ? a.payload.clientId : id; }
     function propCreation(id, d) {
       let apres = getAfter(cheminCompteurProp());
       let avant = exists(cheminCompteurProp()) ? get(cheminCompteurProp()).data.n : 0;
@@ -1366,11 +1418,12 @@ service cloud.firestore {
     }
     function propDecision(id, n, a) {
       let ch = n.diff(a).affectedKeys();
-      let cible = /databases/$(database)/documents/$(colCibleProp(a.type))/$(id);
+      let idC = idCibleProp(id, a);
+      let cible = /databases/$(database)/documents/$(colCibleProp(a.type))/$(idC);
       return a.statut == 'a_valider'
           && ((n.statut == 'validee'
                && ch.hasOnly(['statut', 'refId', 'refCollection', 'valideePar', 'valideeLe'])
-               && n.refId == id && n.refCollection == colCibleProp(a.type)
+               && n.refId == idC && n.refCollection == colCibleProp(a.type)
                && n.valideePar == request.auth.uid && n.valideeLe == request.time
                && exists(cible)
                && existsAfter(cheminAuditProp(id + '_validation')))
@@ -1378,7 +1431,7 @@ service cloud.firestore {
                && ch.hasOnly(['statut', 'motifRefus', 'refuseePar', 'refuseeLe'])
                && texteRequis(n.motifRefus, 300)
                && n.refuseePar == request.auth.uid && n.refuseeLe == request.time
-               && !exists(cible)
+               && (a.type == 'client_pages' || !exists(cible))
                && existsAfter(cheminAuditProp(id + '_refus'))));
     }
     match /propositionsAssistant/{id} {
@@ -1420,7 +1473,7 @@ service cloud.firestore {
       return apres != null && apres.data.type == d.type
           && ((role == 'assistant' && d.action == 'creation' && d.refId == null && d.motif == null
                && !exists(cheminProp(d.propositionId)) && apres.data.statut == 'a_valider')
-           || (role == 'admin' && d.action == 'validation' && d.refId == d.propositionId && d.motif == null
+           || (role == 'admin' && d.action == 'validation' && d.refId == apres.data.refId && d.motif == null
                && get(cheminProp(d.propositionId)).data.statut == 'a_valider' && apres.data.statut == 'validee')
            || (role == 'admin' && d.action == 'refus' && d.refId == null && texteRequis(d.motif, 300)
                && d.motif == apres.data.motifRefus

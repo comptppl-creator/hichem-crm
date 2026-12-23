@@ -17,15 +17,16 @@ const P = {
     budgetUsdCents: 10000, dureeJours: 7, executePar: 'douaa', note: '' },
   paie: { employeId: 'douaa', periode: '2026-12', categorie: 'salaire', date: '2026-12-20', caisse: 'liquide', montantDzd: 40000, montantUsdCents: 0, note: '' },
   achat_usd: { date: '2026-06-30', usdCents: 196998, dzd: 500000, plateforme: 'binance', reference: 'histo-2026-06', note: '' },
+  client_pages: { clientId: 'cli_1', action: 'ajouter', page: { plateforme: 'facebook', pageId: '1234567890', nom: 'Boutique Nour Officiel', lien: 'https://facebook.com/nour', principale: true }, note: 'Vu dans le gestionnaire Meta' },
 };
 
-test('constantes : 5 types, plafond 200, frais hors paie, paie sans avance', () => {
-  assert.deepEqual(TYPES_PROPOSITION, ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd']);
+test('constantes : 6 types, plafond 200, frais hors paie, paie sans avance', () => {
+  assert.deepEqual(TYPES_PROPOSITION, ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd', 'client_pages']);
   assert.equal(MAX_ATTENTE, 200);
   assert.equal(MAX_MONTANT, 100_000_000);
   for (const c of ['salaire', 'acompte', 'prime', 'avance_salaire']) assert.ok(!CATEGORIES_FRAIS.includes(c));
   assert.deepEqual(CATEGORIES_PAIE_PROPOSABLES, ['salaire', 'acompte', 'prime']);
-  assert.deepEqual(COLLECTION_CIBLE, { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd' });
+  assert.deepEqual(COLLECTION_CIBLE, { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd', client_pages: 'clients' });
 });
 
 test('idProposition : pa_ + clé d\'idempotence ; clé invalide refusée', () => {
@@ -294,4 +295,66 @@ test('planifierLotAchats : séparation validables / bloquées (verrou, doublon d
   assert.deepEqual(r.bloquees.map((b) => [b.prop.id, b.raison]), [['pa_b', 'date_verrouillee'], ['pa_d', 'doublon_lot'], ['pa_e', 'doublon_reference']]);
   // sans verrou : plus de blocage par date
   assert.equal(planifierLotAchats([mk('b', { date: '2026-06-30' })], { depuis: null, achatsUsd: [] }).aValider.length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// D38 — type `client_pages` (création seule « à valider ») : ajoute / met à jour une page dans clients/{id}.pages
+// ---------------------------------------------------------------------------
+test('client_pages : payload exact {clientId, action, page{5 champs}, note} ; tout écart refusé', () => {
+  assert.equal(validerPayload('client_pages', P.client_pages).ok, true);
+  assert.equal(validerPayload('client_pages', { ...P.client_pages, action: 'modifier' }).ok, true);
+  assert.equal(validerPayload('client_pages', { ...P.client_pages, page: { ...P.client_pages.page, lien: '', principale: false } }).ok, true);
+  const cas = [
+    [{ ...P.client_pages, clientId: null }, 'clientId:requis'],
+    [{ ...P.client_pages, clientId: 'a b' }, 'clientId:requis'],
+    [{ ...P.client_pages, action: 'supprimer' }, 'action:valeur_inconnue'],
+    [{ ...P.client_pages, action: undefined }, 'action:requis'],
+    [{ ...P.client_pages, extra: 1 }, 'extra:champ_inconnu'],
+    [{ ...P.client_pages, note: 'x'.repeat(301) }, 'note:trop_long'],
+    [{ ...P.client_pages, page: null }, 'page:requis'],
+    [{ ...P.client_pages, page: { ...P.client_pages.page, plateforme: 'youtube' } }, 'page.plateforme:valeur_inconnue'],
+    [{ ...P.client_pages, page: { ...P.client_pages.page, pageId: '' } }, 'page.pageId:requis'],
+    [{ ...P.client_pages, page: { ...P.client_pages.page, pageId: 'x'.repeat(65) } }, 'page.pageId:trop_long'],
+    [{ ...P.client_pages, page: { ...P.client_pages.page, nom: 'x'.repeat(121) } }, 'page.nom:trop_long'],
+    [{ ...P.client_pages, page: { ...P.client_pages.page, lien: 'http://x.dz' } }, 'page.lien:lien_invalide'],
+    [{ ...P.client_pages, page: { ...P.client_pages.page, principale: 'oui' } }, 'page.principale:valeur_inconnue'],
+    [{ ...P.client_pages, page: { ...P.client_pages.page, extra: 1 } }, 'page.extra:champ_inconnu'],
+    [{ ...P.client_pages, page: { plateforme: 'facebook', pageId: '1', nom: 'N', principale: false } }, 'page.lien:requis'],
+  ];
+  for (const [payload, attendu] of cas) assert.ok(codes(validerPayload('client_pages', payload)).includes(attendu), `${attendu} ← ${JSON.stringify(payload)}`);
+});
+
+test('client_pages : creerProposition, cible = clients, refId = id du CLIENT à la validation', () => {
+  const { id, doc } = creerProposition({ type: 'client_pages', cle: 'pages-nour-k7q2x9', payload: P.client_pages, motif: 'Gestionnaire Meta' }, { uid: 'u_assistant' });
+  assert.equal(id, 'pa_pages-nour-k7q2x9');
+  assert.equal(doc.type, 'client_pages');
+  const base = { ...doc, creeLe: 1 };
+  assert.equal(validerProposition(id, base).ok, true);
+  const decidee = { ...base, statut: 'validee', refId: 'cli_1', refCollection: 'clients', valideePar: 'u', valideeLe: 2 };
+  assert.equal(validerProposition(id, decidee).ok, true);
+  assert.equal(validerProposition(id, { ...decidee, refId: id }).ok, false, 'refId = id de la proposition : refusé pour ce type');
+  assert.equal(validerProposition(id, { ...decidee, refCollection: 'depenses' }).ok, false);
+});
+
+test('client_pages : saisieDeValidation = appel de la logique existante (modifier les pages du client), aucune caisse', () => {
+  const prop = { id: 'pa_x', type: 'client_pages', payload: P.client_pages };
+  const a = saisieDeValidation(prop);
+  assert.equal(a.fonction, 'appliquerPageClient');
+  assert.deepEqual(a.saisie, { propositionId: 'pa_x', clientId: 'cli_1', action: 'ajouter', page: P.client_pages.page });
+  assert.throws(() => saisieDeValidation({ ...prop, id: 'x' }), /id_invalide/);
+});
+
+test('client_pages : entreeAudit de validation porte le refId fourni (client) ; clientAChoisir : non concerné', () => {
+  assert.equal(entreeAudit({ action: 'validation', propositionId: 'pa_x', type: 'client_pages', uid: 'u', refId: 'cli_1' }).doc.refId, 'cli_1');
+  assert.equal(entreeAudit({ action: 'validation', propositionId: 'pa_x', type: 'frais', uid: 'u' }).doc.refId, 'pa_x');
+  assert.equal(clientAChoisir({ type: 'client_pages', payload: P.client_pages }, new Set()), false);
+});
+
+test('client_pages : resumeProposition donne client, action, page (plateforme, identifiant, nom, lien, principale)', () => {
+  const r = resumeProposition({ type: 'client_pages', payload: P.client_pages, motif: 'm' });
+  assert.equal(r.type, 'client_pages');
+  assert.equal(r.clientId, 'cli_1');
+  assert.equal(r.action, 'ajouter');
+  assert.deepEqual(r.page, P.client_pages.page);
+  assert.equal(r.montantDzd, 0);
 });

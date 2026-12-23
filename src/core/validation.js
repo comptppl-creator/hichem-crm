@@ -9,6 +9,7 @@ import { jourDe, estJour, estMois, estHeure, ajouterJours } from './dates.js';
 import { validerAlias } from './campagnes.js';
 import { totalCoherent } from './usd-purchases.js';
 import { lienHttpsValide } from './rappel-vendredi.js';
+import { validerPages, validerExtras } from './client-pages.js';
 
 // validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
 // reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
@@ -109,6 +110,9 @@ export function validerClient(s) {
   if (s.aliasCampagnes !== null && s.aliasCampagnes !== undefined) {
     for (const e of validerAlias(s.aliasCampagnes).erreurs) c.err(e.champ, e.code);
   }
+  // Pages en liste, pixel, site web, plateformes voulues (D38) : tous OPTIONNELS
+  if (s.pages !== null && s.pages !== undefined) for (const e of validerPages(s.pages).erreurs) c.err(e.champ, e.code);
+  for (const e of validerExtras(s).erreurs) c.err(e.champ, e.code);
   return c.resultat();
 }
 

@@ -376,6 +376,7 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
 /* ---- Formulaires ------------------------------------------------------------- */
 .formulaire { display: flex; flex-direction: column; gap: 18px; }
 .champ { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.champ-cases { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .champ-libelle { font-weight: 700; font-size: 1.0625rem; padding: 0; }
 .champ-requis { font-weight: 500; color: var(--texte-doux); font-size: 1rem; }
 .champ-aide { color: var(--texte-doux); font-size: 1rem; }

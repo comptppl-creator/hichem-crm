@@ -13,9 +13,11 @@
 import { CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, EXECUTANTS, PLATEFORMES, PLATEFORMES_ACHAT, RE_REFERENCE_ACHAT } from './constants.js';
 import { estJour, estMois } from './dates.js';
 import { tauxDeAchat, achatParReference } from './usd-purchases.js';
+import { ACTIONS_PAGE, CHAMPS_PAGE, validerPage, normaliserPage } from './client-pages.js';
 
 // Lot 35 (D35) : `achat_usd` = achat de dollars/USDT proposé par l'assistante, validé vers `achatsUsd` (collection existante).
-export const TYPES_PROPOSITION = ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd'];
+// D38 : `client_pages` = ajout / mise à jour d'une page (Facebook, Instagram, TikTok) dans la liste `pages` d'un client.
+export const TYPES_PROPOSITION = ['frais', 'encaissement', 'sponsor', 'paie', 'achat_usd', 'client_pages'];
 export const STATUTS_PROPOSITION = ['a_valider', 'validee', 'refusee'];
 /** Plafond de propositions EN ATTENTE (compteur `compteursAssistant/propositions`, imposé par les règles). */
 export const MAX_ATTENTE = 200;
@@ -38,10 +40,14 @@ export const CHAMPS_PAYLOAD = {
     'executePar', 'note'],
   paie: ['employeId', 'periode', 'categorie', 'date', 'caisse', 'montantDzd', 'montantUsdCents', 'note'],
   achat_usd: ['date', 'usdCents', 'dzd', 'plateforme', 'reference', 'note'],
+  client_pages: ['clientId', 'action', 'page', 'note'],
 };
 
 /** Collection de la vraie écriture créée à la validation (même id que la proposition). */
-export const COLLECTION_CIBLE = { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd' };
+export const COLLECTION_CIBLE = { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd', client_pages: 'clients' };
+
+/** Identifiant du document cible : le même que la proposition, SAUF `client_pages` (c'est le client modifié). */
+export const idCible = (prop) => (prop?.type === 'client_pages' ? prop?.payload?.clientId : prop?.id);
 
 export const CHAMPS_CREATION = ['type', 'cle', 'payload', 'motif', 'source', 'statut', 'createdBy', 'creeLe'];
 export const CHAMPS_VALIDATION = ['statut', 'refId', 'refCollection', 'valideePar', 'valideeLe'];
@@ -124,6 +130,15 @@ export function validerPayload(type, p) {
     else if (montantStrict(p.usdCents) && (p.dzd < p.usdCents || p.dzd > 10 * p.usdCents)) c.push({ champ: 'dzd', code: 'taux_invalide' });
     if (!PLATEFORMES_ACHAT.includes(p.plateforme)) c.push({ champ: 'plateforme', code: 'valeur_inconnue' });
     if (!(typeof p.reference === 'string' && RE_REFERENCE_ACHAT.test(p.reference))) c.push({ champ: 'reference', code: 'requis' });
+  } else if (type === 'client_pages') {
+    if (!idDoc(p.clientId)) c.push({ champ: 'clientId', code: 'requis' });
+    if (p.action === undefined) c.push({ champ: 'action', code: 'requis' });
+    else if (!ACTIONS_PAGE.includes(p.action)) c.push({ champ: 'action', code: 'valeur_inconnue' });
+    if (!estObjet(p.page)) c.push({ champ: 'page', code: 'requis' });
+    else {
+      for (const e of validerPage(p.page).erreurs) c.push({ champ: `page.${e.champ}`, code: e.code });
+      for (const k of CHAMPS_PAGE) if (!(k in p.page)) c.push({ champ: `page.${k}`, code: 'requis' });   // exactement 5 champs
+    }
   }
   return { ok: c.length === 0, erreurs: c };
 }
@@ -155,7 +170,7 @@ export function validerProposition(id, d) {
   if (d.creeLe == null) c.push({ champ: 'creeLe', code: 'requis' });
   const permis = [...CHAMPS_CREATION, ...(d.statut === 'validee' ? CHAMPS_VALIDATION : d.statut === 'refusee' ? CHAMPS_REFUS : [])];
   for (const k of Object.keys(d)) if (k !== 'id' && !permis.includes(k)) c.push({ champ: k, code: 'champ_inconnu' });
-  if (d.statut === 'validee' && (d.refId !== id || d.refCollection !== COLLECTION_CIBLE[d.type])) c.push({ champ: 'refId', code: 'valeur_inconnue' });
+  if (d.statut === 'validee' && (d.refId !== idCible({ id, type: d.type, payload: d.payload }) || d.refCollection !== COLLECTION_CIBLE[d.type])) c.push({ champ: 'refId', code: 'valeur_inconnue' });
   if (d.statut === 'refusee' && !texteRequis(d.motifRefus, MAX_MOTIF)) c.push({ champ: 'motifRefus', code: 'requis' });
   return { ok: c.length === 0, erreurs: c };
 }
@@ -207,6 +222,9 @@ export function saisieDeValidation(prop, { reglages = {}, clientId = null, caiss
         id, date: p.date, usdCents: p.usdCents, taux: tauxDeAchat(p.dzd, p.usdCents), totalDzd: p.dzd, caisseDzd,
         fournisseur: LIBELLE_PLATEFORME_ACHAT[p.plateforme] ?? '', plateforme: p.plateforme, reference: p.reference } };
     }
+    case 'client_pages':
+      // Pas d'argent : applique la page à la liste du client (data/propositions.js › transaction unique avec la décision).
+      return { fonction: 'appliquerPageClient', saisie: { propositionId: id, clientId: p.clientId, action: p.action, page: normaliserPage(p.page) } };
     default:
       throw new Error('type_inconnu');
   }
@@ -266,6 +284,9 @@ export function resumeProposition(prop) {
     plateforme: prop?.type === 'achat_usd' ? (p.plateforme ?? null) : null,
     reference: prop?.type === 'achat_usd' ? (p.reference ?? null) : null,
     taux: prop?.type === 'achat_usd' && montantStrict(p.dzd) && montantStrict(p.usdCents) ? tauxDeAchat(p.dzd, p.usdCents) : null,
+    clientId: prop?.type === 'client_pages' ? (p.clientId ?? null) : null,
+    action: prop?.type === 'client_pages' ? (p.action ?? null) : null,
+    page: prop?.type === 'client_pages' && estObjet(p.page) ? { ...p.page } : null,
     note: p.note ?? '',
     motif: prop?.motif ?? '',
   };
@@ -340,12 +361,12 @@ export function validerProjectionPaie(id, d) {
 }
 
 /** Entrée d'audit (sans `le`, horodatage serveur) → {id, doc}. */
-export function entreeAudit({ action, propositionId, type, uid, motif = null }) {
+export function entreeAudit({ action, propositionId, type, uid, motif = null, refId = null }) {
   if (!ACTIONS_AUDIT.includes(action)) throw new Error('action_inconnue');
   if (!RE_ID_PROPOSITION.test(String(propositionId))) throw new Error('id_invalide');
   if (!TYPES_PROPOSITION.includes(type)) throw new Error('type_inconnu');
   return {
     id: idAudit(propositionId, action),
-    doc: { action, propositionId, type, par: uid, refId: action === 'validation' ? propositionId : null, motif: action === 'refus' ? motif : null },
+    doc: { action, propositionId, type, par: uid, refId: action === 'validation' ? (refId ?? propositionId) : null, motif: action === 'refus' ? motif : null },
   };
 }

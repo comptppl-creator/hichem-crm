@@ -20,7 +20,7 @@ import { lireReglages } from './reglages.js';
 import { repos } from './repo.js';
 import {
   COLLECTION_CIBLE, MAX_ATTENTE, saisieDeValidation, motifRefusValide, compteurApresDecision, entreeAudit, projectionPaie,
-  validerProjectionPaie, dateVerrouilleeAchat,
+  validerProjectionPaie, dateVerrouilleeAchat, idCible,
 } from '../core/propositions.js';
 import { achatParReference } from '../core/usd-purchases.js';
 import { soldeConges } from '../core/rh.js';
@@ -101,6 +101,7 @@ async function decider(prop, construire) {
  */
 export async function validerPropositionAssistant(prop, { clientId = null, caisseDzd = null } = {}) {
   exigerAdmin();
+  if (prop.type === 'client_pages') return validerPagesClient(prop);
   const reglages = prop.type === 'sponsor' || prop.type === 'achat_usd' ? await lireReglages() : null;
   if (prop.type === 'achat_usd') await controlesAchat(prop, reglages);
   let appel;
@@ -116,6 +117,48 @@ export async function validerPropositionAssistant(prop, { clientId = null, caiss
       audit: entreeAudit({ action: 'validation', propositionId: prop.id, type: lu.type, uid }),
     };
   });
+}
+
+/**
+ * D38 — `client_pages` : UNE transaction écrit la page dans `clients/{clientId}.pages` (ajout ou mise à jour, anti-doublon par
+ * plateforme + pageId, appliqué sur le client LU dans la transaction), marque la proposition « validée » (refId = clientId),
+ * pose l'audit et décrémente le compteur. Tout ou rien : si la page est déjà présente / introuvable / hors limite, rien n'est écrit
+ * et la proposition reste « à valider » (l'admin la refuse avec un motif). Aucune suppression.
+ */
+async function validerPagesClient(prop) {
+  const s = exigerAdmin();
+  const { now } = metier.contexte();
+  try {
+    return await S.runTransaction(db, async (tx) => {
+      const snap = await tx.get(refProp(prop.id));
+      if (!snap.exists()) throw new ErreurMetier('inconnue', { id: prop.id });
+      const lu = snap.data();
+      if (lu.statut !== 'a_valider') return lu.statut;
+      const clientId = idCible({ type: 'client_pages', payload: lu.payload });
+      const cSnap = await tx.get(S.doc(db, 'clients', clientId));
+      if (!cSnap.exists()) throw new ErreurMetier('client_introuvable', { id: clientId });
+      const cpt = await tx.get(refCompteur());
+      metier.appliquerPageSurClient(tx, versDoc(cSnap), { action: lu.payload.action, page: lu.payload.page }, { uid: s.uid, now });
+      tx.update(refProp(prop.id), { statut: 'validee', refId: clientId, refCollection: 'clients', valideePar: s.uid, valideeLe: S.serverTimestamp() });
+      const audit = entreeAudit({ action: 'validation', propositionId: prop.id, type: 'client_pages', uid: s.uid, refId: clientId });
+      tx.set(refAudit(audit.id), { ...audit.doc, le: S.serverTimestamp() });
+      tx.set(refCompteur(), {
+        n: compteurApresDecision(cpt.exists() ? cpt.data().n : 0),
+        dernier: cpt.exists() ? cpt.data().dernier : prop.id,
+      });
+      return 'validee';
+    });
+  } catch (e) { throw traduireErreur(e); }
+}
+
+/** Clients concernés par un lot de propositions `client_pages` (lecture ciblée par id, ≤ 200 propositions). */
+export async function lireClientsDesPages(clientIds) {
+  exigerAdmin();
+  try {
+    const ids = [...new Set(clientIds ?? [])].filter((x) => typeof x === 'string' && x);
+    const snaps = await Promise.all(ids.map((id) => S.getDoc(S.doc(db, 'clients', id))));
+    return snaps.filter((x) => x.exists()).map(versDoc);
+  } catch (e) { throw traduireErreur(e); }
 }
 
 /**

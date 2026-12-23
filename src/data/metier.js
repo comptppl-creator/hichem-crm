@@ -43,6 +43,7 @@ import {
 import { nouveauSolde, soldesClients } from '../core/debts.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
 import { construireLien } from '../core/campagnes.js';
+import { appliquerPage, normaliserPages, normaliserVoulues, clePage } from '../core/client-pages.js';
 import { totalDzdAchat } from '../core/usd-purchases.js';
 import { depensesChargesFixes } from '../core/expenses.js';
 import { apresPaiement } from '../core/ad-accounts.js';
@@ -183,7 +184,8 @@ export async function creerClient(saisie) {
   });
 }
 
-const CHAMPS_CLIENT = ['nom', 'telephone', 'instagram', 'notes', 'studio', 'archive', 'creditMaxDzd', 'promesse', 'aliasCampagnes'];
+const CHAMPS_CLIENT = ['nom', 'telephone', 'instagram', 'notes', 'studio', 'archive', 'creditMaxDzd', 'promesse', 'aliasCampagnes',
+  'pages', 'pixel', 'siteWeb', 'plateformesVoulues'];
 
 export async function modifierClient(id, patch) {
   const { uid, now } = contexte();
@@ -191,6 +193,14 @@ export async function modifierClient(id, patch) {
   for (const k of CHAMPS_CLIENT) if (patch && k in patch) propre[k] = patch[k];
   if ('nom' in propre && typeof propre.nom === 'string') propre.nom = propre.nom.trim();
   if ('instagram' in propre) propre.instagram = instagramPropre(propre.instagram ?? '');
+  // D38 : pages / pixel / site / plateformes (optionnels) — nettoyés avant validation
+  if ('pages' in propre) propre.pages = normaliserPages(propre.pages);
+  if ('pixel' in propre && typeof propre.pixel === 'string') propre.pixel = propre.pixel.trim();
+  if ('siteWeb' in propre && typeof propre.siteWeb === 'string') propre.siteWeb = propre.siteWeb.trim();
+  if ('plateformesVoulues' in propre && Array.isArray(propre.plateformesVoulues)) {
+    const voulues = propre.plateformesVoulues;
+    propre.plateformesVoulues = voulues.every((v) => typeof v === 'string') ? normaliserVoulues(voulues) : voulues;
+  }
   return transaction(async (tx) => {
     const client = await lireClient(tx, id);
     exiger(validerClient({ ...client, ...propre }));
@@ -200,6 +210,46 @@ export async function modifierClient(id, patch) {
     if ('telephone' in propre && propre.telephone == null) maj.telephone = '';
     tx.update(ref('clients', id), versFirestore(maj));
     journaliser(tx, 'client.modifier', 'clients', id, { champs: Object.keys(propre).join(',') });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// D38 — pages du client (Facebook / Instagram / TikTok) : ajout, mise à jour, retrait de la LIGNE (jamais du client).
+// Appliqué sur le client LU dans la transaction (deux téléphones ne s'écrasent pas), liste validée avant l'écriture.
+// ---------------------------------------------------------------------------
+const CODES_PAGE = { deja_presente: 'page_deja_presente', introuvable: 'page_introuvable', trop_de_pages: 'trop_de_pages', page_invalide: 'page_invalide', action_inconnue: 'valeur_inconnue' };
+
+/** Applique {action: 'ajouter'|'modifier', page} à `client.pages` (lecture + écriture dans `tx`). → 'ajoutee' | 'modifiee' */
+export function appliquerPageSurClient(tx, client, { action, page }, { uid, now }) {
+  const r = appliquerPage(client.pages, action, page);
+  if (!r.ok) throw new ErreurMetier(CODES_PAGE[r.code] ?? 'valeur_inconnue', { champ: ['deja_presente', 'introuvable'].includes(r.code) ? 'pageId' : '_', raison: r.code });
+  exiger(validerClient({ ...client, pages: r.pages }));
+  tx.update(ref('clients', client.id), versFirestore({ pages: r.pages, ...metaMaj(uid, now) }));
+  return r.resultat;
+}
+
+export async function appliquerPageClient({ clientId, action, page }) {
+  const { uid, now } = contexte();
+  return transaction(async (tx) => {
+    const client = await lireClient(tx, clientId);
+    const resultat = appliquerPageSurClient(tx, client, { action, page }, { uid, now });
+    journaliser(tx, 'client.pages', 'clients', clientId, { action, plateforme: page?.plateforme, resultat });
+    return resultat;
+  });
+}
+
+/** Retire UNE ligne de la liste (jamais le client). La page est désignée par plateforme + pageId. */
+export async function retirerPageClient(clientId, { plateforme, pageId }) {
+  const { uid, now } = contexte();
+  return transaction(async (tx) => {
+    const client = await lireClient(tx, clientId);
+    const cle = clePage({ plateforme, pageId });
+    const liste = normaliserPages(client.pages);
+    if (!liste.some((p) => clePage(p) === cle)) throw new ErreurMetier('page_introuvable', { champ: 'page', raison: 'introuvable' });
+    const pages = liste.filter((p) => clePage(p) !== cle);
+    tx.update(ref('clients', clientId), versFirestore({ pages, ...metaMaj(uid, now) }));
+    journaliser(tx, 'client.pages', 'clients', clientId, { action: 'retirer', plateforme, resultat: 'retiree' });
+    return pages.length;
   });
 }
 

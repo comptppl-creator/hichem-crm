@@ -15,15 +15,20 @@ import {
   TYPES_PROPOSITION, MAX_ATTENTE, filtrerPropositions, compterParStatut, resumeProposition, clientAChoisir, msDe, motifRefusValide,
   planifierLotAchats,
 } from '../core/propositions.js';
+import { planifierLotPages } from '../core/client-pages.js';
 
 const TON_STATUT = { a_valider: 'alerte', validee: 'bon', refusee: 'neutre' };
 const dateHeure = (ms) => (ms ? `${formatDate(jourDe(ms))} ${formatHeure(ms)}` : '—');
 const iso = C.isoler;
 
+// Noms des clients des propositions `client_pages` (lus à l'ouverture de l'écran : seulement ceux des propositions en attente).
+let nomsClients = new Map();
+const nomClient = (id) => nomsClients.get(id) ?? t('avalider.pages.client_inconnu', { id: id ?? '' });
+
 function lignesResume(p) {
   const r = resumeProposition(p);
   const morceaux = [];
-  morceaux.push(`${t('avalider.montant')} : ${iso(formatDzd(r.montantDzd))}`);
+  if (p.type !== 'client_pages') morceaux.push(`${t('avalider.montant')} : ${iso(formatDzd(r.montantDzd))}`);
   if (r.caisse === 'usdt' || (p.type === 'sponsor' && r.montantUsdCents)) {
     morceaux.push(`${t(p.type === 'sponsor' ? 'avalider.budget' : 'avalider.usd')} : ${iso(formatUsd(r.montantUsdCents))}`);
   }
@@ -41,6 +46,16 @@ function lignesResume(p) {
     morceaux.push(`${t('avalider.plateforme')} : ${t(`avalider.plateforme_achat.${r.plateforme}`)}`);
     morceaux.push(`${t('avalider.reference')} : ${iso(r.reference ?? '')}`);
   }
+  if (p.type === 'client_pages') {
+    const pg = r.page ?? {};
+    morceaux.push(`${t('avalider.pages.client')} : ${iso(nomClient(r.clientId))}`);
+    morceaux.push(`${t('avalider.pages.action')} : ${t(`avalider.pages.action.${r.action}`)}`);
+    morceaux.push(`${t('avalider.pages.plateforme')} : ${t(`pages.plateforme.${pg.plateforme}`)}`);
+    morceaux.push(`${t('avalider.pages.identifiant')} : ${iso(pg.pageId ?? '')}`);
+    morceaux.push(`${t('avalider.pages.nom')} : ${iso(pg.nom ?? '')}`);
+    if (pg.lien) morceaux.push(`${t('avalider.pages.lien')} : ${iso(pg.lien)}`);
+    if (pg.principale) morceaux.push(`${t('avalider.pages.principale')} : ${t('pages.oui')}`);
+  }
   if (p.type === 'paie') morceaux.push(`${t('avalider.employe')} : ${iso(r.employeId ?? '')} · ${t('avalider.periode')} : ${r.periode ?? ''}`);
   if (r.clientNom) morceaux.push(`${t('avalider.client')} : ${iso(r.clientNom)}`);
   return morceaux;
@@ -48,6 +63,7 @@ function lignesResume(p) {
 
 function titreDe(p) {
   const r = resumeProposition(p);
+  if (p.type === 'client_pages') return r.page?.nom || t('avalider.type.client_pages');
   return r.libelle || r.clientNom || t(`avalider.type.${p.type}`);
 }
 
@@ -189,9 +205,60 @@ export async function afficher(conteneur, ctx) {
     await charger();
   }
 
+  // ---------------------------------------------------------------------------
+  // D38 : pages des clients (ligne par ligne ou en lot). Une seule fenêtre : résumé, lignes bloquées avec la raison, bouton
+  // « Valider les n pages ». Rien n'est contourné ; chaque page est ensuite enregistrée UNE PAR UNE (transaction : page dans le
+  // client + proposition validée + audit). Une ligne bloquée reste « à valider » (l'admin la refuse avec un motif).
+  // ---------------------------------------------------------------------------
+  async function validerPages(props) {
+    const lus = await api.lireClientsDesPages(props.map((p) => p.payload?.clientId));
+    for (const c of lus) nomsClients.set(c.id, c.nom);
+    const plan = planifierLotPages(props, lus);
+    const clientsDuLot = new Set(plan.aValider.map((p) => p.payload.clientId)).size;
+    const contenu = C.el('div', { class: 'formulaire', id: 'avalider-pages-modale' },
+      plan.aValider.length ? C.el('p', { id: 'avalider-pages-resume', text: t('avalider.pages.resume', { n: plan.aValider.length, c: clientsDuLot }) }) : null,
+      plan.aValider.length ? C.el('ul', { class: 'liste-compteurs', id: 'avalider-pages-lignes' }, ...plan.aValider.map((p) => C.el('li', { text:
+        `${iso(nomClient(p.payload.clientId))} — ${t(`avalider.pages.action.${p.payload.action}`)} : ${iso(p.payload.page.nom)} (${t(`pages.plateforme.${p.payload.page.plateforme}`)})` }))) : null,
+      plan.bloquees.length ? C.el('div', { id: 'avalider-pages-bloquees' },
+        C.el('p', { text: t('avalider.pages.bloquees', { n: plan.bloquees.length }) }),
+        C.el('ul', { class: 'liste-compteurs' }, ...plan.bloquees.map((b) => C.el('li', { text: t(`avalider.pages.raison.${b.raison}`, {
+          client: iso(nomClient(b.prop.payload?.clientId)), nom: iso(b.prop.payload?.page?.nom ?? '') }) })))) : null);
+    const boutons = plan.aValider.length
+      ? [{ libelle: t('avalider.pages.valider_n', { n: plan.aValider.length }), valeur: 'ok', variante: 'principal' }, { libelle: t('bouton.annuler'), valeur: null, variante: 'discret' }]
+      : [{ libelle: t('avalider.pages.compris'), valeur: null, variante: 'principal' }];
+    const res = await C.ouvrirModale({ titre: props.length > 1 ? t('avalider.pages.titre_lot') : t('avalider.pages.titre'), contenu, boutons });
+    if (res !== 'ok') return;
+    let ok = 0;
+    const echecs = [];
+    for (const p of plan.aValider) {
+      try { await api.validerPropositionAssistant(p); ok += 1; } catch (e) {
+        console.error(e);
+        echecs.push({ prop: p, message: C.messageErreur(e) });
+      }
+    }
+    if (ok) ctx.toast(t(ok > 1 ? 'avalider.pages.ok_n' : 'avalider.validee_ok', { n: ok }), 'succes');
+    if (echecs.length) {
+      await C.ouvrirModale({ titre: t('avalider.pages.echecs_titre'), contenu: C.el('div', { class: 'formulaire', id: 'avalider-pages-echecs' },
+        C.el('p', { text: t('avalider.pages.echecs', { n: echecs.length }) }),
+        C.el('ul', { class: 'liste-compteurs' }, ...echecs.map((x) => C.el('li', { text: `${x.prop.payload?.page?.nom ?? ''} — ${x.message}` })))),
+      boutons: [{ libelle: t('avalider.pages.compris'), valeur: null, variante: 'principal' }] });
+    }
+    await charger();
+  }
+
   /** Bouton « Valider tous les achats USD affichés » : seulement avec les filtres « À valider » + « Achat de dollars ». */
   function afficherLot() {
     C.vider(zoneLot);
+    if (filtres.statut === 'a_valider' && filtres.type === 'client_pages') {
+      const lotP = filtrerPropositions(toutes, { statut: 'a_valider', type: 'client_pages' });
+      if (!lotP.length) return;
+      zoneLot.append(C.carte({ id: 'avalider-lot-pages', titre: t('avalider.pages.lot_titre'), enfants: [
+        C.el('p', { class: 'texte-discret', text: t('avalider.pages.lot_aide', { n: lotP.length }) }),
+        C.bouton({ libelle: t('avalider.pages.lot_bouton', { n: lotP.length }), variante: 'principal', icone: 'check', plein: true, id: 'avalider-lot-pages-btn',
+          onClick: async () => { try { await validerPages(lotP); } catch (e) { console.error(e); ctx.toast(C.messageErreur(e), 'erreur'); } } }),
+      ] }));
+      return;
+    }
     if (filtres.statut !== 'a_valider' || filtres.type !== 'achat_usd') return;
     const lot = filtrerPropositions(toutes, { statut: 'a_valider', type: 'achat_usd' });
     if (!lot.length) return;
@@ -205,6 +272,7 @@ export async function afficher(conteneur, ctx) {
   async function valider(p) {
     try {
       if (p.type === 'achat_usd') return await validerAchat([p]);
+      if (p.type === 'client_pages') return await validerPages([p]);
       let clientId = null;
       if (['encaissement', 'sponsor'].includes(p.type)) {
         clientId = await choisirClient(p);
@@ -240,6 +308,10 @@ export async function afficher(conteneur, ctx) {
       const d = await api.chargerPropositions();
       if (!actif) return;
       toutes = d.propositions;
+      // Noms des clients des pages en attente (une lecture par client concerné, jamais toute la liste des clients)
+      const idsPages = toutes.filter((p) => p.type === 'client_pages' && p.statut === 'a_valider').map((p) => p.payload?.clientId);
+      nomsClients = new Map();
+      if (idsPages.length) { try { for (const c of await api.lireClientsDesPages(idsPages)) nomsClients.set(c.id, c.nom); } catch { /* noms indisponibles : l'identifiant s'affiche */ } }
       // Compteur du plafond recalé sur le nombre réel (si une décision a été interrompue, ou concurrence de l'assistant).
       if (d.compteur !== d.nbAttente) { try { await api.recalerCompteur(d.nbAttente); } catch { /* sans gravité */ } }
       C.vider(conteneur).append(entete(),

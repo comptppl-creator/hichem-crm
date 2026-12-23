@@ -35,6 +35,7 @@ import { carteSponsorOuvert } from './clients-ouverts.js';
 import { blocSuiviClient } from './suivi-client.js';
 import { ouvrirLienCampagne, texteResume } from './campagne-lien.js';
 import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
+import { blocPagesPlateformes } from './client-pages.js';
 import { chargerComptesCampagnes } from '../data/campagnes-pub.js';
 import { lienDeOperation, resumeLien, parserAlias } from '../core/campagnes.js';
 import {
@@ -728,6 +729,9 @@ export async function afficher(conteneur, ctx) {
         client.notes ? kv(t('fiche.notes'), client.notes) : null)],
     });
 
+    // -- Pages et plateformes (D38) : section pliable, tout facultatif ; équipe et admin -------------------------
+    const pagesPlateformes = blocPagesPlateformes({ client, metier, ctx, apres, erreur });
+
     // -- Historique (7 lignes à la fois, plus récent d'abord) --------------------
     const soParId = new Map(sponsorsOuverts.map((x) => [x.id, x]));
     let soldes = [];
@@ -827,7 +831,7 @@ export async function afficher(conteneur, ctx) {
 
     // -- Onglets (lot 16) : Résumé | Sponsors | Paiements | Réclamations — une section n'est lue qu'à sa 1re ouverture --
     const sections = {
-      resume: { el: C.el('div', { class: 'pile' }, historique, offres, coordonnees), demarrer: () => {} },
+      resume: { el: C.el('div', { class: 'pile' }, historique, offres, coordonnees, pagesPlateformes), demarrer: () => {} },
       sponsors: sectionSponsors(), paiements: sectionPaiements(), reclamations: sectionReclamations(),
     };
     const panneaux = {};
