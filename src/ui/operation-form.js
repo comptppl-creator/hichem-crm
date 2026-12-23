@@ -11,6 +11,10 @@
 //
 // En haut : deux boutons « Date fixe » | « Ouvert (budget / jour) » (sponsor ouvert : sponsor-ouvert-form.js, D20).
 //
+// Saisie en 3 clics (lot 25, D29) : dès qu'un client existant est choisi, offre / prix / budget / durée / plateforme /
+// compte pub sont repris de SON dernier sponsor (une lecture limit 1, aucune écriture) ; badge « Repris du dernier sponsor » ;
+// ce que l'employé a déjà saisi n'est jamais écrasé. Inactif en renouvellement (le sponsoring précédent fait foi).
+//
 // Avant d'enregistrer : core/operations.avertissementsOperation (doublon, marge faible, vente à perte,
 // plafond de dette) + taux inhabituel sont listés dans une fenêtre de confirmation ; le sponsoring
 // n'est créé que si la personne confirme. Écriture : data/metier.enregistrerOperation (une transaction :
@@ -26,6 +30,7 @@ import { tauxActuel, controleTaux } from '../core/usd-purchases.js';
 import { PLATEFORMES } from '../core/constants.js';
 import { validerOperation } from '../core/validation.js';
 import { ouvrirLienCampagne } from './campagne-lien.js';
+import { reprendreDernier, reprisesAEcrire } from '../core/saisie-rapide.js';
 import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFiche } from './clients-commun.js';
 
 export async function afficher(conteneur, ctx) {
@@ -44,19 +49,19 @@ export async function afficher(conteneur, ctx) {
   C.vider(conteneur).append(entete(), C.chargement());
   let donnees;
   try {
-    const [{ chargerClients, chargerFicheClient }, { repos }, metier] = await Promise.all([
+    const [{ chargerClients, chargerFicheClient, chargerDernierSponsor }, { repos }, metier] = await Promise.all([
       import('../data/chargements.js'), import('../data/repo.js'), import('../data/metier.js')]);
     const [{ clients }, offres, achats, comptesPub, precedent] = await Promise.all([
       chargerClients(), repos.offres.list(), repos.achatsUsd.list({ orderBy: [['date', 'desc']], limit: 5 }),
       repos.comptesPub.list().catch(() => []),
       idRenouveler ? repos.operations.get(idRenouveler).catch(() => null) : null]);
-    donnees = { clients, offres, achats, comptesPub, chargerFicheClient, metier, precedent };
+    donnees = { clients, offres, achats, comptesPub, chargerFicheClient, chargerDernierSponsor, metier, precedent };
   } catch (e) {
     if (actif) C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: () => ctx.aller(`#/nouveau-sponsoring${idClient ? `?client=${encodeURIComponent(idClient)}` : ''}`) }));
     return () => { actif = false; };
   }
   if (!actif) return () => {};
-  const { clients, achats, chargerFicheClient, metier } = donnees;
+  const { clients, achats, chargerFicheClient, chargerDernierSponsor, metier } = donnees;
   const comptes = (donnees.comptesPub ?? []).filter((c) => c.actif !== false)
     .sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
   const offres = donnees.offres.filter((o) => o.actif !== false).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
@@ -129,7 +134,11 @@ export async function afficher(conteneur, ctx) {
     if (Number.isSafeInteger(precedent.dureeJours) && precedent.dureeJours > 0) duree.ecrire(String(precedent.dureeJours));
   }
 
-  const champs = [client, offre, libelle, plateforme, comptePub, blocLien, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
+  const badgeRepris = C.badge(t('sponso.repris'), 'info');
+  badgeRepris.id = 'badge-repris';
+  const reprisDetail = C.el('p', { class: 'texte-discret', id: 'repris-detail', attrs: { role: 'status' } });
+  const blocRepris = C.el('div', { class: 'repris-bloc', hidden: true }, badgeRepris, reprisDetail);
+  const champs = [client, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, blocLien, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
     mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
 
   // -- Comportements ----------------------------------------------------------
@@ -157,6 +166,56 @@ export async function afficher(conteneur, ctx) {
   mode.input.addEventListener('change', majPaiement);
   for (const c of [prix, budget, taux]) c.input.addEventListener('input', () => { majApercu(); if (c === prix && mode.lire() === 'total') majPaiement(); });
   majApercu();
+
+  // -- Saisie en 3 clics : reprise du dernier sponsor du client choisi ----------------------------------
+  const touches = new Set();          // champs que l'employé a lui-même modifiés
+  const reprisPose = new Set();       // champs écrits par la reprise (à vider si on change de client)
+  const ordre = { offre, plateforme, comptePub, prix, budget, duree };
+  for (const [nom, c] of Object.entries(ordre)) {
+    if (!c) continue;
+    const marquer = () => {
+      touches.add(nom);
+      // Prix, budget et durée d'une offre choisie à la main viennent de ce choix : on ne les remplace pas non plus.
+      if (nom === 'offre') for (const x of ['prix', 'budget', 'duree']) touches.add(x);
+    };
+    c.input.addEventListener('input', marquer);
+    c.input.addEventListener('change', marquer);
+  }
+  const defauts = { offre: '', plateforme: 'meta', comptePub: '', prix: '', budget: '', duree: '7' };
+  const cacheDernier = new Map();     // clientId → opération | null (une lecture par client et par ouverture)
+  let jetonReprise = 0;
+  function viderReprise() {
+    for (const nom of reprisPose) { if (!touches.has(nom) && ordre[nom]) ordre[nom].ecrire(defauts[nom]); }
+    if (reprisPose.has('offre') && !touches.has('offre')) { libelle.ecrire(''); libelle.el.hidden = true; }
+    reprisPose.clear();
+    blocRepris.hidden = true;
+  }
+  async function reprendreSurClient() {
+    const id = client.lire();
+    const mon = ++jetonReprise;
+    viderReprise();
+    if (!id || precedent) return;
+    let op;
+    if (cacheDernier.has(id)) op = cacheDernier.get(id);
+    else {
+      try { op = await chargerDernierSponsor(id); } catch { op = null; }   // la saisie reste possible sans pré-remplissage
+      cacheDernier.set(id, op);
+    }
+    if (!actif || mon !== jetonReprise || client.lire() !== id) return;     // le client a changé entre-temps
+    const reprise = reprendreDernier(op, { offres, comptes, plateformes: PLATEFORMES });
+    const aEcrire = reprisesAEcrire(reprise, touches);
+    const noms = Object.keys(aEcrire).filter((k) => k !== 'libelle');
+    if (!noms.length) return;
+    for (const k of noms) { ordre[k]?.ecrire(aEcrire[k]); reprisPose.add(k); }
+    if (aEcrire.offre === 'perso') { libelle.ecrire(aEcrire.libelle ?? ''); libelle.el.hidden = false; } else if (aEcrire.offre) libelle.el.hidden = true;
+    for (const c of [prix, budget, duree]) c.erreur(null);
+    reprisDetail.textContent = t('sponso.repris_detail', { libelle: op.libelle ?? '', date: op.date ?? '' });
+    blocRepris.hidden = false;
+    majApercu(); majPaiement();
+  }
+
+  client.input.addEventListener('change', reprendreSurClient);
+  if (client.lire()) reprendreSurClient();
 
   /** Saisie typée (NaN quand illisible) prête pour core/validation et core/operations. */
   const saisie = (v, nomClient = null) => {

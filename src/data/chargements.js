@@ -11,6 +11,7 @@ import { estErreurMetier } from '../core/erreurs.js';
 import { lecteurFirestore, fluxFirestore, totaux } from './pagination-curseur.js';
 import { comparerRecentsDabord, creerFlux, enchainerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
 import { requetesStatsClient, statsClient } from '../core/etat-fin.js';
+import { dernierSponsor } from '../core/saisie-rapide.js';
 
 function sansDoublons(...listes) {
   const m = new Map();
@@ -164,6 +165,24 @@ export async function chargerFicheClient(clientId) {
     chargerLignesOuvertes(clientId),
   ]);
   return { client, operations, ventes, encaissements, reclamations, ...ouverts };
+}
+
+/**
+ * Dernier sponsor d'un client (lot 25, pré-remplissage) : UNE lecture bornée (limit 1, date ↓ puis createdAt ↓).
+ * Aucun nouvel index obligatoire : si (clientId, date, createdAt) manque → (clientId, date) limit 1 (index existant) ;
+ * si celui-ci manque aussi → lecture simple `clientId ==` puis choix en mémoire. Aucune écriture. Renvoie null s'il n'y en a pas.
+ */
+export async function chargerDernierSponsor(clientId) {
+  if (!clientId) return null;
+  const where = [['clientId', '==', clientId]];
+  const choisir = (l) => { const d = dernierSponsor(l); return d ? [d] : []; };
+  const parDate = () => lireAvecRepli(
+    () => repos.operations.list({ where, orderBy: [['date', 'desc']], limit: 1 }),
+    () => repos.operations.list({ where }), choisir);
+  const r = await lireAvecRepli(
+    () => repos.operations.list({ where, orderBy: [['date', 'desc'], ['createdAt', 'desc']], limit: 1 }),
+    parDate, (l) => l);
+  return r[0] ?? null;
 }
 
 /**

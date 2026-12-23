@@ -673,3 +673,14 @@ select[size] { height: auto; }
 .lien-camp-propose { margin: 0; }
 .lien-camp-resume { display: flex; flex-direction: column; gap: 8px; }
 .lien-camp-resume p { margin: 0; overflow-wrap: anywhere; }
+
+/* Lot 25 — saisie en 3 clics : badge « repris du dernier sponsor » et doublon de client */
+.repris-bloc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -4px 0 8px; }
+.repris-bloc[hidden] { display: none; }
+.repris-bloc p { margin: 0; }
+.doublon-client { margin-top: 8px; padding: 10px; border: 1px solid var(--alerte-bord); background: var(--alerte-fond); border-radius: 10px; }
+.doublon-client[hidden] { display: none; }
+.doublon-titre { margin: 0 0 8px; font-weight: 600; }
+.doublon-ligne { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.doublon-nom { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.doublon-ligne .btn { flex: 0 0 auto; min-height: 48px; }

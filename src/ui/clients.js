@@ -26,6 +26,7 @@ import { normaliser, chiffres } from '../core/text.js';
 import { clientsARelancer, resteAEncaisser } from '../core/debts.js';
 import { campagnesARenouveler } from '../core/operations.js';
 import { validerClient } from '../core/validation.js';
+import { nomsProches } from '../core/saisie-rapide.js';
 import { creerPaginateur, creerFlux, pagesMemoire } from '../core/pagination-curseur.js';
 import { listeCurseur } from './pagination.js';
 import {
@@ -130,6 +131,32 @@ export async function afficher(conteneur, ctx) {
     const tel = C.champ({ nom: 'telephone', libelle: t('clients.champ_tel'), type: 'tel', inputmode: 'tel', aide: t('clients.champ_tel_aide'), longueurMax: 30 });
     const type = C.champ({ nom: 'type', libelle: t('clients.champ_type'), type: 'select', valeur: 'normal',
       options: [{ valeur: 'normal', libelle: t('clients.type_normal') }, { valeur: 'studio', libelle: t('clients.type_studio') }] });
+    // Doublon de client (lot 25, D29) : noms proches listés avec « C'est lui » ; ne bloque jamais la création.
+    const zoneDoublon = C.el('div', { class: 'doublon-client', id: 'doublon-client', hidden: true, attrs: { role: 'status' } });
+    nom.el.append(zoneDoublon);
+    let versionDoublon = 0;
+    const majDoublon = async () => {
+      const v = ++versionDoublon;
+      const saisi = nom.lire() ?? '';
+      let proches = [];
+      if (saisi.replace(/\s/g, '').length >= 3) {
+        try { proches = nomsProches(saisi, await chargerTousClients()); } catch { proches = []; }   // sans la liste : pas d'avertissement
+      }
+      if (v !== versionDoublon) return;
+      zoneDoublon.hidden = proches.length === 0;
+      zoneDoublon.replaceChildren(...(proches.length ? [
+        C.el('p', { class: 'doublon-titre', text: t(proches[0].distance === 0 ? 'clients.doublon_identique' : 'clients.doublon_proche') }),
+        ...proches.map(({ client: c }) => C.el('div', { class: 'doublon-ligne' },
+          C.el('span', { class: 'doublon-nom', text: c.archive ? t('clients.doublon_archive', { nom: c.nom }) : c.nom }),
+          C.bouton({ libelle: t('clients.doublon_cest_lui'), variante: 'secondaire', taille: 'geant', id: `btn-cest-lui-${c.id}`,
+            onClick: () => {
+              zoneDoublon.closest('dialog')?.dispatchEvent(new Event('cancel'));
+              ctx.aller(lienFiche(c.id));
+            } }))),
+        C.el('p', { class: 'texte-discret', text: t('clients.doublon_quand_meme') }),
+      ] : []));
+    };
+    nom.input.addEventListener('input', majDoublon);
     let id = null;
     const ok = await modaleSaisie({
       titre: t('clients.ajouter_titre'), champs: [nom, tel, type], ok: t('clients.ajouter_ok'),
