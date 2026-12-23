@@ -173,7 +173,7 @@ export default {
   'connexion.mdp': 'Mot de passe',
   'connexion.en_cours': 'Connexion…',
   'connexion.aide_titre': 'Première utilisation ?',
-  'connexion.aide_texte': 'Le responsable crée le premier compte dans la console Firebase, puis les autres comptes depuis Réglages. Mot de passe oublié : demandez au responsable.',
+  'connexion.aide_texte': 'Le responsable crée le premier compte dans la console Firebase, puis les autres comptes depuis Réglages. Mot de passe oublié : utilisez le lien « Mot de passe oublié ? » ci-dessus.',
   'premier.titre': 'Bienvenue !',
   'premier.texte_admin': 'Dernière étape : créer les réglages de départ. Les caisses commencent à zéro aujourd’hui. Vous pourrez tout changer ensuite dans Réglages.',
   'premier.texte_equipe': 'L’installation n’est pas encore terminée. Le responsable doit se connecter une première fois.',

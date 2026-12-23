@@ -50,6 +50,7 @@ export const signInWithEmailAndPassword = Au.signInWithEmailAndPassword;
 export const signOut = Au.signOut;
 export const onAuthStateChanged = Au.onAuthStateChanged;
 export const createUserWithEmailAndPassword = Au.createUserWithEmailAndPassword;
+export const sendPasswordResetEmail = Au.sendPasswordResetEmail;
 export const connectAuthEmulator = Au.connectAuthEmulator;
 // firestore
 export const initializeFirestore = F.initializeFirestore;

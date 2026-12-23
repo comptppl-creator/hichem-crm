@@ -210,6 +210,7 @@ async function afficherConnexion() {
   etat.nettoyage = await mod.afficher(conteneur, {
     t, toast: C.toast, langue: langue(),
     connecter: (email, mdp) => etat.data.session.connexion(email, mdp),
+    demanderReinitialisation: async (email) => (await import('../data/mot-de-passe.js')).demander(email),
     changerLangue: (l) => { definirLangue(l); afficherConnexion(); },
   }) ?? null;
 }

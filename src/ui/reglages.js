@@ -27,6 +27,7 @@ import { estJour } from '../core/dates.js';
 import { ecartsSoldes, soldesClients } from '../core/debts.js';
 import { alertesCaisses, lignesCaisse, ouvertureDepuisReglages, soldes as soldesCaisses } from '../core/ledger.js';
 import { validerReglages, validerUtilisateur } from '../core/validation.js';
+import { cleMessage, bloquer } from './mot-de-passe-oublie.js';
 import { nouvelId } from '../core/ids.js';
 import { ECRANS_SECTIONS } from './reglages-sections.js';
 
@@ -39,8 +40,8 @@ let modulesData = null;
 function donnees() {
   modulesData ??= Promise.all([
     import('../data/repo.js'), import('../data/metier.js'), import('../data/reglages.js'),
-    import('../data/utilisateurs.js'), import('../data/sauvegarde.js'), import('../data/chargements.js'),
-  ]).then(([r, metier, reglages, utilisateurs, sauvegarde, chargements]) => ({ repos: r.repos, metier, reglages, utilisateurs, sauvegarde, chargements }))
+    import('../data/utilisateurs.js'), import('../data/sauvegarde.js'), import('../data/chargements.js'), import('../data/mot-de-passe.js'),
+  ]).then(([r, metier, reglages, utilisateurs, sauvegarde, chargements, mdp]) => ({ repos: r.repos, metier, reglages, utilisateurs, sauvegarde, chargements, mdp }))
     .catch((e) => { modulesData = null; throw e; });
   return modulesData;
 }
@@ -480,6 +481,18 @@ async function ecranUtilisateurs(conteneur, ctx) {
         badge: C.badge(u.actif ? t(`reglages.role.${u.role}`) : t('reglages.users.desactive'), u.actif ? (u.role === 'admin' ? 'info' : 'neutre') : 'danger'),
         onClick: () => modifier(u, d, ctx, recharger),
       }));
+      // Lot 11bis (D37) : un lien de réinitialisation par compte ; l'admin ne voit ni ne choisit jamais de mot de passe.
+      const avecReinit = tri.map((u, i) => {
+        if (!u.email) return lignes[i];
+        const b = C.bouton({ libelle: t('reglages.users.reinit'), variante: 'secondaire', plein: true, id: `btn-reinit-${u.id}`,
+          onClick: async () => {
+            const etat = await d.mdp.envoyerLienReinitialisation(u.email);
+            if (etat === 'envoye') ctx.toast(t('reglages.users.reinit_ok', { email: u.email }), 'succes');
+            else ctx.toast(t(cleMessage(etat)), etat === 'patience' ? 'info' : 'erreur');
+            if (etat === 'envoye' || etat === 'trop_de_demandes' || etat === 'reseau') bloquer(b, t('reglages.users.reinit'), 30_000, t);
+          } });
+        return C.el('div', { class: 'pile' }, lignes[i], b);
+      });
       // ----- Création -----
       const cNom = C.champ({ nom: 'nom', libelle: t('reglages.users.nom'), requis: true, longueurMax: 60, autocomplete: 'off' });
       const cEmail = C.champ({ nom: 'email', libelle: t('reglages.users.email'), type: 'email', requis: true, inputmode: 'email', autocomplete: 'off' });
@@ -499,8 +512,9 @@ async function ecranUtilisateurs(conteneur, ctx) {
         },
       });
       return [
-        C.carte({ id: 'users-liste', titre: t('reglages.users.liste'), sousTitre: t('reglages.users.liste_aide'), enfants: [C.liste(lignes, { vide: t('reglages.users.vide'), etiquette: t('reglages.users.liste') })] }),
-        C.blocDetails(t('reglages.users.nouveau'), [C.el('p', { class: 'texte-discret', text: t('reglages.users.nouveau_aide') }), form.el]),
+        C.carte({ id: 'users-liste', titre: t('reglages.users.liste'), sousTitre: t('reglages.users.liste_aide'), enfants: [C.liste(avecReinit, { vide: t('reglages.users.vide'), etiquette: t('reglages.users.liste') })] }),
+        C.blocDetails(t('reglages.users.nouveau'), [C.el('p', { id: 'avertissement-email', class: 'texte-discret', attrs: { role: 'note' }, text: t('reglages.users.email_avertissement') }), C.el('p', { class: 'texte-discret', text: t('reglages.users.nouveau_aide') }), form.el]),
+        C.blocDetails(t('reglages.users.perte_titre'), [C.el('p', { id: 'aide-perte-acces', text: t('reglages.users.perte_texte') })]),
       ];
     },
   });
