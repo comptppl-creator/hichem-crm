@@ -114,3 +114,44 @@ describe('tableauDuJour — forme générale', () => {
     assert.equal(g.lignes.length, 12);
   });
 });
+
+describe('tableauDuJour — retours après une relance de paiement (D43)', () => {
+  const NOW = Date.parse('2026-12-23T09:00:00Z');
+  const H = 3_600_000;
+  const rel = (id, over = {}) => ({ id, uid: 'u1', nom: 'Douaa', clientId: 'a', clientNom: 'a', type: 'paiement', montantDzd: 5000, jour: '2026-12-21',
+    issue: '', promesse: '', note: '', creeLe: NOW - 50 * H, issueLe: null, ...over });
+  const args = { ...base, now: NOW, membre: 'douaa', uid: 'u1', clients: [cli('a', { soldeDzd: 5000, detteDepuis: '2026-12-01' }), cli('b', { soldeDzd: 7000, detteDepuis: '2026-12-01' })] };
+  test('une relance de 50 h sans encaissement : groupe « retours » avec badge, avant « relances »', () => {
+    const r = tableauDuJour({ ...args, relances: [rel('r1')] });
+    assert.deepEqual(r.groupes.map((g) => g.type), ['retours', 'relances']);
+    const l = groupe(r, 'retours').lignes[0];
+    assert.equal(l.id, 'retours:r1');
+    assert.deepEqual(l.ref, { col: 'clients', id: 'a' });
+    assert.equal(l.client.id, 'a');
+    assert.equal(l.relance.id, 'r1');
+    assert.deepEqual(l.vars.badge, { cle: 'sans_reponse', vars: { n: 2 } });
+    assert.equal(l.vars.soldeDzd, 5000);
+    assert.equal(l.lien, '#/clients/a');
+  });
+  test('le client qui revient n\'est pas listé deux fois dans « Clients à relancer »', () => {
+    const r = tableauDuJour({ ...args, relances: [rel('r1')] });
+    assert.deepEqual(groupe(r, 'relances').lignes.map((l) => l.ref.id), ['b']);
+    assert.equal(r.total, 2);
+  });
+  test('promesse : revient à la date promise, pas avant', () => {
+    const r = rel('r2', { issue: 'promis', promesse: '2026-12-24' });
+    assert.equal(groupe(tableauDuJour({ ...args, relances: [r] }), 'retours'), undefined);
+    assert.equal(groupe(tableauDuJour({ ...args, now: Date.parse('2026-12-24T09:00:00Z'), today: '2026-12-24', relances: [r] }), 'retours').lignes.length, 1);
+  });
+  test('résolue (solde couvert), relance d\'un autre employé, relance de résultats : rien', () => {
+    const soldes0 = [cli('a', { soldeDzd: 0 }), cli('b', { soldeDzd: 7000, detteDepuis: '2026-12-01' })];
+    assert.equal(groupe(tableauDuJour({ ...args, clients: soldes0, relances: [rel('r1')] }), 'retours'), undefined);
+    assert.equal(groupe(tableauDuJour({ ...args, relances: [rel('r1', { uid: 'u2' })] }), 'retours'), undefined);
+    assert.equal(groupe(tableauDuJour({ ...args, relances: [rel('r1', { type: 'resultats', montantDzd: 0 })] }), 'retours'), undefined);
+  });
+  test('admin : retours de toute l\'équipe ; sans `now` ni relances : comme avant', () => {
+    assert.equal(groupe(tableauDuJour({ ...args, estAdmin: true, uid: 'ua', relances: [rel('r1', { uid: 'u2' })] }), 'retours').lignes.length, 1);
+    assert.equal(groupe(tableauDuJour({ ...args, now: undefined, relances: [rel('r1')] }), 'retours'), undefined);
+    assert.deepEqual(tableauDuJour({ ...args, relances: undefined }).groupes.map((g) => g.type), ['relances']);
+  });
+});

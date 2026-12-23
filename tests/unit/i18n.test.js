@@ -7,8 +7,8 @@ import { join, dirname } from 'node:path';
 const racine = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dicos = async (lang) => {
   const noms = lang === 'fr'
-    ? ['fr', 'fr.clients', 'fr.argent', 'fr.pub', 'fr.equipe', 'fr.reglages', 'fr.suivi', 'fr.historique', 'fr.clients-rentables', 'fr.rh', 'fr.alertes', 'fr.sections', 'fr.studio', 'fr.cartes', 'fr.supervision', 'fr.campagnes', 'fr.avalider', 'fr.pages', 'fr.fin']
-    : ['ar', 'ar.clients', 'ar.argent', 'ar.pub', 'ar.equipe', 'ar.reglages', 'ar.suivi', 'ar.historique', 'ar.clients-rentables', 'ar.rh', 'ar.alertes', 'ar.sections', 'ar.studio', 'ar.cartes', 'ar.supervision', 'ar.campagnes', 'ar.avalider', 'ar.pages', 'ar.fin'];
+    ? ['fr', 'fr.clients', 'fr.argent', 'fr.pub', 'fr.equipe', 'fr.reglages', 'fr.suivi', 'fr.historique', 'fr.clients-rentables', 'fr.rh', 'fr.alertes', 'fr.sections', 'fr.studio', 'fr.cartes', 'fr.supervision', 'fr.campagnes', 'fr.avalider', 'fr.pages', 'fr.fin', 'fr.relances']
+    : ['ar', 'ar.clients', 'ar.argent', 'ar.pub', 'ar.equipe', 'ar.reglages', 'ar.suivi', 'ar.historique', 'ar.clients-rentables', 'ar.rh', 'ar.alertes', 'ar.sections', 'ar.studio', 'ar.cartes', 'ar.supervision', 'ar.campagnes', 'ar.avalider', 'ar.pages', 'ar.fin', 'ar.relances'];
   const r = {};
   for (const n of noms) Object.assign(r, (await import(`../../src/i18n/${n}.js`)).default);
   return r;

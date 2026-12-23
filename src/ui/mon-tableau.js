@@ -11,14 +11,18 @@ import { t, formatDate } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
 import { listePaginee } from './pagination.js';
 import { relancerClient } from './clients-commun.js';
+import { libelleBadgeRetour, marquerIssueRelance } from './relances.js';
+import { peutMarquerIssue } from '../core/relances.js';
 
-const TONS = { fins: 'alerte', relances: 'alerte', liens: 'info', rappels: 'neutre' };
+const TONS = { fins: 'alerte', retours: 'alerte', relances: 'alerte', liens: 'info', rappels: 'neutre' };
 
 function texteLigne(g, l) {
   const v = l.vars;
   switch (g.type) {
     case 'fins':
       return { titre: `${v.client} — ${v.libelle}`, detail: v.joursRestants === 0 ? t('tableau.fins.aujourdhui') : t('tableau.fins.dans', { n: v.joursRestants, date: formatDate(v.dernierJour) }) };
+    case 'retours':
+      return { titre: v.client, detail: t('tableau.retours.detail', { montant: C.isoler(formatDzd(v.soldeDzd)) }) };
     case 'relances':
       return { titre: v.client, detail: v.jours > 0 ? t('afaire.relancer.detail_jours', { montant: C.isoler(formatDzd(v.soldeDzd)), jours: v.jours })
         : t('afaire.relancer.detail', { montant: C.isoler(formatDzd(v.soldeDzd)) }) };
@@ -35,11 +39,17 @@ function groupe(ctx, g, getMetier, recharger, memoire) {
     // Fin de journée (D41) : « reportée hier » (avec la raison) et « fait aujourd'hui », sans retirer la ligne.
     const detail = l.reporteeHier && l.raisonReport ? `${det} · ${t('fin.raison_detail', { raison: l.raisonReport })}` : det;
     const marque = l.reporteeHier ? C.badge(t('fin.badge.reportee_hier'), 'alerte') : (l.faitAujourdhui ? C.badge(t('fin.badge.fait'), 'succes') : null);
-    return C.ligneCliquable({
+    // D43 : « relancé il y a 2 jours, pas de réponse » (la ligne reste cliquable vers la fiche ; deux boutons ≥ 48 px dessous).
+    const badgeRetour = g.type === 'retours' && l.vars.badge ? C.badge(libelleBadgeRetour(l.vars.badge), 'alerte') : null;
+    const ligneBrute = C.ligneCliquable({
       titre, detail, badge: marque, ton: l.type === 'rappels' && l.niveau === 'urgent' ? 'danger' : TONS[g.type], lien: l.lien, id: `tableau-${l.id.replace(/[^A-Za-z0-9_-]/g, '_')}`,
-      action: g.type === 'relances' && l.client ? { libelle: t('bouton.relancer'), variante: 'secondaire',
+      action: (g.type === 'relances' || g.type === 'retours') && l.client ? { libelle: t('bouton.relancer'), variante: 'secondaire',
         onClick: async () => { if (await relancerClient(ctx, l.client, getMetier())) await recharger(); } } : null,
     });
+    if (g.type !== 'retours' || !l.relance) return ligneBrute;
+    const peut = peutMarquerIssue(l.relance, { uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin });
+    return C.el('div', { class: 'pile' }, ligneBrute, badgeRetour ? C.el('div', { class: 'retour-badge' }, badgeRetour) : null, peut ? C.bouton({ libelle: t('relances.bouton_issue'), variante: 'discret', plein: true,
+      id: `tableau-issue-${l.relance.id}`, onClick: async () => { if (await marquerIssueRelance(ctx, l.relance)) await recharger(); } }) : null);
   });
   // Pages numérotées (D42) ; `memoire` garde la page quand l'accueil se recharge après une relance.
   const pagination = listePaginee({ id: `tableau-${g.type}`, items: lignes, rendreLigne: (x) => x, etiquette: t(`tableau.groupe.${g.type}`), memoire });

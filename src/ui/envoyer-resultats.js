@@ -8,6 +8,7 @@
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { jourDe } from '../core/dates.js';
+import { tracerSansBloquer } from './relances-trace.js';
 import { preparerWhatsApp, LONGUEUR_MAX_MESSAGE } from '../core/modeles-wa.js';
 import {
   messageResultats, gabaritResultats, observationsUtiles, contientMontantInterdit, langueMessage, LANGUES_MESSAGE,
@@ -54,6 +55,7 @@ export async function envoyerResultats(ctx, { client, sponsorId, fin = null }) {
         if (!w.message) { ctx.toast(t('wa.vide'), 'erreur'); return false; }
         if (contientMontantInterdit(w.message, { ignorer: [client.nom] })) { ctx.toast(t('res.interdit'), 'erreur'); return false; }
         window.open(w.lien, '_blank', 'noopener');
+        await tracerSansBloquer(ctx, { type: 'resultats', client }); // D43 : trace best-effort, jamais bloquante
         return true;
       },
     }, { libelle: t('bouton.annuler'), variante: 'discret', valeur: null }],

@@ -7,7 +7,7 @@
 //   groupePaiement({nom, libelleMontant, valeurMontant, tauxUsdt, requis}) → {champs, montant, caisse, usdt, lire(), erreurs(res), maj()}
 //   badgeSolde(client) / presentationSolde(client, today)
 //   libelleTranche(tr) / tonTranche(tr)
-//   relancerClient(ctx, client, metier) → Promise<bool>   (message WhatsApp + « noté relancé »)
+//   relancerClient(ctx, client, metier) → Promise<bool>   (message WhatsApp + « noté relancé » + trace de la relance, D43)
 //   lienFiche(id) / lienSponsoring(id) / lienRenouveler(clientId, operationId)
 // =============================================================================
 import * as C from './composants.js';
@@ -17,6 +17,7 @@ import { entier, formatDzd, lireDzd, lireUsdCents, lireTaux, usdCentsVersDzd } f
 import { MODELES_WA, gabaritsModeles, messageModele, preparerWhatsApp } from '../core/modeles-wa.js';
 import { ancienneteJours, tranche, messageRelance } from '../core/debts.js';
 import { gabaritsRelance } from '../core/reglages-sections.js';
+import { tracerSansBloquer } from './relances-trace.js';
 
 export const lienFiche = (id) => `#/clients/${encodeURIComponent(id)}`;
 export const lienSponsoring = (id) => `#/nouveau-sponsoring?client=${encodeURIComponent(id)}`;
@@ -182,7 +183,10 @@ export async function relancerClient(ctx, client, metier, { modele = 'rappel' } 
       if (!w.message) { ctx.toast(t('wa.vide'), 'erreur'); return false; }
       window.open(w.lien, '_blank', 'noopener');
       if (choix.input.value !== 'rappel') return true;
-      try { await noter(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); return false; }
+      // D43 : trace « relance de paiement » (best-effort : n'empêche ni WhatsApp ni la note « relancé » ; avertissement discret si elle échoue).
+      const trace = tracerSansBloquer(ctx, { type: 'paiement', client });
+      try { await noter(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); await trace; return false; }
+      await trace;
       return true;
     },
   }, {

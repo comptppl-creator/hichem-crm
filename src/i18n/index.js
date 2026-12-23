@@ -59,10 +59,12 @@ import frPages from './fr.pages.js';
 import arPages from './ar.pages.js';
 import frFin from './fr.fin.js';
 import arFin from './ar.fin.js';
+import frRelances from './fr.relances.js';
+import arRelances from './ar.relances.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes, ...frSupervision, ...frCampagnes, ...frAValider, ...frPages, ...frFin };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes, ...arSupervision, ...arCampagnes, ...arAValider, ...arPages, ...arFin };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes, ...frSupervision, ...frCampagnes, ...frAValider, ...frPages, ...frFin, ...frRelances };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes, ...arSupervision, ...arCampagnes, ...arAValider, ...arPages, ...arFin, ...arRelances };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

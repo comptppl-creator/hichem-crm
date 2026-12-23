@@ -1368,6 +1368,43 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // relances/{id} — « Relances tracées » (ARCHITECTURE §36, décision D43). Contrat : src/core/relances.js.
+    //  - Quand l'employé ouvre WhatsApp (relance de paiement ou « Envoyer les résultats »), le CRM écrit UNE trace : qui, quand
+    //    (horodatage serveur), quel client, type paiement|resultats, montant restant en DA (0 pour les résultats). L'équipe ET
+    //    l'admin créent LEURS relances (uid == leur uid) ; l'assistant ne crée rien.
+    //  - Champs exacts ; à la création issue / promesse / note sont vides et issueLe est null (l'issue se marque APRÈS coup).
+    //  - Mise à jour : l'auteur OU l'admin marque l'issue UNE seule fois (issue '' → repondu | promis | sans_reponse ; promesse =
+    //    date AAAA-MM-JJ si « promis », vide sinon ; note ≤ 140 ; issueLe == request.time) ; rien d'autre ne change.
+    //  - Jamais de suppression. Lecture : équipe, admin, assistant (get + liste). Aucun effet sur l'argent. ~25 expressions.
+    // =====================================================================
+    function CHAMPS_RELANCE() {
+      return ['uid', 'nom', 'clientId', 'clientNom', 'type', 'montantDzd', 'jour', 'issue', 'promesse', 'note', 'creeLe', 'issueLe'];
+    }
+    function relanceValide(d) {
+      return d.keys().hasOnly(CHAMPS_RELANCE()) && d.keys().hasAll(CHAMPS_RELANCE())
+          && d.uid == request.auth.uid && texte(d.nom, 60)
+          && d.clientId is string && d.clientId.size() > 0 && d.clientId.size() <= 128 && texte(d.clientNom, 120)
+          && d.type in ['paiement', 'resultats']
+          && d.montantDzd is int && d.montantDzd >= 0 && d.montantDzd <= 100000000
+          && (d.type == 'paiement' || d.montantDzd == 0)
+          && estJour(d.jour) && jourDe(request.time.toMillis(), d.jour)
+          && d.issue == '' && d.promesse == '' && d.note == '' && d.issueLe == null
+          && d.creeLe == request.time;
+    }
+    function relanceIssueMarquee(n, a) {
+      return n.diff(a).affectedKeys().hasOnly(['issue', 'promesse', 'note', 'issueLe'])
+          && a.issue == '' && n.issue in ['repondu', 'promis', 'sans_reponse']
+          && (n.issue == 'promis' ? (estJour(n.promesse) && n.promesse.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$') && n.promesse >= a.jour) : n.promesse == '')
+          && texte(n.note, 140) && n.issueLe == request.time;
+    }
+    match /relances/{id} {
+      allow get, list: if estEquipe() || estAssistant();
+      allow create: if estEquipe() && relanceValide(nouv());
+      allow update: if estEquipe() && (anc().uid == request.auth.uid || estAdmin()) && relanceIssueMarquee(nouv(), anc());
+      allow delete: if false;
+    }
+
+    // =====================================================================
     // Lot 24 (D27) — saisie par le compte « assistant » en CRÉATION SEULE, « à valider » par l'admin.
     // Contrat miroir : src/core/propositions.js. Guide de l'agent : hors dépôt.
     //  - propositionsAssistant/pa_{cle} : l'assistant CRÉE (frais, encaissement, sponsor, paie, achat_usd [lot 35], client_pages [D38 : cible = le client, refId = clientId]), jamais ne modifie ni ne

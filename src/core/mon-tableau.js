@@ -6,8 +6,10 @@
 //
 // tableauDuJour({today, membre, uid, estAdmin, operations, clients, alertes, reglages})
 //   → { groupes: Array<{type, total, lignes}>, total }
-//   Groupes (ordre fixe, un groupe vide est omis) :
+//   Groupes (ordre fixe, un groupe vide est omis) — `now` (ms) et `relances` sont facultatifs (absents : pas de groupe 'retours') :
 //     'fins'     sponsors lancés/vérifiés dont le dernier jour est aujourd'hui ou dans ≤ JOURS_AVANT_FIN jours ;
+//     'retours'  (D43) clients relancés pour un paiement il y a ≥ 48 h (ou à la date promise) sans encaissement depuis :
+//                relances tracées (`relances`, lecture bornée faite par l'accueil), celles de l'employé ; l'admin voit toute l'équipe ;
 //     'relances' clients à relancer (core/debts.clientsARelancer) — visibles de tous, dette la plus lourde d'abord ;
 //     'liens'    sponsors actifs Meta/TikTok dont le lien de campagne n'est pas « confirme » ;
 //     'rappels'  alertes actives de catégorie « rappel » qui visent l'employé (lien employé) ou qu'il a créées.
@@ -19,6 +21,7 @@ import { ajouterJours } from './dates.js';
 import { campagne } from './operations.js';
 import { clientsARelancer } from './debts.js';
 import { estActive, statutNormalise } from './alertes.js';
+import { retoursDuJour, badgeRetour } from './relances.js';
 
 export const JOURS_AVANT_FIN = 2;
 const STATUTS_EN_COURS = ['lance', 'verifie'];
@@ -30,7 +33,7 @@ const liste = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const lienClient = (id) => (id ? `#/clients/${encodeURIComponent(id)}` : null);
 
-export function tableauDuJour({ today, membre = null, uid = null, estAdmin = false, operations, clients, alertes, reglages } = {}) {
+export function tableauDuJour({ today, membre = null, uid = null, estAdmin = false, operations, clients, alertes, reglages, relances = [], now = null } = {}) {
   const ecart = Number.isFinite(reglages?.relanceEcartJours) ? reglages.relanceEcartJours : DEFAUTS_REGLAGES.relanceEcartJours;
   const mesOps = liste(operations).filter((o) => estAdmin || (membre && o.executePar === membre));
   const groupes = [];
@@ -52,19 +55,27 @@ export function tableauDuJour({ today, membre = null, uid = null, estAdmin = fal
   fins.sort((a, b) => cmp(a.c.dernierJour, b.c.dernierJour) || cmp(String(a.o.id), String(b.o.id)));
   ajouter('fins', fins.map(({ o, c }) => ligneOp('fins', o, { dernierJour: c.dernierJour, joursRestants: c.joursRestants })));
 
-  // 2 — clients à relancer (tout le monde : ce sont des clients, pas des données personnelles)
-  ajouter('relances', clientsARelancer(liste(clients), today, ecart).map((x) => ({
+  // 2 — retours après une relance de paiement (D43) : le client revient avec son badge ; il n'est plus listé une 2e fois plus bas
+  const retours = Number.isFinite(now) ? retoursDuJour({ relances, clients, now, uid, estAdmin }) : [];
+  ajouter('retours', retours.map((x) => ({
+    id: `retours:${x.relance.id}`, type: 'retours', ref: { col: 'clients', id: x.client.id }, client: x.client, relance: x.relance,
+    vars: { client: x.client.nom ?? '', soldeDzd: x.soldeDzd, jours: x.jours, badge: badgeRetour(x) }, lien: lienClient(x.client.id),
+  })));
+  const reviennent = new Set(retours.map((x) => x.client.id));
+
+  // 3 — clients à relancer (tout le monde : ce sont des clients, pas des données personnelles)
+  ajouter('relances', clientsARelancer(liste(clients), today, ecart).filter((x) => !reviennent.has(x.client.id)).map((x) => ({
     id: `relances:${x.client.id}`, type: 'relances', ref: { col: 'clients', id: x.client.id }, client: x.client,
     vars: { client: x.client.nom ?? '', soldeDzd: x.soldeDzd, jours: x.jours ?? 0 }, lien: lienClient(x.client.id),
   })));
 
-  // 3 — liens de campagne à confirmer
+  // 4 — liens de campagne à confirmer
   const liens = mesOps.filter((o) => STATUTS_ACTIFS_OP.includes(o.statut)
     && (PLATEFORMES_LIEN.includes(o.plateforme) || PLATEFORMES_LIEN.includes(o.lienPlateforme)) && o.statutLien !== 'confirme')
     .sort((a, b) => cmp(String(a.date ?? ''), String(b.date ?? '')) || cmp(String(a.id), String(b.id)));
   ajouter('liens', liens.map((o) => ligneOp('liens', o, { plateforme: PLATEFORMES_LIEN.includes(o.plateforme) ? o.plateforme : o.lienPlateforme })));
 
-  // 4 — rappels actifs qui me concernent
+  // 5 — rappels actifs qui me concernent
   const rappels = liste(alertes).filter((a) => a.categorie === 'rappel' && estActive(a)
     && (estAdmin || a.visibilite !== 'admin')
     && (estAdmin || (membre && a.lien?.type === 'employe' && a.lien.id === membre) || (uid && a.createdBy === uid)))

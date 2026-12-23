@@ -653,7 +653,7 @@ select[size] { height: auto; }
 .fiche-stats .chiffre { min-height: 0; }
 .fiche-stats .chiffre-libelle { overflow-wrap: anywhere; }
 .fiche-onglets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-@media (min-width: 560px) { .fiche-onglets { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 560px) { .fiche-onglets { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .fiche-onglets .btn { padding-inline: 8px; }
 .fiche-section[hidden] { display: none; }
 .ligne-stats { color: var(--primaire-fonce); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
@@ -689,6 +689,9 @@ select[size] { height: auto; }
 /* Mon tableau du jour (lot 27) */
 .tableau-groupe { margin-top: var(--esp-3, 16px); }
 .tableau-groupe-titre { font-size: 1.05rem; margin: 0 0 8px; }
+/* D43 : badge « relancé il y a 2 jours, pas de réponse » sous la ligne (texte long : il passe à la ligne, jamais de défilement horizontal). */
+.retour-badge { display: flex; }
+.retour-badge .badge { white-space: normal; max-width: 100%; border-radius: 16px; }
 .tableau-lignes > .btn { margin-top: 8px; }
 
 /* ---- Saisie rapide par phrase (lot 30) ---- */

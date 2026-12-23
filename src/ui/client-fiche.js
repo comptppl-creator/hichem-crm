@@ -43,6 +43,7 @@ import {
 } from '../core/debts.js';
 import { creerFlux, creerPaginateur, pagesMemoire, comparerRecentsDabord } from '../core/pagination-curseur.js';
 import { listeCurseur } from './pagination.js';
+import { sectionRelancesClient } from './relances.js';
 import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
 import { donneesRecu, releveClient } from '../core/documents.js';
 import {
@@ -833,6 +834,8 @@ export async function afficher(conteneur, ctx) {
     const sections = {
       resume: { el: C.el('div', { class: 'pile' }, historique, offres, coordonnees, pagesPlateformes), demarrer: () => {} },
       sponsors: sectionSponsors(), paiements: sectionPaiements(), reclamations: sectionReclamations(),
+      // D43 : relances tracées (lues à la 1re ouverture de l'onglet, une seule lecture bornée à 100)
+      relances: sectionRelancesClient(ctx, { clientId: id, client }),
     };
     const panneaux = {};
     const boutonsOnglets = {};

@@ -60,6 +60,8 @@ export async function afficher(conteneur, ctx) {
       const alertes = await studio;
       // Lot 27 : une lecture bornée de plus (rappels actifs), jamais bloquante ; le reste vient de ce qui est déjà lu.
       const rappels = (await import('../data/alertes.js')).chargerRappelsActifs();
+      // D43 : relances tracées des 22 derniers jours (employé : les siennes ; admin : toutes), jamais bloquant.
+      const relancesLues = import('../data/relances.js').then((M) => M.chargerRelancesRecentes({ uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin, today })).catch(() => []);
       if (!actif) return;
       const aDecider = ctx.estAdmin
         ? casADecider({ today, operations: d.operations, clients: d.clients, reclamations: d.reclamations, services: d.services, reglages: ctx.reglages,
@@ -70,7 +72,7 @@ export async function afficher(conteneur, ctx) {
       const chiffres = chiffresAccueil({ today, encaissements: encChiffres, clients: d.clients, operations: d.operations,
         comptesPub: d.comptesPub, reglages: ctx.reglages, aDecider });
       const tableau = tableauDuJour({ today, membre: ctx.session.membre ?? null, uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin,
-        operations: d.operations, clients: d.clients, alertes: await rappels, reglages: ctx.reglages });
+        operations: d.operations, clients: d.clients, alertes: await rappels, reglages: ctx.reglages, relances: await relancesLues, now });
       // Fin de journée (D41) : 2 lectures d'un document chacune (hier, aujourd'hui) pour l'employé seulement ; jamais bloquant.
       const bilans = ctx.estAdmin ? { hier: null, aujourdhui: null }
         : await import('../data/bilans-jour.js').then((M) => M.lireBilansProches(ctx.session?.uid ?? null, today)).catch(() => ({ hier: null, aujourdhui: null }));
