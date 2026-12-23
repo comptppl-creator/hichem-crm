@@ -222,6 +222,8 @@ Légende des types : `int` entier ; `int≥0` ; `int>0` ; `str(n)` chaîne de n 
 ### 3.5 `operations/{id}` — opérations de sponsoring
 Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasAll` + `hasOnly` dans les règles).
 
+**Champ facultatif `campagne`** (D44, §37) : nom de la campagne, texte ≤ 120, absent tant qu'il n'a pas été saisi (jamais `null`) ; seul champ hors liste obligatoire avec `ancien` et le lien de campagne (lot 23).
+
 | Champ | Type | Sens |
 |---|---|---|
 | clientId | str | Client facturé |
@@ -362,6 +364,8 @@ Règles : lecture et écriture **admin seulement** (l'équipe, gérante comprise
 
 ### 3.20 `sponsorsOuverts/{id}` — sponsor ouvert (sans date de fin, budget USD par jour, D20)
 Id `so_…`. `clientId`, `clientNom` str(80), `plateforme` (liste, **immuable**), `comptePubId`|null, `executePar` (liste fermée, obligatoire), `enregistrePar` (= uid à la création, immuable), `debut` jour (≥ verrou `caisses.depuis`, ≤ aujourd'hui, au plus 60 jours en arrière), `fin` jour|null (dernier jour facturé, posé à l'arrêt), `statut` `'actif'`\|`'arrete'`\|`'cloture'`\|`'annule'`, `paliers` liste (ajout seul) de `{du, budgetUsdCents, tauxVente, parUid, le}` — le palier en vigueur un jour J est le dernier tel que `du ≤ J` ; `tauxAchat` (figé à la création : moyenne des 5 derniers achats USD, sinon réglage) ; `note` ; `arreteLe`, `arreteJour`, `arreteParUid` ; `recap` map|null `{du, au, nbJours, nbEstimes, totalUsdCents, totalDzd, jourRecap}` et `recapOperationId`|null (posés à la clôture) ; `clotureLe`, `clotureParUid` ; métadonnées. Réglage facultatif `settings.general.sponsorsOuverts` (surcharge de `SPONSOR_OUVERT`, §7.21 ; délai de clôture jamais < 7 jours, imposé par les règles).
+
+**Champ facultatif `campagne`** sur `sponsorsOuverts` (D44, §37) : texte ≤ 120, modifiable à tout moment, même clôturé.
 
 ### 3.21 `lignesSponsorOuvert/{sponsorId}_{AAAA-MM-JJ}` — un jour facturé
 Id **déterministe** (un seul document par sponsor et par jour : deux onglets ne peuvent pas facturer deux fois). `sponsorId`, `clientId`, `jour`, `estimeUsdCents` (budget du palier), `tauxVente` (taux du palier), `usdCents` (dépense réelle, = estimé tant que non confirmé), `dzd` (= `usdCentsVersDzd(usdCents, tauxVente)`, tolérance 0,5 DA), `statut` `'estime'`\|`'confirme'`, `confirmeParUid`, `confirmeLe`, `source`, métadonnées. Créée seulement pour un **jour terminé** (heure serveur d'Alger), pour un sponsor vivant, entre `debut` et `fin` ; jamais supprimée ; modifiable seulement pour la confirmation (montant, statut) tant que le sponsor est vivant.
@@ -1919,3 +1923,31 @@ Aucune collection existante ne convient : `clients/{id}` est un document unique 
 Unit (`relances.test.js`, `mon-tableau.test.js`, `i18n.test.js`), règles (`tests/rules/relances.test.mjs`, 12 tests + lignes dans `matrice.test.mjs` et `assistant-lecture.test.mjs`), e2e ciblé `tests/e2e/ui-relances-tracees.test.mjs` (5 : retour + badge + promesse + marquer l'issue une fois + fiche, trace de paiement, trace de résultats, échec de la trace sans blocage, admin + arabe RTL, 390 px) ; les e2e existants touchés (`ui-reglages-sections` lot 26, `ui-mon-tableau`, `ui-fiche-sections`, `ui-envoyer-resultats`) relancés séparément. `npm run test:e2e` complet non lancé.
 
 ⚠ **`firestore.rules` modifié** (nouveau bloc `relances`) : tout push sur `main` qui le modifie le publie après `test:rules` (§33). `firestore.indexes.json` inchangé.
+
+
+## 37. Nom de la campagne + colonne « Compte pub » (décision D44)
+
+**But** : retrouver un sponsor par le nom de sa campagne (« 3amo plastique ») et voir, dans les listes, **quel compte publicitaire** le diffuse (à la place du type Ouvert / Fermé).
+
+### Données (tout OPTIONNEL, aucune donnée existante modifiée)
+- `campagne` : texte ≤ 120 caractères, **jamais obligatoire**, sur `operations` (sponsor à date fixe) et `sponsorsOuverts`. Absent tant que personne n'en a saisi ; effacer = écrire `''` (les règles interdisent de retirer le champ). Saisi à la création (formulaire « Nouveau sponsoring », création d'un sponsor ouvert, proposition assistante), **modifiable à tout moment, même terminé ou clôturé**, par l'**admin et l'équipe** (même droit que « Nouveau sponsoring » : aucun rôle ne perd ni ne gagne de pouvoir). Écrire la campagne ne touche **aucun** autre champ, montant, statut ni dette, ne rouvre rien, ne crée aucune écriture d'argent. Le récapitulatif d'un sponsor ouvert clôturé (`ope_so_…`) reprend la campagne.
+- **Compte pub d'un sponsor** (`core/campagne-nom.js › comptePubDe`) : `comptePubId` (id du compte dans `comptesPub`), sinon `compteId` (identifiant plateforme posé par le lien de campagne, lot 23) rapproché de `comptesPub.idExterne` (avec ou sans préfixe `act_`) ; l'id du CRM prime. Vide → **Organique** ; renseigné mais introuvable (ou compte sans nom) → **Inconnu**. Les comptes sont lus **une seule fois par écran** (`chargements.chargerComptesPub`, jamais bloquant : `[]` si illisible) et indexés en `Map` ; aucune lecture par ligne.
+
+### Règles (`firestore.rules`) — ce qu'elles garantissent / ce que fait l'application
+- **Budget d'expressions mesuré** (méthode : clauses de remplissage `request.time.toMillis() > 0` ajoutées jusqu'au refus, avant/après, 8 écritures types) : création d'opération lancée, marge 18 → 16 clauses ; création 36 → 34 ; modification équipe 39 → 36 ; admin 62 → 59 ; création de sponsor ouvert 33 → 30 ; arrêt 35 → 30 ; ajout de palier 34 → 28 ; proposition `sponsor` 76 → 73. Le contrôle complet **tient** : une seule regex n'était pas nécessaire (`texte(d.get('campagne', ''), 120)` = taille ≤ 120 + type texte).
+- **Création** (`operationValide`, `soValide`, `payloadProp`) : `campagne` accepté seulement si texte ≤ 120 (non-texte, `null`, > 120 refusés ; absent accepté). Les autres types de proposition la refusent.
+- **Modification : premier `allow update` léger** sur `operations` et `sponsorsOuverts` (avant le contrôle complet, comme `pages` des clients, §32) : `changes().hasOnly(['campagne','updatedAt','updatedBy'])` + équipe/admin actif + `metaMaj()` (au nom de soi, horodatage plausible) + `texte(nouv().campagne, 120)`. Il n'est **pas** soumis aux verrous « terminé » / « clôturé » (c'est voulu). Le chemin complet **refuse** désormais toute modification de `campagne` (`campagne` ajouté aux listes de champs interdits d'`opMaj` et `soMaj` : sinon un autre champ modifié en même temps aurait fait passer une valeur non validée).
+- **Garanti par les règles** : type texte, ≤ 120 (longueur brute), rôles (assistant, comptes désactivés, anonymes refusés), aucun autre champ touché, auteur = soi. **Garanti par l'application seulement** : le *trim* et la réduction des espaces (`normaliserCampagne`), la création sans champ vide, le journal, « Aucun changement » si rien ne change. Les règles ne savent pas nettoyer un texte.
+- **Proposition `sponsor`** : champ facultatif `campagne` (texte ≤ 120) dans le `payload` (`CHAMPS_PAYLOAD_FACULTATIFS`) ; à la validation l'admin crée l'opération avec ce champ (`saisieDeValidation` → `enregistrerOperation`). Guide de l'assistante mis à jour hors dépôt.
+
+### Écrans
+- Formulaires : champ « Nom de la campagne » (`#champ-campagne-nom`, `maxlength` 120, facultatif) dans « Nouveau sponsoring » (date fixe) et « Sponsor ouvert ».
+- Listes (Historique, fiche client › Sponsors et carte Sponsors ouverts, Clients › Ouverts) : `carteResultat` reçoit `comptePub` et `campagne` → lignes « Compte pub : … » et « Campagne : … » (absente si vide). Le type Ouvert / Fermé n'est plus dans les listes ; il reste dans le **détail** : badge « Ouvert » de l'écran du sponsor, ligne « Type : Fermé (date fixe) » du détail d'un sponsoring. « À faire » / « Mon tableau » : la campagne s'ajoute à la ligne d'un sponsor à lancer, à vérifier, qui se termine ou à clôturer.
+- Détail d'un sponsoring (fiche client) et écran du sponsor ouvert : bouton « Nom de la campagne » (≥ 48 px) → fenêtre à un champ, « vide = effacer », via `metier.nommerCampagneOperation` / `sponsors-ouverts.nommerCampagneSponsorOuvert` (une transaction : mise à jour du seul champ + journal).
+- **Recherche** (`core/recherche.js › filtrerSponsors`, `core/campagne-nom.js › texteRechercheSponsor`) : tous les mots tapés doivent se trouver dans « client + nom enregistré + campagne », accents et casse ignorés (« 3amo plastique »). Historique : une recherche non vide passe en **lecture bornée** (≤ 500 sponsors de la période, lus une fois puis filtrés en mémoire), car une requête serveur ne sait pas filtrer sur la campagne ; Clients › Ouverts : filtre en mémoire. La recherche de la liste des clients (nom, téléphone, Instagram) n'est pas modifiée.
+- fr + ar (`cnom.*`, `fr.campagnes.js` / `ar.campagnes.js`), `textContent` partout, boutons ≥ 48 px, testé à 390 px.
+
+### Tests
+Unit `campagne-nom.test.js` (14 : validation, normalisation, compte pub Organique / Inconnu / `act_`, recherche, historique, proposition, récap de clôture, tâche « à lancer »), règles `campagne-nom.test.mjs` (25 : création, chemin léger à tout moment — terminé / clôturé / annulé —, refus > 120 / non-texte / champ retiré / autre champ en plus / autre auteur, matrice des rôles, arrêt d'un sponsor qui porte une campagne, proposition `sponsor`, validation admin), e2e ciblé `ui-campagne-nom.test.mjs` (5 : Historique + recherche, détail et modification d'un sponsoring terminé, sponsor ouvert clôturé, création avec / sans campagne, arabe) ; e2e existants des écrans modifiés relancés séparément. `npm run test:e2e` complet non lancé.
+
+⚠ **`firestore.rules` modifié** : tout push sur `main` qui le modifie le publie après `test:rules` (§33). `firestore.indexes.json` inchangé.

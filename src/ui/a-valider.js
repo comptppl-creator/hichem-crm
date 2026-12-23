@@ -39,6 +39,7 @@ function lignesResume(p) {
     morceaux.push(`${t('avalider.plateforme')} : ${t(`plateforme.${p.payload?.plateforme}`)}`);
     morceaux.push(`${t('avalider.duree')} : ${t('avalider.jours', { n: p.payload?.dureeJours ?? 0 })}`);
     morceaux.push(`${t('avalider.executant')} : ${C.libelleExecutant(p.payload?.executePar)}`);
+    if (typeof p.payload?.campagne === 'string' && p.payload.campagne.trim()) morceaux.push(`${t('cnom.label')} : ${iso(p.payload.campagne.trim())}`);   // D44
   }
   if (p.type === 'achat_usd') {
     morceaux.push(`${t('avalider.usd')} : ${iso(formatUsd(r.montantUsdCents))}`);

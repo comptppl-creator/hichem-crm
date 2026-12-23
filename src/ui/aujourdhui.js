@@ -192,7 +192,9 @@ function texteTache(tache) {
   };
   let cleDetail = `${tache.cle}.detail`;
   if (tache.type === 'relancer' && Number.isFinite(tache.vars.jours) && tache.vars.jours > 0) cleDetail = 'afaire.relancer.detail_jours';
-  return { titre: t(tache.cle, vars), detail: t(cleDetail, vars) };
+  // D44 : le nom de la campagne (s'il existe) complète la ligne d'un sponsor à lancer / vérifier / clôturer
+  const campagne = typeof tache.vars.campagne === 'string' && tache.vars.campagne ? ` · ${t('cnom.carte', { nom: tache.vars.campagne })}` : '';
+  return { titre: t(tache.cle, vars), detail: t(cleDetail, vars) + campagne };
 }
 
 function sectionAFaire(ctx, taches, d, metier, recharger, enTete = null) {

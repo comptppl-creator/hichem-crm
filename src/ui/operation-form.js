@@ -29,6 +29,7 @@ import { avertissementsOperation } from '../core/operations.js';
 import { tauxActuel, controleTaux } from '../core/usd-purchases.js';
 import { PLATEFORMES } from '../core/constants.js';
 import { validerOperation } from '../core/validation.js';
+import { MAX_CAMPAGNE, normaliserCampagne } from '../core/campagne-nom.js';
 import { ouvrirLienCampagne } from './campagne-lien.js';
 import { reprendreDernier, reprisesAEcrire } from '../core/saisie-rapide.js';
 import { blocSaisiePhrase } from './saisie-phrase.js';
@@ -89,6 +90,9 @@ export async function afficher(conteneur, ctx) {
   // Compte pub utilisé (facultatif : vide = organique / inconnu) — rentabilité par compte, suivi du seuil.
   const comptePub = comptes.length ? C.champ({ nom: 'comptePub', libelle: t('sponso.compte_pub'), type: 'select', valeur: '',
     aide: t('sponso.compte_pub_aide'), options: comptes.map((c) => ({ valeur: c.id, libelle: `${c.nom} (${t(`sponso.plateforme.${c.plateforme}`)})` })) }) : null;
+  // Nom de la campagne (D44) : facultatif, jamais obligatoire ; modifiable plus tard depuis la fiche du sponsor.
+  const campagne = C.champ({ nom: 'campagne', libelle: t('cnom.label'), longueurMax: MAX_CAMPAGNE, aide: t('cnom.aide'), placeholder: t('cnom.exemple') });
+  campagne.input.id = 'champ-campagne-nom';
   // « Confirmer le lien de la campagne » (lot 23) : facultatif ; le lien est posé APRÈS l'enregistrement (modification).
   let lienChoisi = null;
   const lienResume = C.el('p', { class: 'texte-discret', id: 'lien-campagne-resume', text: t('campagnes.resume_aucun'), attrs: { role: 'status' } });
@@ -140,7 +144,7 @@ export async function afficher(conteneur, ctx) {
   badgeRepris.id = 'badge-repris';
   const reprisDetail = C.el('p', { class: 'texte-discret', id: 'repris-detail', attrs: { role: 'status' } });
   const blocRepris = C.el('div', { class: 'repris-bloc', hidden: true }, badgeRepris, reprisDetail);
-  const champs = [client, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, blocLien, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
+  const champs = [client, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, campagne, blocLien, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
     mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
 
   // -- Comportements ----------------------------------------------------------
@@ -270,6 +274,7 @@ export async function afficher(conteneur, ctx) {
       plateforme: v.plateforme, comptePubId: comptes.some((c) => c.id === v.comptePub) ? v.comptePub : null,
       prixDzd: saisieDzd(v.prix), budgetUsdCents: saisieUsd(v.budget), tauxAchat: saisieTaux(v.taux), dureeJours: saisieEntier(v.duree),
       executePar: v.executePar, note: v.note ?? '', lanceMaintenant: false,
+      campagne: normaliserCampagne(v.campagne),
       paiement: m === 'aucun' ? undefined : g.lire(),
     };
   };

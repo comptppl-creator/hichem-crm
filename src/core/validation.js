@@ -10,6 +10,7 @@ import { validerAlias } from './campagnes.js';
 import { totalCoherent } from './usd-purchases.js';
 import { lienHttpsValide } from './rappel-vendredi.js';
 import { validerPages, validerExtras } from './client-pages.js';
+import { validerCampagne } from './campagne-nom.js';
 
 // validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
 // reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
@@ -136,6 +137,7 @@ export function validerOperation(s, { today = null, now = null, depuis = null } 
   else if (!EXECUTANTS.includes(s.executePar)) c.err('executePar', 'valeur_inconnue');
 
   texte(c, 'note', s.note, { max: 500 });
+  for (const e of validerCampagne(s.campagne).erreurs) c.err(e.champ, e.code);      // D44 : facultatif, ≤ 120
 
   if (s.lanceMaintenant) {
     const de = s.dateExecution;
@@ -276,6 +278,7 @@ export function validerSponsorOuvert(s, { today = null, depuis = null, rattrapag
   else if (estJour(today) && s.debut < ajouterJours(today, -rattrapageMaxJours)) c.err('debut', 'date_invalide');
   if (!vide(s.comptePubId) && typeof s.comptePubId !== 'string') c.err('comptePubId', 'valeur_inconnue');
   texte(c, 'note', s.note, { max: 500 });
+  for (const e of validerCampagne(s.campagne).erreurs) c.err(e.champ, e.code);      // D44 : facultatif, ≤ 120
   return c.resultat();
 }
 

@@ -4,6 +4,7 @@ import { ErreurMetier } from './erreurs.js';
 import { entier, arrondi, round1, usdCentsVersDzd, margeParDollar } from './money.js';
 import { jourDe, ajouterJours, joursEntre, minutesEntre, dansPeriode, estJour } from './dates.js';
 import { normaliser } from './text.js';
+import { champCampagne } from './campagne-nom.js';
 import { tachesParEmploye } from './bonuses.js';
 import { estRecapSponsorOuvert } from './sponsors-ouverts.js';
 
@@ -93,6 +94,7 @@ export function nouvelleOperation(saisie, { uid, now, today } = {}) {
     createdBy: uid,
     updatedAt: now,
     updatedBy: uid,
+    ...champCampagne(s.campagne),      // D44 : nom de la campagne, facultatif (absent si vide)
   };
 }
 

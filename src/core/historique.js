@@ -4,6 +4,7 @@
 import { entier } from './money.js';
 import { ajouterJours, moisDe } from './dates.js';
 import { normaliser } from './text.js';
+import { texteRechercheSponsor } from './campagne-nom.js';
 
 export const PERIODES_HISTORIQUE = Object.freeze(['mois', '30j', '90j', 'tout']);
 /** Garde-fou de lecture : jamais plus de ce nombre de sponsorings lus d'un coup. */
@@ -24,7 +25,7 @@ export function trierHistorique(operations) {
 }
 
 /**
- * Filtres (tous facultatifs) : recherche (nom du client), statut, plateforme, executant, dette ('avec' | 'sans' :
+ * Filtres (tous facultatifs) : recherche (nom du client ou de la campagne), statut, plateforme, executant, dette ('avec' | 'sans' :
  * le client doit / ne doit rien aujourd'hui), du/au ('AAAA-MM-JJ'). Résultat trié du plus récent au plus ancien.
  */
 export function filtrerHistorique(operations, clients, { recherche = '', statut = '', plateforme = '', executant = '', dette = '', du = null, au = null } = {}) {
@@ -33,7 +34,7 @@ export function filtrerHistorique(operations, clients, { recherche = '', statut 
   const l = trierHistorique(operations).filter((o) => {
     const c = parId.get(o.clientId);
     if (mots.length) {
-      const nom = normaliser(`${c?.nomRecherche ?? c?.nom ?? ''} ${o.clientNom ?? ''}`);
+      const nom = texteRechercheSponsor(o, c);        // client + nom enregistré + nom de la campagne (D44)
       if (!mots.every((m) => nom.includes(m))) return false;
     }
     if (statut && o.statut !== statut) return false;

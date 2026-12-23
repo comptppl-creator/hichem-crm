@@ -623,6 +623,8 @@ select[size] { height: auto; }
 .carte-res-titre { font-weight: 800; font-size: 1.0625rem; overflow-wrap: anywhere; }
 .carte-res-cliquable:hover .carte-res-titre { color: var(--primaire-fonce); }
 .carte-res-sous { color: var(--texte-doux); font-size: 1rem; overflow-wrap: anywhere; }
+.carte-res-meta { display: flex; flex-direction: column; gap: 2px; color: var(--texte-doux); font-size: 1rem; overflow-wrap: anywhere; }
+.carte-res-compte { font-weight: 600; }
 .carte-res-chiffres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .carte-res-chiffres[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .carte-res-chiffres[data-n="1"] { grid-template-columns: minmax(0, 1fr); }

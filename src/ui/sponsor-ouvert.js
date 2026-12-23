@@ -17,6 +17,8 @@ import { validerChangementBudget } from '../core/validation.js';
 import { modaleSaisie, saisieUsd, saisieTaux, lienFiche, lienNouveauOuvert, relancerClient } from './clients-commun.js';
 import { sectionObservations } from './observations-pub.js';
 import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
+import { indexComptesPub, textePubSponsor } from '../core/campagne-nom.js';
+import { libellesComptePub, modifierNomCampagne } from './campagne-nom.js';
 
 const TON_STATUT = { actif: 'bon', arrete: 'alerte', cloture: 'neutre', annule: 'neutre' };
 
@@ -142,6 +144,12 @@ export async function afficher(conteneur, ctx) {
     try { await sod.reprendre(sp.id); await apres(t('so.reprise_ok')); } catch (e) { erreur(e); }
   }
 
+  /** D44 : nom de la campagne, modifiable à tout moment (même clôturé) ; n'écrit que ce champ, ne rouvre rien. */
+  async function nommerCampagne() {
+    const ok = await modifierNomCampagne({ actuel: d.sponsor.campagne ?? '', enregistrer: (v) => sod.nommerCampagneSponsorOuvert(d.sponsor.id, v) });
+    if (ok === true) await apres(t('cnom.ok'));
+  }
+
   async function annuler() {
     if (!(await ctx.confirmer(t('so.annuler_texte'), { titre: t('so.annuler'), ok: t('so.annuler'), danger: true }))) return;
     try { await sod.annuler(d.sponsor.id); await apres(t('so.annule_ok')); } catch (e) { erreur(e); }
@@ -163,6 +171,14 @@ export async function afficher(conteneur, ctx) {
     const courant = e.courant;
     const pastilles = C.el('p', { class: 'filtres-deux', id: 'so-pastilles' },
       C.badge(t('so.ouvert'), 'info'), C.badge(t(`so.statut.${sp.statut}`), TON_STATUT[sp.statut] ?? 'neutre'));
+    // D44 : le type Ouvert reste en petit badge ici (pastilles) ; les listes montrent « Compte pub » à la place.
+    const identite = C.el('div', { class: 'pile', id: 'so-identite' },
+      C.el('dl', { class: 'kv-liste' },
+        C.el('div', { class: 'kv' }, C.el('dt', { text: t('cnom.compte') }),
+          C.el('dd', { id: 'so-compte-pub', text: textePubSponsor(sp, indexComptesPub(d.comptesPub), libellesComptePub()) })),
+        C.el('div', { class: 'kv' }, C.el('dt', { text: t('cnom.label') }),
+          C.el('dd', { id: 'so-campagne-nom', text: sp.campagne ? sp.campagne : t('cnom.aucune') }))),
+      C.bouton({ libelle: t('cnom.modifier'), variante: 'secondaire', plein: true, id: 'btn-so-campagne', onClick: nommerCampagne }));
     const resume = C.el('p', { class: 'texte-discret', id: 'so-resume', text: [
       t('so.depuis', { date: formatDate(sp.debut) }),
       courant ? t('so.par_jour', { budget: usd(courant.budgetUsdCents), taux: formatTaux(courant.tauxVente) }) : null,
@@ -259,7 +275,7 @@ export async function afficher(conteneur, ctx) {
 
     C.vider(conteneur).append(...[
       entete([client?.nom ?? sp.clientNom, plateforme].filter(Boolean).join(' — ')),
-      pastilles, resume, chiffres, maj, ...alertes,
+      pastilles, identite, resume, chiffres, maj, ...alertes,
       actions.length ? C.el('div', { class: 'actions-grille', id: 'so-actions' }, actions) : null,
       recap, blocObservations(sp, lignes), blocJours, blocBudgets,
     ].filter(Boolean));

@@ -1,11 +1,12 @@
 // =============================================================================
 // src/ui/carte-resultat.js — « Carte résultat » (lot 22, style Meta Ads Manager mobile).
 //
-// carteResultat({ id, lien, onClick, etat, texteEtat, titre, initiales, statut, sousTitre, chiffres, bandeau, menu })
+// carteResultat({ id, lien, onClick, etat, texteEtat, titre, initiales, statut, sousTitre, comptePub, campagne, chiffres, bandeau, menu })
 //   etat      : {clef, jours, urgence} (core/etat-fin) → badge en haut à gauche (pastille + texte), couleur d'urgence
 //   menu      : [{libelle, onClick, variante}] facultatif → bouton « ⋮ » à droite (les actions s'ouvrent en fenêtre)
 //   titre     : nom du sponsor / de l'offre ; vignette = initiales (core/etat-fin.initiales par défaut)
 //   statut, sousTitre : ligne « Statut • Plateforme/objectif »
+//   comptePub, campagne : textes facultatifs (D44) : « Compte pub : … » (nom du compte, « Organique », « Inconnu ») et « Campagne : … »
 //   chiffres  : jusqu'à 3 {valeur, libelle, ton?} en colonnes (grand chiffre + légende), fournis par l'appelant
 //   bandeau   : {texte, ton} facultatif, en bas avec chevron (dette, alerte…)
 //   lien | onClick : TOUTE la carte est cliquable : un vrai lien <a> (ou <button>) dont la zone couvre la carte
@@ -28,7 +29,7 @@ export function libelleEtat(etat) {
 let compteur = 0;
 
 export function carteResultat({
-  id, lien, onClick, etat = null, texteEtat, titre, initiales, statut, sousTitre, chiffres = [], bandeau = null, menu = null,
+  id, lien, onClick, etat = null, texteEtat, titre, initiales, statut, sousTitre, comptePub = null, campagne = null, chiffres = [], bandeau = null, menu = null,
 } = {}) {
   compteur += 1;
   const base = `cres-${compteur}`;
@@ -64,6 +65,13 @@ export function carteResultat({
   else if (onClick) principal = C.el('button', { type: 'button', class: 'carte-res-lien', on: { click: onClick } }, titreEl);
   else principal = C.el('span', { class: 'carte-res-lien carte-res-statique' }, titreEl);
 
+  // D44 : colonne « Compte pub » (remplace le type Ouvert / Fermé dans les listes) + nom de la campagne s'il existe.
+  const metas = [
+    comptePub ? { cle: 'compte', texte: t('cnom.compte_carte', { nom: comptePub }) } : null,
+    campagne ? { cle: 'campagne', texte: t('cnom.carte', { nom: campagne }) } : null,
+  ].filter(Boolean);
+  if (metas.length) decrit.push(`${base}-meta`);
+
   const cs = (chiffres ?? []).filter(Boolean).slice(0, 3);
   if (cs.length) decrit.push(`${base}-chiffres`);
   const blocChiffres = cs.length
@@ -87,6 +95,8 @@ export function carteResultat({
     C.el('div', { class: 'carte-res-entete' },
       C.el('span', { class: 'carte-res-vignette', aria: { hidden: 'true' }, text: initiales ?? initialesDe(titre) }),
       C.el('div', { class: 'carte-res-textes' }, principal,
-        sous ? C.el('span', { class: 'carte-res-sous', id: `${base}-sous`, text: sous }) : null)),
+        sous ? C.el('span', { class: 'carte-res-sous', id: `${base}-sous`, text: sous }) : null,
+        metas.length ? C.el('span', { class: 'carte-res-meta', id: `${base}-meta` },
+          metas.map((m) => C.el('span', { class: ['carte-res-meta-ligne', `carte-res-${m.cle}`], text: m.texte }))) : null)),
     blocChiffres, blocBandeau);
 }

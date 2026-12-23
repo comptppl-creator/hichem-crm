@@ -7,6 +7,7 @@ import { comptesEnAlerte, etatCompte, ratioSeuil, pourcentAffiche } from './ad-a
 import { campagne, campagnesARenouveler } from './operations.js';
 import { etatPassation } from './services.js';
 import { sponsorsAConfirmer, plafondSponsor, jourCloture, estVivant } from './sponsors-ouverts.js';
+import { champCampagne } from './campagne-nom.js';
 
 function reglagesSurs(reglages) {
   const r = reglages ?? {};
@@ -186,7 +187,7 @@ export function aFaire({ now, today, membre = null, operations, clients, comptes
   const parDepart = (a, b) => depart(a) - depart(b) || String(a.id).localeCompare(String(b.id));
   for (const o of ops.filter((x) => x.statut === 'en_attente').sort(parDepart)) {
     taches.push(tache('lancer', 2, { col: 'operations', id: o.id }, {
-      client: client(o), libelle: o.libelle ?? '', executePar: o.executePar ?? null,
+      client: client(o), libelle: o.libelle ?? '', executePar: o.executePar ?? null, ...champCampagne(o.campagne),
       attenteMin: estMs(now) ? Math.max(0, minutesEntre(depart(o), now)) : null,
     }));
   }
@@ -195,7 +196,7 @@ export function aFaire({ now, today, membre = null, operations, clients, comptes
   const parExec = (a, b) => entier(a.dateExecution) - entier(b.dateExecution) || String(a.id).localeCompare(String(b.id));
   for (const o of ops.filter((x) => x.statut === 'lance' && (membre === null || membre === undefined || x.executePar !== membre)).sort(parExec)) {
     taches.push(tache('verifier', 3, { col: 'operations', id: o.id }, {
-      client: client(o), libelle: o.libelle ?? '', executePar: o.executePar ?? null,
+      client: client(o), libelle: o.libelle ?? '', executePar: o.executePar ?? null, ...champCampagne(o.campagne),
     }));
   }
 
@@ -237,12 +238,12 @@ export function aFaire({ now, today, membre = null, operations, clients, comptes
     || String(a.o.id).localeCompare(String(b.o.id));
   for (const { o, c } of fins.sort(parFin)) {
     taches.push(tache('fin_campagne', 6, { col: 'operations', id: o.id }, {
-      client: client(o), libelle: o.libelle ?? '', dernierJour: c.dernierJour, joursRestants: c.joursRestants,
+      client: client(o), libelle: o.libelle ?? '', dernierJour: c.dernierJour, joursRestants: c.joursRestants, ...champCampagne(o.campagne),
     }));
   }
   for (const { o, c } of clotures.sort(parFin)) {
     taches.push(tache('cloturer', 7, { col: 'operations', id: o.id }, {
-      client: client(o), libelle: o.libelle ?? '', dernierJour: c.dernierJour,
+      client: client(o), libelle: o.libelle ?? '', dernierJour: c.dernierJour, ...champCampagne(o.campagne),
     }));
   }
 

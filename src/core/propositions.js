@@ -13,6 +13,7 @@
 import { CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, EXECUTANTS, PLATEFORMES, PLATEFORMES_ACHAT, RE_REFERENCE_ACHAT } from './constants.js';
 import { estJour, estMois } from './dates.js';
 import { tauxDeAchat, achatParReference } from './usd-purchases.js';
+import { champCampagne } from './campagne-nom.js';
 import { ACTIONS_PAGE, CHAMPS_PAGE, validerPage, normaliserPage } from './client-pages.js';
 
 // Lot 35 (D35) : `achat_usd` = achat de dollars/USDT proposé par l'assistante, validé vers `achatsUsd` (collection existante).
@@ -42,6 +43,9 @@ export const CHAMPS_PAYLOAD = {
   achat_usd: ['date', 'usdCents', 'dzd', 'plateforme', 'reference', 'note'],
   client_pages: ['clientId', 'action', 'page', 'note'],
 };
+
+/** Champs FACULTATIFS du payload (D44) : `campagne` (texte ≤ 120) pour un sponsor ; jamais exigés, jamais acceptés ailleurs. */
+export const CHAMPS_PAYLOAD_FACULTATIFS = { sponsor: ['campagne'] };
 
 /** Collection de la vraie écriture créée à la validation (même id que la proposition). */
 export const COLLECTION_CIBLE = { frais: 'depenses', paie: 'depenses', encaissement: 'encaissements', sponsor: 'operations', achat_usd: 'achatsUsd', client_pages: 'clients' };
@@ -76,10 +80,11 @@ export function idProposition(cle) {
 }
 export const idAudit = (propositionId, action) => `${propositionId}_${action}`;
 
-function verifierChamps(c, p, attendus) {
+function verifierChamps(c, p, attendus, type) {
   const cles = Object.keys(p);
+  const facultatifs = CHAMPS_PAYLOAD_FACULTATIFS[type] ?? [];
   for (const k of attendus) if (!(k in p)) c.push({ champ: k, code: 'requis' });
-  for (const k of cles) if (!attendus.includes(k)) c.push({ champ: k, code: 'champ_inconnu' });
+  for (const k of cles) if (!attendus.includes(k) && !facultatifs.includes(k)) c.push({ champ: k, code: 'champ_inconnu' });
 }
 
 function verifierArgent(c, p) {
@@ -95,7 +100,7 @@ export function validerPayload(type, p) {
   const c = [];
   if (!TYPES_PROPOSITION.includes(type)) return { ok: false, erreurs: [{ champ: 'type', code: 'valeur_inconnue' }] };
   if (!estObjet(p)) return { ok: false, erreurs: [{ champ: 'payload', code: 'requis' }] };
-  verifierChamps(c, p, CHAMPS_PAYLOAD[type]);
+  verifierChamps(c, p, CHAMPS_PAYLOAD[type], type);
   if (!texteMax(p.note, MAX_MOTIF)) c.push({ champ: 'note', code: 'trop_long' });
   if (type === 'frais') {
     if (!estJour(p.date)) c.push({ champ: 'date', code: 'date_invalide' });
@@ -117,6 +122,10 @@ export function validerPayload(type, p) {
     if (!montantPos(p.budgetUsdCents)) c.push({ champ: 'budgetUsdCents', code: 'montant_invalide' });
     if (!(entier(p.dureeJours) && p.dureeJours >= 1 && p.dureeJours <= 365)) c.push({ champ: 'dureeJours', code: 'valeur_inconnue' });
     if (!EXECUTANTS.includes(p.executePar)) c.push({ champ: 'executePar', code: 'valeur_inconnue' });
+    // D44 : nom de la campagne FACULTATIF (texte ≤ 120 ; null / nombre refusés comme par les règles)
+    if ('campagne' in p) {
+      if (typeof p.campagne !== 'string' || p.campagne.length > 120) c.push({ champ: 'campagne', code: typeof p.campagne === 'string' ? 'trop_long' : 'valeur_inconnue' });
+    }
   } else if (type === 'paie') {
     if (!idDoc(p.employeId)) c.push({ champ: 'employeId', code: 'requis' });
     if (!estMois(p.periode)) c.push({ champ: 'periode', code: 'mois_invalide' });
@@ -213,7 +222,7 @@ export function saisieDeValidation(prop, { reglages = {}, clientId = null, caiss
       return { fonction: 'enregistrerOperation', saisie: {
         id, clientId: cli, offreId: p.offreId ?? null, libelle: p.libelle, plateforme: p.plateforme, comptePubId: null,
         prixDzd: p.prixDzd, budgetUsdCents: p.budgetUsdCents, tauxAchat: reglages?.tauxAchat, dureeJours: p.dureeJours,
-        executePar: p.executePar, note: p.note ?? '' } };
+        executePar: p.executePar, note: p.note ?? '', ...champCampagne(p.campagne) } };
     }
     case 'achat_usd': {
       // La caisse DZD qui a payé n'est pas dans la proposition : l'admin la choisit à la validation (jamais devinée).

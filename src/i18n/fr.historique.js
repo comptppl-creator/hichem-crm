@@ -2,7 +2,7 @@
 export default {
   'histo.bouton': 'Historique',
   'histo.titre': 'Historique des sponsors',
-  'histo.recherche': 'Nom du client',
+  'histo.recherche': 'Client ou campagne',
   'histo.periode': 'Période',
   'histo.periode.mois': 'Ce mois',
   'histo.periode.30j': '30 jours',

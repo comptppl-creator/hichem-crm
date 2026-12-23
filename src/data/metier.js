@@ -43,6 +43,7 @@ import {
 import { nouveauSolde, soldesClients } from '../core/debts.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
 import { construireLien } from '../core/campagnes.js';
+import { normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
 import { appliquerPage, normaliserPages, normaliserVoulues, clePage } from '../core/client-pages.js';
 import { totalDzdAchat } from '../core/usd-purchases.js';
 import { depensesChargesFixes } from '../core/expenses.js';
@@ -350,6 +351,24 @@ export async function lierCampagneOperation(opId, lien) {
     journaliser(tx, 'operation.lien_campagne', 'operations', opId, {
       compte: champs.compteId, nb: champs.campagnesLiees.length, statut: champs.statutLien,
     });
+  });
+}
+
+/**
+ * D44 — « Nom de la campagne » d'un sponsoring (date fixe) : modifiable À TOUT MOMENT (même terminé), équipe et admin. Écrit
+ * UNIQUEMENT `campagne` (+ updatedAt/updatedBy) : aucun montant, aucun statut, aucune dette, aucune caisse. '' = effacer.
+ * Les règles (chemin léger) garantissent « seul ce champ change, texte ≤ 120 » ; le trim est fait ici.
+ */
+export async function nommerCampagneOperation(opId, valeur) {
+  const ctx = contexte();
+  exiger(validerCampagne(valeur));
+  const campagne = normaliserCampagne(valeur);
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    if (normaliserCampagne(op.campagne) === campagne) return false;
+    tx.update(ref('operations', opId), versFirestore({ campagne, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'operation.campagne', 'operations', opId, { client: op.clientId, campagne });
+    return true;
   });
 }
 

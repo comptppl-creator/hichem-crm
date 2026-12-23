@@ -21,11 +21,13 @@ import { creerPaginateur, pagesMemoire, creerFlux } from '../core/pagination-cur
 import { listeCurseur } from './pagination.js';
 import { estIndexManquant } from '../data/outils.js';
 import { lienFiche } from './clients-commun.js';
+import { indexComptesPub, textePubSponsor } from '../core/campagne-nom.js';
+import { libellesComptePub } from './campagne-nom.js';
 
 /** Une fonction de rendu par type de ligne (`item.type`, « sponsoring » par défaut). */
 const LIGNES = {
   // Lot 22 : carte résultat (état de fin, 3 chiffres, bandeau dette) ; toute la carte mène à la fiche client.
-  sponsoring: (o, { clientsParId, today }) => {
+  sponsoring: (o, { clientsParId, today, indexPub }) => {
     const c = clientsParId.get(o.clientId);
     const solde = entier(c?.soldeDzd);
     let bandeau = null;
@@ -34,6 +36,8 @@ const LIGNES = {
     return carteResultat({
       id: `histo-${o.id}`, lien: o.clientId ? lienFiche(o.clientId) : undefined, etat: etatOperation(o, today),
       titre: c?.nom ?? o.clientNom ?? '—', statut: t(`statut.${o.statut}`),
+      // D44 : « Compte pub » (nom du compte, Organique, Inconnu) à la place du type, + nom de la campagne
+      comptePub: textePubSponsor(o, indexPub, libellesComptePub()), campagne: o.campagne || null,
       sousTitre: [
         o.plateforme ? t(`plateforme.${o.plateforme}`) : null, o.libelle ? t('histo.offre', { offre: o.libelle }) : null, formatDate(o.date),
         o.executePar ? t('histo.par', { membre: C.libelleExecutant(o.executePar) }) : null,
@@ -56,7 +60,7 @@ export async function afficher(conteneur, ctx) {
 
   const zoneTotaux = C.el('div', { class: 'pile', id: 'histo-totaux' });
   const zoneListe = C.el('div', { class: 'pile' });
-  let contexteLignes = { clientsParId: new Map(), today: ctx.today() };
+  let contexteLignes = { clientsParId: new Map(), today: ctx.today(), indexPub: indexComptesPub([]) };
   let numero = 0;
 
   const select = (nom, libelle, valeurs, lib, id) => {
@@ -76,8 +80,10 @@ export async function afficher(conteneur, ctx) {
       const [M, ch] = await Promise.all([import('../data/historique.js'), import('../data/chargements.js')]);
       etat.M = M;
       if (!etat.clients) etat.clients = (await ch.chargerClients()).clients;
+      // Comptes pub : UNE lecture pour tout l'écran (jamais une lecture par ligne)
+      if (!etat.indexPub) etat.indexPub = indexComptesPub(await ch.chargerComptesPub());
       if (!actif) return;
-      contexteLignes = { clientsParId: new Map(etat.clients.map((c) => [c.id, c])), today: ctx.today() };
+      contexteLignes = { clientsParId: new Map(etat.clients.map((c) => [c.id, c])), today: ctx.today(), indexPub: etat.indexPub };
       await rafraichir();
     } catch (e) {
       if (!actif) return;
@@ -123,6 +129,9 @@ export async function afficher(conteneur, ctx) {
     const ids = clientsFiltres(etat.clients, etat);
     C.vider(zoneListe).append(C.chargement());
     try {
+      // D44 : une recherche porte aussi sur le NOM DE LA CAMPAGNE, qu'une requête serveur ne sait pas filtrer : lecture bornée
+      // (≤ 500 sponsors de la période, lus une fois puis filtrés ici).
+      if (etat.recherche.trim()) { await rafraichirBorne(du, n); return; }
       if (ids && ids.length === 0) {
         dessinerTotaux({ nombre: 0, caDzd: 0, problemes: 0, encaisseDzd: 0 }, false);
         const p = creerPaginateur({ flux: creerFlux(pagesMemoire([])) });

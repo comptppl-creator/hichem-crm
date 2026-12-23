@@ -32,6 +32,8 @@ import { campagne } from '../core/operations.js';
 import { PERIODES_HISTORIQUE, debutPeriode } from '../core/historique.js';
 import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
+import { indexComptesPub, textePubSponsor } from '../core/campagne-nom.js';
+import { libellesComptePub, modifierNomCampagne } from './campagne-nom.js';
 import { blocSuiviClient } from './suivi-client.js';
 import { ouvrirLienCampagne, texteResume } from './campagne-lien.js';
 import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
@@ -72,6 +74,8 @@ export async function afficher(conteneur, ctx) {
   let ongletActif = 'resume';
   const depuis = () => ctx.reglages?.caisses?.depuis ?? null;
   const montant = (n) => C.isoler(formatDzd(n));
+  /** Comptes pub (D44) : lus UNE fois avec l'en-tête de la fiche, index construit une seule fois par chargement. */
+  const indexPub = () => { if (!d._indexPub) d._indexPub = indexComptesPub(d.comptesPub); return d._indexPub; };
 
   const charger = async () => {
     if (!actif) return;
@@ -481,6 +485,9 @@ export async function afficher(conteneur, ctx) {
       contenu: C.el('dl', { class: 'kv-liste' },
         kv(t('fsec.d_statut'), t(`statut.${op.statut}`)),
         kv(t('fsec.d_plateforme'), op.plateforme ? t(`plateforme.${op.plateforme}`) : ''),
+        kv(t('cnom.type'), t('cnom.type_ferme')),
+        kv(t('cnom.compte'), textePubSponsor(op, indexPub(), libellesComptePub())),
+        kv(t('cnom.label'), op.campagne ? op.campagne : t('cnom.aucune')),
         kv(t('fsec.d_commande'), formatDate(op.date)),
         kv(t('fsec.d_lance'), c ? formatDate(c.debut) : ''),
         kv(t('fsec.d_fin'), c ? formatDate(c.dernierJour) : ''),
@@ -496,6 +503,7 @@ export async function afficher(conteneur, ctx) {
       boutons: [
         op.statut !== 'probleme' ? { libelle: t('res.bouton'), variante: 'secondaire', valeur: 'resultats', desactive: !peutResultats, id: 'btn-envoyer-resultats' } : null,
         op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
+        { libelle: t('cnom.modifier'), variante: 'secondaire', valeur: 'nomCampagne', id: 'btn-nom-campagne' },
         peutLier ? { libelle: t(lienOp ? 'campagnes.bouton_modifier' : 'campagnes.bouton'), variante: 'secondaire', valeur: 'lien' } : null,
         ...actions.map((a, i) => ({ libelle: a.libelle, variante: a.variante ?? 'secondaire', valeur: String(i) })),
         { libelle: t('bouton.fermer'), variante: 'discret', valeur: null },
@@ -504,7 +512,14 @@ export async function afficher(conteneur, ctx) {
     if (k === 'recu') await ouvrirDocumentRecu('operation', op.id);
     else if (k === 'resultats') await envoyerResultats(ctx, { client: d.client, sponsorId: op.id, fin: c ? c.dernierJour : null });
     else if (k === 'lien') await confirmerLienOperation(op, lienOp);
+    else if (k === 'nomCampagne') await nommerCampagne(op);
     else if (k !== null && k !== undefined) await actions[Number(k)]?.onClick();
+  }
+
+  /** D44 : nom de la campagne, modifiable à tout moment (même terminé) par l'équipe et l'admin ; ne touche à rien d'autre. */
+  async function nommerCampagne(op) {
+    const ok = await modifierNomCampagne({ actuel: op.campagne ?? '', enregistrer: (v) => metier.nommerCampagneOperation(op.id, v) });
+    if (ok === true) await apres(t('cnom.ok'));
   }
 
   /** Lot 23 : « Confirmer le lien de la campagne » depuis la fiche d'un sponsoring existant (équipe et admin). */
@@ -536,6 +551,7 @@ export async function afficher(conteneur, ctx) {
     return carteResultat({
       id: `fsp-${op.id}`, etat, titre: op.libelle || t('doc.sponsoring'),
       statut: t(`statut.${op.statut}`), sousTitre: [op.plateforme ? t(`plateforme.${op.plateforme}`) : null, formatDate(op.date)].filter(Boolean).join(' · '),
+      comptePub: textePubSponsor(op, indexPub(), libellesComptePub()), campagne: op.campagne || null,
       chiffres: [
         { valeur: montant(entier(op.prixDzd)), libelle: t('fsec.prix') },
         { valeur: C.isoler(formatUsd(entier(op.budgetUsdCents))), libelle: t('fsec.budget') },
@@ -711,7 +727,7 @@ export async function afficher(conteneur, ctx) {
     const carteOuverts = !vivantsSo.length ? boutonOuvert : C.carte({
       id: 'fiche-ouverts', titre: t('so.titre_fiche'),
       enfants: [
-        C.liste(vivantsSo.map((x) => carteSponsorOuvert(x, { today, aConfirmer: estimeesParSo.get(x.id) ?? 0, titre: t(`sponso.plateforme.${x.plateforme}`), id: `so-${x.id}` })),
+        C.liste(vivantsSo.map((x) => carteSponsorOuvert(x, { today, aConfirmer: estimeesParSo.get(x.id) ?? 0, titre: t(`sponso.plateforme.${x.plateforme}`), id: `so-${x.id}`, indexPub: indexPub() })),
           { etiquette: t('so.titre_fiche') }),
         boutonOuvert,
       ].filter(Boolean),

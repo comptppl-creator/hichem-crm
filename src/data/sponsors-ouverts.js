@@ -25,6 +25,7 @@ import { nouvelleOperation } from '../core/operations.js';
 import { tauxActuel } from '../core/usd-purchases.js';
 import { ajouterJours, joursEntre } from '../core/dates.js';
 import { ErreurMetier, estErreurMetier } from '../core/erreurs.js';
+import { champCampagne, normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
 
 const ref = (col, id) => S.doc(db, col, id);
 const refSo = (id) => ref('sponsorsOuverts', id);
@@ -69,6 +70,7 @@ export async function creerSponsorOuvert(saisie) {
       debut: s.debut, fin: null, statut: 'actif',
       paliers: [{ du: s.debut, budgetUsdCents: s.budgetUsdCents, tauxVente: s.tauxVente, parUid: ctx.uid, le: ctx.now }],
       tauxAchat, note: typeof s.note === 'string' ? s.note : '',
+      ...champCampagne(s.campagne),      // D44 : facultatif (absent si vide)
       arreteLe: null, arreteJour: null, arreteParUid: null, recapOperationId: null, recap: null, clotureLe: null, clotureParUid: null,
       ...metaCreation(ctx.uid, ctx.now),
     }));
@@ -229,6 +231,24 @@ export async function arreter(id, fin) {
     journaliser(tx, 'sponsor_ouvert.arreter', 'sponsorsOuverts', id, { fin, client: sp.clientId });
   });
   await genererLignes({ sponsorId: id }).catch(() => null);
+}
+
+/**
+ * D44 — « Nom de la campagne » d'un sponsor ouvert : modifiable À TOUT MOMENT (actif, arrêté, clôturé, annulé), équipe et admin.
+ * N'écrit QUE `campagne` : ne rouvre rien, ne touche ni budget, ni taux, ni lignes, ni opération récapitulative, aucune écriture
+ * d'argent (règles : chemin léger). '' = effacer.
+ */
+export async function nommerCampagneSponsorOuvert(id, valeur) {
+  const ctx = contexte();
+  exiger(validerCampagne(valeur));
+  const campagne = normaliserCampagne(valeur);
+  return transaction(async (tx) => {
+    const sp = await lireSponsor(tx, id);
+    if (normaliserCampagne(sp.campagne) === campagne) return false;
+    tx.update(refSo(id), { campagne, ...metaMaj(ctx.uid, ctx.now) });
+    journaliser(tx, 'sponsor_ouvert.campagne', 'sponsorsOuverts', id, { client: sp.clientId, campagne });
+    return true;
+  });
 }
 
 /** Annule l'arrêt (reprise) : les jours de fin+1 à hier seront facturés au prochain passage. */

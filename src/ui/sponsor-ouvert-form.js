@@ -15,6 +15,7 @@ import { t, formatDate } from '../i18n/index.js';
 import { formatDzd, formatTaux, formatUsd, usdCentsVersDzd } from '../core/money.js';
 import { PLATEFORMES } from '../core/constants.js';
 import { validerSponsorOuvert } from '../core/validation.js';
+import { MAX_CAMPAGNE, normaliserCampagne } from '../core/campagne-nom.js';
 import { avertissementsSponsorOuvert, parametres } from '../core/sponsors-ouverts.js';
 import { joursEntre } from '../core/dates.js';
 import { saisieUsd, saisieTaux, lienFiche, lienSponsoring, lienSponsorOuvert } from './clients-commun.js';
@@ -77,6 +78,9 @@ export async function afficher(conteneur, ctx) {
     options: PLATEFORMES.map((p) => ({ valeur: p, libelle: t(`sponso.plateforme.${p}`) })) });
   const comptePub = comptes.length ? C.champ({ nom: 'comptePub', libelle: t('sponso.compte_pub'), type: 'select', valeur: precedent?.comptePubId ?? '',
     aide: t('sponso.compte_pub_aide'), options: comptes.map((c) => ({ valeur: c.id, libelle: `${c.nom} (${t(`sponso.plateforme.${c.plateforme}`)})` })) }) : null;
+  // Nom de la campagne (D44) : facultatif, jamais obligatoire ; modifiable plus tard depuis l'écran du sponsor.
+  const campagne = C.champ({ nom: 'campagne', libelle: t('cnom.label'), longueurMax: MAX_CAMPAGNE, aide: t('cnom.aide'), placeholder: t('cnom.exemple') });
+  campagne.input.id = 'champ-campagne-nom';
   const budget = C.champ({ nom: 'budget', libelle: t('so.budget_jour'), requis: true, inputmode: 'decimal', placeholder: t('sponso.budget_exemple'),
     valeur: dernierPalier ? String(dernierPalier.budgetUsdCents / 100).replace('.', ',') : '', aide: t('so.budget_jour_aide') });
   const taux = C.champ({ nom: 'taux', libelle: t('so.taux_client'), requis: true, inputmode: 'decimal',
@@ -85,12 +89,13 @@ export async function afficher(conteneur, ctx) {
   const apercu = C.el('p', { class: 'carte ton-info', id: 'apercu-ouvert', attrs: { role: 'status' } });
   const executePar = C.selecteurExecutant();
   const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
-  const champs = [client, debut, plateforme, comptePub, budget, taux,
+  const champs = [client, debut, plateforme, comptePub, campagne, budget, taux,
     { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} }, executePar, note].filter(Boolean);
 
   const saisie = (v) => ({
     clientId: v.client, plateforme: v.plateforme, comptePubId: comptes.some((c) => c.id === v.comptePub) ? v.comptePub : null,
     executePar: v.executePar, debut: v.debut, budgetUsdCents: saisieUsd(v.budget), tauxVente: saisieTaux(v.taux), note: v.note ?? '',
+    campagne: normaliserCampagne(v.campagne),
   });
 
   const majApercu = () => {

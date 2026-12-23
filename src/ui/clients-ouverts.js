@@ -9,6 +9,8 @@ import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { entier, formatDzd, formatUsd } from '../core/money.js';
 import { normaliser } from '../core/text.js';
+import { indexComptesPub, textePubSponsor, texteRechercheSponsor } from '../core/campagne-nom.js';
+import { libellesComptePub } from './campagne-nom.js';
 import { budgetCourant } from '../core/sponsors-ouverts.js';
 import { estJour, joursEntre } from '../core/dates.js';
 import { etatSponsorOuvert } from '../core/etat-fin.js';
@@ -20,13 +22,15 @@ import { listePaginee } from './pagination.js';
  * Carte résultat d'un sponsor ouvert (lot 22) : état (En cours / N jours restants / Terminé), budget du jour,
  * jours de diffusion, jours à confirmer ; toute la carte mène à l'écran du sponsor. Fiche client et « Ouverts ».
  */
-export function carteSponsorOuvert(x, { today, aConfirmer = 0, titre, sousTitre, id }) {
+export function carteSponsorOuvert(x, { today, aConfirmer = 0, titre, sousTitre, id, indexPub = null }) {
   const p = budgetCourant(x, today);
   const finVue = estJour(x.fin) && x.fin < today ? x.fin : today;
   const jours = estJour(x.debut) && estJour(today) && x.debut <= today ? joursEntre(x.debut, finVue) + 1 : 0;
   return carteResultat({
     id, lien: lienSponsorOuvert(x.id), etat: etatSponsorOuvert(x, today), titre,
     statut: t(`so.statut.${x.statut}`), sousTitre: sousTitre ?? t('so.depuis', { date: formatDate(x.debut) }),
+    // D44 : la colonne « Type » (Ouvert) est remplacée par « Compte pub » ; le type reste dans l'écran du sponsor
+    comptePub: indexPub ? textePubSponsor(x, indexPub, libellesComptePub()) : null, campagne: x.campagne || null,
     chiffres: [
       { valeur: p ? C.isoler(formatUsd(p.budgetUsdCents)) : '—', libelle: t('fsec.par_jour') },
       { valeur: String(jours), libelle: t('fsec.jours_diffusion') },
@@ -41,17 +45,18 @@ export const LIEN_CONFIRMER = '#/clients?filtre=ouverts&vue=confirmer';
 /** Carte « Sponsors ouverts » du filtre Ouverts. donnees = { sponsorsOuverts, lignesSo, clients }. */
 export function sectionOuverts(ctx, donnees, { recherche = '' } = {}) {
   const clientsParId = new Map((donnees.clients ?? []).map((c) => [c.id, c]));
-  const q = recherche ? normaliser(recherche) : '';
+  const mots = recherche ? normaliser(recherche).split(' ').filter(Boolean) : [];
+  const indexPub = indexComptesPub(donnees.comptesPub);          // UNE lecture des comptes pub pour tout l'écran
   const estimees = new Map();
   for (const l of donnees.lignesSo ?? []) if (l.statut === 'estime') estimees.set(l.sponsorId, (estimees.get(l.sponsorId) ?? 0) + 1);
   const nomDe = (s) => clientsParId.get(s.clientId)?.nom ?? s.clientNom ?? '';
   const liste = (donnees.sponsorsOuverts ?? [])
-    .filter((s) => !q || normaliser(nomDe(s)).includes(q))
+    .filter((s) => { if (!mots.length) return true; const x = texteRechercheSponsor(s, clientsParId.get(s.clientId)); return mots.every((m) => x.includes(m)); })
     .sort((a, b) => String(nomDe(a)).localeCompare(String(nomDe(b))) || (a.debut < b.debut ? 1 : -1));
   const total = [...estimees.values()].reduce((a, b) => a + b, 0);
   const today = ctx.today();
   const rendre = (s) => carteSponsorOuvert(s, {
-    today, aConfirmer: estimees.get(s.id) ?? 0, id: `ouvert-${s.id}`, titre: nomDe(s) || t(`sponso.plateforme.${s.plateforme}`),
+    today, aConfirmer: estimees.get(s.id) ?? 0, id: `ouvert-${s.id}`, indexPub, titre: nomDe(s) || t(`sponso.plateforme.${s.plateforme}`),
     sousTitre: [t(`sponso.plateforme.${s.plateforme}`), t('so.depuis', { date: formatDate(s.debut) })].join(' · '),
   });
   // Liste bornée (sponsors vivants, déjà en mémoire) : pages numérotées.

@@ -45,24 +45,28 @@ export async function chargerLignesOuvertes(clientId = null) {
 
 /** Sponsors vivants (actif, arrêté) et leurs lignes encore estimées : accueil, « Clients › Ouverts ». */
 export async function chargerSponsorsOuverts() {
-  const [sponsors, estimees, clients] = await Promise.all([
+  const [sponsors, estimees, clients, comptesPub] = await Promise.all([
     lireOuVide(repos.sponsorsOuverts.list({ where: [['statut', 'in', ['actif', 'arrete']]] })),
     lireOuVide(repos.lignesSponsorOuvert.list({ where: [['statut', '==', 'estime']] })),
     repos.clients.list(),
+    chargerComptesPub(),
   ]);
   const vivants = new Set(sponsors.map((s) => s.id));
-  return { sponsorsOuverts: sponsors, lignesSo: estimees.filter((l) => vivants.has(l.sponsorId)), clients };
+  return { sponsorsOuverts: sponsors, lignesSo: estimees.filter((l) => vivants.has(l.sponsorId)), clients, comptesPub };
 }
+
+/** Comptes pub (petite collection) : lus UNE fois par écran pour la colonne « Compte pub » (D44). Jamais bloquant : [] si illisible (la colonne affiche alors « Inconnu »). */
+export const chargerComptesPub = () => repos.comptesPub.list().catch(() => []);
 
 /** Un sponsor ouvert, toutes ses lignes et son client. */
 export async function chargerSponsorOuvert(id) {
   const sponsor = await repos.sponsorsOuverts.get(id);
   if (!sponsor) return { sponsor: null, lignes: [], client: null };
-  const [lignes, client] = await Promise.all([
-    repos.lignesSponsorOuvert.list({ where: [['sponsorId', '==', id]] }), repos.clients.get(sponsor.clientId),
+  const [lignes, client, comptesPub] = await Promise.all([
+    repos.lignesSponsorOuvert.list({ where: [['sponsorId', '==', id]] }), repos.clients.get(sponsor.clientId), chargerComptesPub(),
   ]);
   lignes.sort((a, b) => String(b.jour).localeCompare(String(a.jour)));
-  return { sponsor, lignes, client };
+  return { sponsor, lignes, client, comptesPub };
 }
 
 export async function chargerAccueil(today, membre = null) {
@@ -191,8 +195,8 @@ export async function chargerDernierSponsor(clientId) {
  * `chargerFicheClient` (tout lire) reste pour les actions explicites : reçu, relevé, formulaires.
  */
 export async function chargerEnteteFiche(clientId) {
-  const [client, ouverts] = await Promise.all([repos.clients.get(clientId), chargerLignesOuvertes(clientId)]);
-  return { client, ...ouverts };
+  const [client, ouverts, comptesPub] = await Promise.all([repos.clients.get(clientId), chargerLignesOuvertes(clientId), chargerComptesPub()]);
+  return { client, comptesPub, ...ouverts };
 }
 
 /**

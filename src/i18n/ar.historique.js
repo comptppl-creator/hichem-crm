@@ -2,7 +2,7 @@
 export default {
   'histo.bouton': 'السجل',
   'histo.titre': 'سجل الإشهارات',
-  'histo.recherche': 'اسم الزبون',
+  'histo.recherche': 'اسم الزبون أو الحملة',
   'histo.periode': 'الفترة',
   'histo.periode.mois': 'هذا الشهر',
   'histo.periode.30j': '30 يومًا',
