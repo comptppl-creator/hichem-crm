@@ -161,7 +161,7 @@ async function ecranAccueil(conteneur, ctx) {
   const groupes = [
     ['entreprise', [['entreprise', 'reglages.entreprise'], ['legal', 'reglages.legal'], ['paiements', 'reglages.paiements']]],
     ['argent', [['taux', 'reglages.taux'], ['budgets', 'reglages.budgets'], ['caisses', 'reglages.caisses']]],
-    ['clients', [['relances', 'reglages.relances'], ['modeles_wa', 'reglages.modeles_wa'], ['assistant', 'reglages.assistant'], ['alertes', 'reglages.alertes']]],
+    ['clients', [['relances', 'reglages.relances'], ['modeles_wa', 'reglages.modeles_wa'], ['assistant', 'reglages.assistant'], ['alertes', 'reglages.alertes'], ['site_studio', 'reglages.site_studio']]],
     ['equipe', [['passation', 'reglages.passation'], ['primes', 'reglages.primes'], ['utilisateurs', 'reglages.users'], ['membres', 'reglages.membres']]],
     ['donnees', [['sauvegarde', 'reglages.sauvegarde'], ['import', 'import'], ['controle', 'reglages.controle']]],
   ];
@@ -662,7 +662,34 @@ async function ecranSauvegarde(conteneur, ctx) {
 // Importer mes anciennes données
 // =============================================================================
 const COLLECTIONS_IMPORT = ['employes', 'contratsPaie', 'clients', 'offres', 'comptesPub', 'pixels', 'operations', 'encaissements', 'ventes',
-  'depenses', 'achatsUsd', 'chargesFixes', 'absences', 'avancesSalaire', 'tachesPerf', 'mouvementsCaisse', 'pubPaiements', 'reclamations', 'paieMois'];
+  'depenses', 'achatsUsd', 'chargesFixes', 'absences', 'avancesSalaire', 'tachesPerf', 'studioReglages', 'rdvStudio', 'shootingsStudio', 'rdvStudioJours',
+  'mouvementsCaisse', 'pubPaiements', 'reclamations', 'paieMois'];
+const CATEGORIES_STUDIO = ['rdv', 'jours', 'shootings', 'reglages', 'versements', 'ventes'];
+
+/** Une ligne de compteurs « lus · créés · ignorés · conflits · refusés » (import studio, D48). */
+const ligneCompteurs = (k) => t('import.studio.ligne', { lus: nombre(k.lus), crees: nombre(k.crees), ignores: nombre(k.ignores), conflits: nombre(k.conflits), refuses: nombre(k.refuses) });
+const detailRefuses = (k) => Object.entries(k.raisonsRefus ?? {}).map(([r, n]) => `${libelleSi(`import.raison.${r}`, r)} : ${n}`).join(' ; ');
+const etatArgent = (l) => (l.ecart === 0 ? t('import.studio.argent.identique') : l.explique ? t('import.studio.argent.explique') : t('import.studio.argent.ecart'));
+
+/** Lignes de texte du rapport studio (sans aucun nom de client) : compteurs, chevauchements, argent avant / après. */
+function lignesRapportStudio(plan, cats) {
+  const s = plan.rapport?.studio;
+  if (!s) return [];
+  const l = ['', `${t('import.rapport.studio')} — ${t('import.studio.depuis')} : ${formatDate(s.depuis)}`];
+  for (const c of CATEGORIES_STUDIO) {
+    const k = cats?.[c];
+    if (!k) continue;
+    l.push(`  - ${t(`import.studio.cat.${c}`)} : ${ligneCompteurs(k)}`);
+    if (k.refuses) l.push(`      ${t('import.studio.refuses', { detail: detailRefuses(k) })}`);
+    if (k.conflitsIds?.length) l.push(`      ${t('import.studio.conflits', { ids: k.conflitsIds.slice(0, 50).join(', ') })}`);
+  }
+  l.push(`  - ${t('import.studio.chevauchements', { n: s.chevauchements.length })}`,
+    `  - ${t('import.studio.non_soldes', { n: s.terminesNonSoldes.nb, reste: formatDzd(s.terminesNonSoldes.resteDzd), dette: formatDzd(s.detteCreeeDzd) })}`,
+    `  - ${t('import.studio.historique', { rdv: s.historique.rdv, sht: s.historique.shootings })}`, `  ${t('import.studio.argent')}`);
+  for (const x of s.comparaison ?? []) l.push(`    - ${t(`import.studio.argent.${x.cle}`)} : ${t('import.studio.argent.ligne', { ancien: formatDzd(x.ancien), nouveau: formatDzd(x.nouveau), etat: etatArgent(x) })}`);
+  l.push(`  ${t('import.studio.hors_sauvegarde')}`);
+  return l;
+}
 
 const libelleSi = (cle, repli) => (aCle(cle) ? t(cle) : repli);
 
@@ -679,7 +706,7 @@ function texteErreurImport(e) {
 }
 
 /** Rapport texte (téléchargeable) : en-tête, comptes, écarts, avertissements, résultat. */
-function rapportTexte(plan, resultat, ctx) {
+function rapportTexte(plan, resultat, ctx, catsStudio = null) {
   const r = plan.rapport;
   const l = [];
   l.push(t('import.rapport.titre'), `${t('import.rapport.date')} : ${formatDate(ctx.today())}`, `${t('import.rapport.fichier')} : ${r.fichier}`,
@@ -708,6 +735,7 @@ function rapportTexte(plan, resultat, ctx) {
     l.push('', t('import.rapport.doublons', { n: r.doublonsClients.length }));
     for (const x of r.doublonsClients.slice(0, 100)) l.push(`  - ${x.ids.join(' / ')} : ${t(`import.doublon.${x.raison}`)}`);
   }
+  l.push(...lignesRapportStudio(plan, resultat.ok && resultat.categoriesStudio ? resultat.categoriesStudio : catsStudio));
   return `\uFEFF${l.join('\n')}\n`;
 }
 
@@ -715,19 +743,28 @@ async function ecranImport(conteneur, ctx) {
   const vie = { actif: true };
   const zone = C.el('div', { class: 'pile', id: 'import-zone' });
   C.vider(conteneur).append(C.titreEcran(t('import.titre'), { sousTitre: t('import.sous_titre'), retour: '#/reglages' }), zone);
+  const optionsStudio = { depuis: '2027-01-01', detteStudio: false };
   let plan = null;
+  let catsStudio = null; // compteurs studio à blanc (comparés aux documents déjà présents)
   let dernier = null; // dernier résultat {ok, ecrits?, erreur?, ...}
 
   const montrer = (...noeuds) => { if (vie.actif) C.vider(zone).append(...noeuds.flat().filter(Boolean)); };
 
   // ----- 1. Choix du fichier -----
   function vueChoix(erreur) {
-    plan = null; dernier = null;
+    plan = null; dernier = null; catsStudio = null;
+    const cDepuis = C.champ({ nom: 'depuis-studio', libelle: t('import.studio.depuis'), aide: t('import.studio.depuis_aide'), type: 'date', requis: true, valeur: optionsStudio.depuis });
+    const cDette = C.champ({ nom: 'dette-studio', libelle: t('import.studio.dette'), aide: t('import.studio.dette_aide'), type: 'select', requis: true,
+      valeur: optionsStudio.detteStudio ? 'oui' : 'non', options: optionsOuiNon() });
     const cFichier = C.champ({ nom: 'fichier', libelle: t('import.fichier'), aide: t('import.fichier_aide'), type: 'file' });
     cFichier.input.accept = '.json,application/json';
     cFichier.input.addEventListener('change', async () => {
       const f = cFichier.input.files?.[0];
-      if (f) await lireFichier(f);
+      if (!f) return;
+      const jour = cDepuis.lire();
+      if (estJour(jour)) optionsStudio.depuis = jour;
+      optionsStudio.detteStudio = cDette.lire() === 'oui';
+      await lireFichier(f);
     });
     montrer(
       erreur ? C.carte({ id: 'import-erreur', ton: 'danger', titre: t('import.lecture_erreur'), enfants: [
@@ -735,6 +772,7 @@ async function ecranImport(conteneur, ctx) {
       C.carte({ id: 'import-choix', titre: t('import.etape1'), enfants: [
         C.el('p', { text: t('import.intro') }),
         C.el('ul', { class: 'liste' }, ['import.intro_1', 'import.intro_2', 'import.intro_3'].map((k) => C.el('li', { text: t(k) }))),
+        C.el('h3', { text: t('import.studio.options') }), cDepuis.el, cDette.el,
         cFichier.el] }));
   }
 
@@ -746,18 +784,50 @@ async function ecranImport(conteneur, ctx) {
       const texte = await fichier.text();
       let existant = false;
       try { existant = (await d.repos.imports.list({ where: [['etat', '==', 'termine']], limit: 1 })).length > 0; } catch { existant = false; }
-      const res = essayerImport(texte, { nomFichier: fichier.name, now: ctx.now(), uid: ctx.session.uid, importExistant: existant });
+      const res = essayerImport(texte, { nomFichier: fichier.name, now: ctx.now(), uid: ctx.session.uid, importExistant: existant,
+        depuis: optionsStudio.depuis, detteStudio: optionsStudio.detteStudio });
       if (!res.ok) {
         const e = { code: res.erreur.code, details: { message: res.erreur.message } };
         vueChoix(texteErreurImport(e));
         return;
       }
       plan = res.plan;
+      // Studio : compteurs « à blanc » face aux documents déjà présents (lecture seule, aucun écrasement ensuite).
+      catsStudio = null;
+      if (plan.rapport.studio) {
+        try {
+          const [{ lireExistantsReels }, { evaluerStudio }] = await Promise.all([import('../import/ecrire.js'), import('../import/studio.js')]);
+          catsStudio = evaluerStudio(plan, await lireExistantsReels(plan)).categories;
+        } catch (e) { console.error(e); catsStudio = null; }
+      }
       vueApercu();
     } catch (e) {
       console.error(e);
       vueChoix(texteErreurImport(e));
     }
+  }
+
+  /** Carte « Studio » de l'aperçu : compteurs par catégorie, chevauchements, argent ancien / nouveau. */
+  function carteStudioApercu() {
+    const s = plan.rapport.studio;
+    if (!s) return null;
+    const lignes = [];
+    for (const c of CATEGORIES_STUDIO) {
+      const k = catsStudio?.[c];
+      if (!k) continue;
+      lignes.push(kv(t(`import.studio.cat.${c}`), ligneCompteurs(k), `import-studio-${c}`));
+      if (k.refuses) lignes.push(kv('', t('import.studio.refuses', { detail: detailRefuses(k) }), `import-studio-${c}-refuses`));
+      if (k.conflitsIds?.length) lignes.push(kv('', t('import.studio.conflits', { ids: k.conflitsIds.slice(0, 5).join(', ') }), `import-studio-${c}-conflits`));
+    }
+    const argent = (s.comparaison ?? []).map((x) => kv(t(`import.studio.argent.${x.cle}`),
+      t('import.studio.argent.ligne', { ancien: formatDzd(x.ancien), nouveau: formatDzd(x.nouveau), etat: etatArgent(x) }), `import-studio-argent-${x.cle}`));
+    return C.carte({ id: 'import-studio', titre: t('import.studio.carte'), sousTitre: t('import.studio.carte_aide'), enfants: [
+      liste_kv(...lignes),
+      s.chevauchements.length ? C.el('p', { class: 'champ-erreur', id: 'import-studio-chevauchements', text: t('import.studio.chevauchements', { n: s.chevauchements.length }) }) : null,
+      C.el('p', { id: 'import-studio-non-soldes', text: t('import.studio.non_soldes', { n: s.terminesNonSoldes.nb, reste: formatDzd(s.terminesNonSoldes.resteDzd), dette: formatDzd(s.detteCreeeDzd) }) }),
+      C.el('p', { class: 'texte-discret', id: 'import-studio-historique', text: t('import.studio.historique', { rdv: s.historique.rdv, sht: s.historique.shootings }) }),
+      C.el('h3', { text: t('import.studio.argent') }), liste_kv(...argent),
+      C.el('p', { class: 'texte-discret', text: t('import.studio.hors_sauvegarde') })] });
   }
 
   // ----- 2. Aperçu -----
@@ -782,6 +852,7 @@ async function ecranImport(conteneur, ctx) {
         kv(t('import.apercu.reste'), `${dzd(r.totaux?.detteTotaleDzd ?? 0)} (${t('import.apercu.clients_dette', { n: r.totaux?.nbClientsEnDette ?? 0 })})`, 'import-reste'),
         r.totaux?.avancesTotalesDzd ? kv(t('import.apercu.avances'), dzd(r.totaux.avancesTotalesDzd)) : null,
         kv(t('caisse.liquide'), dzd(r.caisses.liquideDzd)), kv(t('caisse.baridimob'), dzd(r.caisses.baridimobDzd)), kv(t('caisse.usdt'), C.isoler(formatUsd(r.caisses.usdtCents))))] }),
+      carteStudioApercu(),
       ecarts.length ? C.carte({ id: 'import-ecarts', ton: 'alerte', titre: t('import.apercu.ecarts', { n: ecarts.length }), sousTitre: t('import.apercu.ecarts_aide'),
         enfants: [C.liste(ecarts.slice(0, 10).map((x) => C.ligneCliquable({ titre: x.nom, detail: t('import.apercu.ecart_ligne', { affiche: dzd(Math.round(x.unpaid)), recalcule: dzd(Math.round(x.recalcule)) }) })))] }) : null,
       doublons.length ? C.carte({ id: 'import-doublons', ton: 'alerte', titre: t('import.apercu.doublons', { n: doublons.length }), sousTitre: t('import.apercu.doublons_aide'),
@@ -812,7 +883,8 @@ async function ecranImport(conteneur, ctx) {
         remplacerCaisses,
         onProgression: (fait, total) => { barre.max = total; barre.value = fait; texte.textContent = t('import.progression_texte', { fait: nombre(fait), total: nombre(total) }); },
       });
-      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, remplacerCaisses };
+      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, remplacerCaisses, categoriesStudio: res.categoriesStudio };
+      if (res.categoriesStudio) catsStudio = res.categoriesStudio;
     } catch (e) {
       dernier = { ok: false, erreur: e, remplacerCaisses };
     }
@@ -822,7 +894,7 @@ async function ecranImport(conteneur, ctx) {
   // ----- 4. Rapport -----
   function vueRapport() {
     const res = dernier;
-    const telechargerRapport = () => telecharger(`rapport-import-${ctx.today()}.txt`, rapportTexte(plan, res, ctx), 'text/plain');
+    const telechargerRapport = () => telecharger(`rapport-import-${ctx.today()}.txt`, rapportTexte(plan, res, ctx, catsStudio), 'text/plain');
     const relancer = C.bouton({ libelle: t('import.relancer'), variante: 'secondaire', plein: true, id: 'btn-relancer-import',
       onClick: () => ecrire(res.ok ? false : res.remplacerCaisses) });
     if (res.ok) {
@@ -832,6 +904,7 @@ async function ecranImport(conteneur, ctx) {
           C.el('p', { id: 'import-succes-texte', text: t('import.succes_texte', { n: nombre(res.ecrits) }) }),
           liste_kv(kv(t('import.rapport.ecrits'), nombre(res.ecrits), 'import-ecrits'), recalcul === null ? null : kv(t('import.rapport.soldes_corriges'), String(recalcul))),
           res.avertissement ? C.el('p', { class: 'champ-erreur', id: 'import-avertissement', text: t('import.rapport.avertissement_recalcul') }) : null] }),
+        carteStudioApercu(),
         C.lienBouton({ libelle: t('import.controler'), lien: '#/reglages/controle', plein: true, id: 'lien-controle' }),
         C.bouton({ libelle: t('import.telecharger_rapport'), variante: 'secondaire', plein: true, id: 'btn-rapport', onClick: telechargerRapport }),
         relancer,

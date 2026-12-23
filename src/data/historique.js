@@ -1,7 +1,7 @@
 // Lectures de l'historique des sponsorings (lecture seule). Période bornée + limite : on ne charge jamais tout.
 import { repos } from './repo.js';
 import { LIMITE_LECTURE } from '../core/historique.js';
-import { fluxFirestore, totaux } from './pagination-curseur.js';
+import { fluxFirestore, lecteurFirestore, totaux } from './pagination-curseur.js';
 
 /**
  * Sponsorings dont la date est ≥ `du` ('AAAA-MM-JJ', null = tout), du plus récent au plus ancien, `limite` au plus.
@@ -48,6 +48,33 @@ export function requeteHistorique({ du = null, statut = '', plateforme = '', exe
 /** Sponsorings filtrés, du plus récent au plus ancien, 8 documents lus à la fois (jamais la page suivante avant le clic). */
 export function fluxHistorique(filtres) {
   return fluxFirestore('operations', { where: requeteHistorique(filtres), orderBy: [['date', 'desc'], ['createdAt', 'desc']] });
+}
+
+/** Taille d'un lot de la recherche « à la demande » (D47) et d'une lecture complète d'un client. */
+export const TAILLE_LOT = 500;
+
+/** Lecteur par LOTS (curseur) des sponsorings filtrés : `lire(n)` → {docs, fin} ; chaque appel lit les `n` suivants. */
+export function lecteurHistorique(filtres) {
+  return lecteurFirestore('operations', { where: requeteHistorique(filtres), orderBy: [['date', 'desc'], ['createdAt', 'desc']] });
+}
+
+/**
+ * D47 — TOUS les sponsorings d'UN client (filtres.clientIds = [id]) pour la période, lus par lots de 500 jusqu'à la fin : un
+ * client a peu de sponsors, la recherche par campagne ou par page se fait donc sans plafond de 500 sur l'ensemble de l'historique.
+ */
+export async function chargerHistoriqueClient(filtres) {
+  const lire = lecteurHistorique(filtres);
+  const docs = [];
+  for (;;) {
+    const r = await lire(TAILLE_LOT);
+    docs.push(...r.docs);
+    if (r.fin || r.docs.length === 0) return docs;
+  }
+}
+
+/** Encaissements de la période (au plus `limite`), pour le total « encaissé » du mode recherche par lots. */
+export async function chargerEncaissementsPeriode(du, limite = 2000) {
+  return repos.encaissements.list({ where: du ? [['date', '>=', du]] : [], limit: limite });
 }
 
 /**

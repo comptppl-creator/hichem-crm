@@ -44,6 +44,21 @@ test('clients : 20 pages (champs au maximum) modifiées dans le budget d\'expres
   await ko(modifier(U.douaa, `clients/${id}`, { pages: pages(21), ...maj(U.douaa) }));
 });
 
+test('D47 clients : pages ARCHIVÉES (archivee + archiveeLe sur chaque entrée) — 20 entrées au maximum dans le budget ; archiver / réactiver', async () => {
+  const max = pages(20).map((p, i) => ({ ...p, nom: 'N'.repeat(120), lien: `https://facebook.com/${'a'.repeat(270)}`, pageId: `${i}`.padStart(64, '9'), principale: false, archivee: true, archiveeLe: '2026-12-23' }));
+  const id = nid('cli');
+  await seed(`clients/${id}`, F.client(U.admin));
+  for (const uid of [U.douaa, U.admin]) {
+    await ok(modifier(uid, `clients/${id}`, { pages: max, ...maj(uid) }));
+    await ok(modifier(uid, `clients/${id}`, { pages: [page(0), { ...page(1), archivee: true, archiveeLe: '2026-12-23', principale: false }], ...maj(uid) }));   // archiver
+    await ok(modifier(uid, `clients/${id}`, { pages: [page(0), { ...page(1), principale: false }], ...maj(uid) }));                                          // réactiver : champs retirés
+  }
+  await ko(modifier(U.assistant, `clients/${id}`, { pages: [page(0), { ...page(1), archivee: true, archiveeLe: '2026-12-23' }], ...maj(U.assistant) }));   // l'assistante ne modifie pas
+  // une entrée archivée reste soumise au contrôle de forme (identifiant, nom, lien)
+  await ko(modifier(U.douaa, `clients/${id}`, { pages: [{ ...page(1), archivee: true, archiveeLe: '2026-12-23', lien: 'http://x.dz' }], ...maj(U.douaa) }));
+  await ko(modifier(U.douaa, `clients/${id}`, { pages: [{ ...page(1), archivee: true, archiveeLe: '2026-12-23', pageId: '' }], ...maj(U.douaa) }));
+});
+
 test('clients : entrée de page hors contrat refusée (création ET modification)', async () => {
   const id = nid('cli');
   await seed(`clients/${id}`, F.client(U.admin));
@@ -151,6 +166,7 @@ test('refusé : payload client_pages hors contrat (champs, action, page exacte, 
     PAYLOAD('cli_1', { page: { ...p, extra: 1 } }), PAYLOAD('cli_1', { page: { plateforme: 'facebook', pageId: '1', nom: 'N', principale: true } }),
     PAYLOAD('cli_1', { page: { ...p, plateforme: 'whatsapp' } }), PAYLOAD('cli_1', { page: { ...p, pageId: '' } }),
     PAYLOAD('cli_1', { page: { ...p, pageId: 'x'.repeat(65) } }), PAYLOAD('cli_1', { page: { ...p, nom: '' } }),
+    PAYLOAD('cli_1', { page: { ...p, archivee: true } }), PAYLOAD('cli_1', { page: { ...p, archivee: true, archiveeLe: '2026-12-23' } }),   // D47 : l'archivage reste humain
     PAYLOAD('cli_1', { page: { ...p, nom: 'x'.repeat(121) } }), PAYLOAD('cli_1', { page: { ...p, lien: 'http://x.dz' } }),
     PAYLOAD('cli_1', { page: { ...p, lien: 'https://a b.dz' } }), PAYLOAD('cli_1', { page: { ...p, principale: 'oui' } }),
   ];

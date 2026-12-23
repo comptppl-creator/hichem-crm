@@ -91,6 +91,9 @@ export const DEFAUTS_REGLAGES = {
   // Lot 36 : rappel du vendredi 20h (achats USDT → assistante). Lien https saisi par l'admin ('' = bouton absent, jamais codé en dur).
   lienAssistant: '',
   rappelVendredi: { semaine: '', faitLe: 0, reporteJusqua: 0 },
+  // Pont du site de réservation du studio (§39) : valeurs PUBLIQUES de la console du projet du site, saisies par l'admin
+  // (jamais codées en dur) ; vide = pont inactif. `caisseAcompte` : caisse où entre l'acompte du site ('liquide' | 'baridimob').
+  siteStudio: { apiKey: '', authDomain: '', projectId: '', appId: '', caisseAcompte: 'baridimob', adresseEquipe: '' },
 };
 
 function estObjetSimple(v) {

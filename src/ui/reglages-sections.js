@@ -157,4 +157,40 @@ async function ecranAlertes(conteneur, ctx) {
   });
 }
 
-export const ECRANS_SECTIONS = { legal: ecranLegal, paiements: ecranPaiements, relances: ecranRelances, modeles_wa: ecranModelesWa, assistant: ecranAssistant, alertes: ecranAlertes };
+// Pont du site de réservation du studio (§39) : valeurs PUBLIQUES de la console du projet du site ; vide = pont désactivé.
+async function ecranSiteStudio(conteneur, ctx) {
+  const x = ctx.reglages.siteStudio ?? {};
+  const f = (nom, extra = {}) => C.champ({ nom, libelle: t(`reglages.site_studio.${nom}`), longueurMax: 150, valeur: x[nom] ?? '', autocomplete: 'off', ...extra });
+  const champs = [f('apiKey'), f('authDomain'), f('projectId'), f('appId'),
+    C.champ({ nom: 'caisseAcompte', libelle: t('reglages.site_studio.caisse'), aide: t('reglages.site_studio.caisse_aide'), type: 'select', requis: true,
+      valeur: x.caisseAcompte ?? 'baridimob', options: ['baridimob', 'liquide'].map((k) => ({ valeur: k, libelle: t(`caisse.${k}`) })) }),
+    f('adresseEquipe', { longueurMax: 300, inputmode: 'url', aide: t('reglages.site_studio.equipe_aide') })];
+  const lire = (v) => ({ siteStudio: Object.fromEntries(champs.map((c) => [c.nom, String(v[c.nom] ?? '').trim()])) });
+  const etatTexte = C.el('p', { class: 'texte-discret', id: 'site-reglages-etat' });
+  return monter(conteneur, ctx, {
+    titre: t('reglages.site_studio.titre'), sousTitre: t('reglages.site_studio.sous_titre'),
+    construire: (enregistrer) => {
+      const form = C.formulaire({
+        id: 'form-site-studio', champs,
+        valider: (v) => {
+          const { siteStudio } = lire(v);
+          const quatre = ['apiKey', 'authDomain', 'projectId', 'appId'];
+          const remplis = quatre.filter((k) => siteStudio[k] !== '');
+          const manque = remplis.length > 0 && remplis.length < 4 ? quatre.filter((k) => siteStudio[k] === '').map((k) => ({ champ: k, code: 'requis', message: t('reglages.site_studio.incomplet') })) : [];
+          return manque.length ? manque : erreursChamps(validerReglages({ siteStudio }));
+        },
+        onEnvoyer: async (v) => {
+          await enregistrer(lire(v));
+          const site = await import('../data/site-studio.js');
+          await site.configurer(ctx.reglages);
+          majEtat(site);
+        },
+      });
+      const majEtat = (site) => { etatTexte.textContent = `${t('reglages.site_studio.etat')} : ${t(`site.etat.${site.instantane().etat}`)}`; };
+      import('../data/site-studio.js').then(async (site) => { await site.configurer(ctx.reglages); majEtat(site); site.surChangement(() => majEtat(site)); }).catch(() => {});
+      return { el: C.el('div', { class: 'pile' }, etatTexte, C.el('p', { class: 'texte-discret', text: t('reglages.site_studio.aide_domaine') }), form.el) };
+    },
+  });
+}
+
+export const ECRANS_SECTIONS = { legal: ecranLegal, paiements: ecranPaiements, relances: ecranRelances, modeles_wa: ecranModelesWa, assistant: ecranAssistant, alertes: ecranAlertes, site_studio: ecranSiteStudio };

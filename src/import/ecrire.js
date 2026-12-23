@@ -7,6 +7,7 @@ import { fusionnerReglages } from '../core/constants.js';
 import { estJour } from '../core/dates.js';
 import { ErreurMetier, estErreurMetier } from '../core/erreurs.js';
 import { ORDRE_COLLECTIONS } from './index.js';
+import { COLLECTIONS_STUDIO, evaluerStudio, idsALire } from './studio.js';
 
 export const TAILLE_LOT = 400;
 export const MAX_LISTE_RAPPORT = 200;
@@ -19,6 +20,10 @@ export function rapportTronque(rapport) {
     const l = Array.isArray(r[cle]) ? r[cle] : [];
     totaux[cle] = l.length;
     r[cle] = l.slice(0, MAX_LISTE_RAPPORT).map((x) => JSON.parse(JSON.stringify(x ?? null, (k, v) => (typeof v === 'string' ? v.slice(0, 200) : v))));
+  }
+  if (r.studio && Array.isArray(r.studio.chevauchements)) {
+    totaux.chevauchements = r.studio.chevauchements.length;
+    r.studio = { ...r.studio, chevauchements: r.studio.chevauchements.slice(0, MAX_LISTE_RAPPORT) };
   }
   r.totauxListes = totaux;
   return r;
@@ -70,11 +75,44 @@ async function depsParDefaut() {
         await b.commit();
       } catch (e) { throw outils.traduireErreur(e); }
     },
+    /** Documents existants d'une collection : Map id → données (lecture par lots de 30 ids, aucun écrasement ensuite). */
+    async lireDocs(col, ids) {
+      const m = new Map();
+      try {
+        for (let i = 0; i < ids.length; i += 30) {
+          const snap = await S.getDocs(S.query(S.collection(fb.db, col), S.where(S.documentId(), 'in', ids.slice(i, i + 30))));
+          snap.forEach((x) => m.set(x.id, outils.depuisFirestore(x.data())));
+        }
+      } catch (e) { throw outils.traduireErreur(e); }
+      return m;
+    },
     creerImport: (data, id) => repo.repos.imports.create(data, { id }),
     majImport: (id, patch) => repo.repos.imports.update(id, patch),
     recalculerSoldesClients: metier && typeof metier.recalculerSoldesClients === 'function'
       ? () => metier.recalculerSoldesClients() : null,
   };
+}
+
+/**
+ * Lit les documents studio DÉJÀ présents (aucun écrasement : voir studio.evaluerStudio). Sans `lireDocs` (tests
+ * anciens), on suppose rien d'existant.
+ * @returns {Promise<{[col: string]: Map<string, object>}>}
+ */
+export async function lireExistantsStudio(plan, d) {
+  const out = {};
+  if (typeof d.lireDocs !== 'function') return out;
+  for (const [col, ids] of Object.entries(idsALire(plan))) if (ids.length) out[col] = await d.lireDocs(col, ids);
+  return out;
+}
+
+/** Lit l'existant studio avec les dépendances réelles (écran Réglages : aperçu à blanc, lecture seule). */
+export async function lireExistantsReels(plan) {
+  return lireExistantsStudio(plan, await depsParDefaut());
+}
+
+/** Version compacte des compteurs studio, rangée dans imports/{id} (ids de conflit : 50 au plus). */
+export function categoriesCompactes(categories) {
+  return Object.fromEntries(Object.entries(categories ?? {}).map(([k, c]) => [k, { ...c, conflitsIds: (c.conflitsIds ?? []).slice(0, 50) }]));
 }
 
 /**
@@ -92,9 +130,18 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
   const now = typeof d.now === 'function' ? d.now() : Date.now();
   const remplacer = typeof remplacerCaisses === 'boolean' ? remplacerCaisses : (plan.remplacerCaissesParDefaut ?? true);
 
-  const noms = [...ORDRE_COLLECTIONS.filter((n) => plan.collections[n]?.length),
-    ...Object.keys(plan.collections).filter((n) => !ORDRE_COLLECTIONS.includes(n) && plan.collections[n]?.length)];
-  const total = 1 + noms.reduce((s, n) => s + plan.collections[n].length, 0);
+  // Studio : AUCUN écrasement. On lit l'existant, puis on n'écrit que ce qui est absent (index des jours complété).
+  const existants = await lireExistantsStudio(plan, d);
+  const evalStudio = evaluerStudio(plan, existants);
+  const aEcrire = {};
+  for (const nom of Object.keys(plan.collections)) {
+    if (COLLECTIONS_STUDIO.includes(nom)) aEcrire[nom] = evalStudio.aEcrire[nom] ?? [];
+    else if (nom === 'ventes' || nom === 'encaissements') aEcrire[nom] = plan.collections[nom].filter((x) => !evalStudio.ignorer[nom].has(x.id));
+    else aEcrire[nom] = plan.collections[nom];
+  }
+  const noms = [...ORDRE_COLLECTIONS.filter((n) => aEcrire[n]?.length),
+    ...Object.keys(aEcrire).filter((n) => !ORDRE_COLLECTIONS.includes(n) && aEcrire[n]?.length)];
+  const total = 1 + noms.reduce((s, n) => s + aEcrire[n].length, 0);
   let fait = 0;
   const progression = () => { if (typeof onProgression === 'function') { try { onProgression(fait, total); } catch { /* affichage */ } } };
 
@@ -111,7 +158,7 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
     fait += 1;
     progression();
     for (const nom of noms) {
-      const docs = plan.collections[nom];
+      const docs = aEcrire[nom];
       for (let i = 0; i < docs.length; i += TAILLE_LOT) {
         const lot = docs.slice(i, i + TAILLE_LOT);
         await d.ecrireLot(nom, lot);
@@ -135,6 +182,7 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
   } else {
     avertissement = 'Recalcul des soldes clients indisponible : lancez-le depuis Réglages.';
   }
-  await d.majImport(idImport, { etat: 'termine', ecrits: fait, recalcul: recalcul ?? null });
-  return { idImport, ecrits: fait, recalcul, avertissement };
+  const studio = plan.rapport?.studio ? categoriesCompactes(evalStudio.categories) : null;
+  await d.majImport(idImport, { etat: 'termine', ecrits: fait, recalcul: recalcul ?? null, ...(studio ? { studio } : {}) });
+  return { idImport, ecrits: fait, recalcul, avertissement, studio, categoriesStudio: evalStudio.categories };
 }

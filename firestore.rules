@@ -181,6 +181,9 @@ service cloud.firestore {
     // Chaque entrée de `pages` : {plateforme, pageId, nom, lien, principale} (5 champs exacts, lien '' ou https). L'unicité de
     // (plateforme, pageId) et « une seule principale par plateforme » sont garanties par l'application (core/client-pages.js) :
     // les comparer deux à deux dépasserait le budget d'expressions des règles.
+    // D47 : une entrée peut porter en plus `archivee: true` et `archiveeLe` (jour) — page archivée, jamais supprimée. Le contrôle
+    // « léger » ne restreint pas les champs d'une entrée : ces deux champs passent sans règle ajoutée (budget inchangé) ; leur forme
+    // est garantie par l'application (core/client-pages.js). L'assistante, elle, ne peut pas en envoyer (`pageProp` : 5 champs exacts).
     function lienHttpsOuVide(v) { return v is string && v.size() <= 300 && (v == '' || v.matches('^https://[^\\s]+$')); }
     // Entrée de la LISTE `pages` — contrôle « léger » (4 expressions régulières) : 20 entrées doivent tenir dans le budget de
     // 1000 expressions d'une modification (mesuré à l'émulateur : 5 contrôles par entrée le dépassent). Ici : lien '' ou https
@@ -341,7 +344,7 @@ service cloud.firestore {
       let champs = CHAMPS_OPERATION();
       return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien', 'campagne', 'pageId']))
           && texte(d.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF (≤ 120)
-          && texte(d.get('pageId', ''), 64)                   // D45 : page du client, FACULTATIVE (≤ 64)
+          && texte(d.get('pageId', ''), 80)   // D45/D47 : clé de page « plateforme:pageId » (≤ 80) ou ancien pageId, FACULTATIVE
           && opChampsValides(d.keys(), d)
           && opEtatValide(d) && opJourCoherent(d)
           && texteRequis(d.enregistrePar, 128);
@@ -413,7 +416,7 @@ service cloud.firestore {
       // D45 — chemin léger « Rattacher à une page » : `pageId` seul (+ updatedAt/By), à tout moment, équipe et admin. Que la page
       // appartienne à `client.pages` n'est PAS vérifiable ici (une règle ne parcourt pas la liste du client sans coûter cher) : l'application.
       allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
-                    && texte(nouv().pageId, 64);
+                    && texte(nouv().pageId, 80);
       allow update: if opMaj(roleActif(), nouv(), anc());
       allow delete: if estAdmin();
     }
@@ -426,8 +429,9 @@ service cloud.firestore {
               'operationId', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
     }
     function encaissementValide(d) {
-      return d.keys().hasAll(CHAMPS_ENCAISSEMENT()) && d.keys().hasOnly(CHAMPS_ENCAISSEMENT().concat(['ancien', 'pageId']))
-          && texte(d.get('pageId', ''), 64)                   // D45 : affectation à une page du client, FACULTATIVE (≤ 64)
+      return d.keys().hasAll(CHAMPS_ENCAISSEMENT()) && d.keys().hasOnly(CHAMPS_ENCAISSEMENT().concat(['ancien', 'pageId', 'siteOrderId']))
+          && texte(d.get('siteOrderId', ''), 90)   // §39 : commande du site de réservation (acompte / reste), FACULTATIVE (≤ 90)
+          && texte(d.get('pageId', ''), 80)   // D45/D47 : affectation à une page (clé « plateforme:pageId », ≤ 80), FACULTATIVE
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
           && estJour(d.date) && d.caisse in CAISSES()
           && entierStrict(d.montantDzd)
@@ -441,7 +445,7 @@ service cloud.firestore {
       // D45 — chemin léger « Affecter à une page » : `pageId` seul (+ updatedAt/By). Aucun montant, date, caisse ni client ne
       // peut changer avec lui ; le verrou de caisse ne s'applique pas (rien ne bouge dans les caisses). Équipe et admin.
       allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
-                    && texte(nouv().pageId, 64);
+                    && texte(nouv().pageId, 80);
       allow update: if estAdmin() && encaissementValide(nouv()) && metaMaj() && dateMajOuverte('date');
       allow delete: if estAdmin();
     }
@@ -762,7 +766,7 @@ service cloud.firestore {
       let champs = CHAMPS_SO();
       return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['campagne', 'pageId']))
           && texte(d.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF (≤ 120)
-          && texte(d.get('pageId', ''), 64)                   // D45 : page du client, FACULTATIVE (≤ 64)
+          && texte(d.get('pageId', ''), 80)   // D45/D47 : clé de page « plateforme:pageId » (≤ 80) ou ancien pageId, FACULTATIVE
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
           && d.plateforme in ['meta', 'tiktok', 'autre'] && idOuNull(d.comptePubId)
           && d.executePar in EXECUTANTS() && texteRequis(d.enregistrePar, 128)
@@ -840,7 +844,7 @@ service cloud.firestore {
                     && texte(nouv().campagne, 120);
       // D45 — chemin léger « Rattacher à une page » (comme `campagne`) : `pageId` seul, tous états.
       allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
-                    && texte(nouv().pageId, 64);
+                    && texte(nouv().pageId, 80);
       allow update: if estEquipe() && soValide(nouv()) && metaMaj() && soMaj(id, nouv(), anc(), estAdmin());
       allow delete: if false;
     }
@@ -1159,7 +1163,10 @@ service cloud.firestore {
     function rdvValide(d) {
       let champs = ['clientId', 'clientNom', 'telephone', 'date', 'heure', 'dureeMin', 'debut', 'fin', 'type', 'prixDzd',
                     'versements', 'statut', 'venteId', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
-      return d.keys().hasAll(champs) && d.keys().hasOnly(champs) && studioCommunValide(d)
+      // `importe` / `chevauche` : marques de l'import de l'ancien CRM (§41, D48), seulement `true`, seulement source == 'import'.
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['importe', 'chevauche'])) && studioCommunValide(d)
+          && (estImport() || !(d.keys().hasAny(['importe', 'chevauche'])))
+          && d.get('importe', true) == true && d.get('chevauche', true) == true
           && estJour(d.date) && estHeure(d.heure)
           && d.debut is int && d.debut == int(d.heure[0:2]) * 60 + int(d.heure[3:5]) && d.debut < 1440
           && d.dureeMin is int && d.dureeMin >= 15 && d.dureeMin <= 720
@@ -1178,8 +1185,10 @@ service cloud.firestore {
       return !existsAfter(chemin) || !(id in getAfter(chemin).data.creneaux);
     }
     function rdvCreation(role, id, d) {
+      // Import (admin) : l'historique garde son statut, sa vente et ses versements (encaissements de l'ancien CRM) ;
+      // l'index du jour est complété par le même import (jamais d'écrasement côté application, voir src/import/studio.js).
       return role in ['admin', 'equipe'] && sourceValide() && metaCreationSelonSource() && rdvValide(d)
-          && d.statut == 'confirme' && d.venteId == null && versementsCreation(d) && rdvIndexe(id, d);
+          && (estImport() || (d.statut == 'confirme' && d.venteId == null && versementsCreation(d) && rdvIndexe(id, d)));
     }
     function rdvMaj(role, id, n, a) {
       let admin = role == 'admin';
@@ -1198,15 +1207,20 @@ service cloud.firestore {
 
     // Index des créneaux d'un jour : {creneaux: {rdvId: {debut, fin}}}. Une entrée changée à la fois.
     function jourStudioValide(d) {
-      return d.keys().hasOnly(['creneaux', 'updatedAt', 'updatedBy']) && d.creneaux is map
-          && d.updatedBy == request.auth.uid && ms(d.updatedAt);
+      return d.keys().hasOnly(['creneaux', 'updatedAt', 'updatedBy', 'source']) && d.creneaux is map
+          && d.updatedBy == request.auth.uid && ms(d.updatedAt)
+          && (!('source' in d) || (d.source == 'import' && estAdmin()));
     }
     match /rdvStudioJours/{jour} {
       allow read: if estEquipe() || estAssistant();
-      allow create: if estEquipe() && estJour(jour) && jourStudioValide(nouv()) && nouv().creneaux.size() <= 1;
+      // Import (admin, source == 'import') : plusieurs rendez-vous d'un jour d'un coup, mais SEULEMENT des ajouts.
+      allow create: if estEquipe() && estJour(jour) && jourStudioValide(nouv()) && (nouv().creneaux.size() <= 1 || (estImport() && nouv().creneaux.size() <= 48));
       allow update: if estEquipe() && jourStudioValide(nouv()) && nouv().creneaux.size() <= 48
-                    && nouv().creneaux.diff(anc().creneaux).affectedKeys().size() <= 1
-                    && (nouv().creneaux.size() <= 1 || nouv().creneaux.size() < anc().creneaux.size() || !studioUnParJour());
+                    && (estImport()
+                        ? (nouv().creneaux.diff(anc().creneaux).removedKeys().size() == 0
+                           && nouv().creneaux.diff(anc().creneaux).changedKeys().size() == 0)
+                        : (nouv().creneaux.diff(anc().creneaux).affectedKeys().size() <= 1
+                           && (nouv().creneaux.size() <= 1 || nouv().creneaux.size() < anc().creneaux.size() || !studioUnParJour())));
       allow delete: if estAdmin();
     }
 
@@ -1224,7 +1238,7 @@ service cloud.firestore {
     match /shootingsStudio/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && metaCreationSelonSource() && shootingValide(nouv())
-                    && nouv().venteId == null && versementsCreation(nouv());
+                    && (estImport() || (nouv().venteId == null && versementsCreation(nouv())));
       allow update: if shootingMaj(roleActif(), nouv(), anc());
       allow delete: if estAdmin() && anc().versements.size() == 0 && anc().venteId == null;
     }
@@ -1468,7 +1482,7 @@ service cloud.firestore {
           && p.keys().hasOnly(['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'prixDzd', 'budgetUsdCents', 'dureeJours', 'executePar', 'note', 'campagne', 'pageId'])
           && p.keys().hasAll(['clientId', 'clientNom', 'offreId', 'libelle', 'plateforme', 'prixDzd', 'budgetUsdCents', 'dureeJours', 'executePar', 'note'])
           && texte(p.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF
-          && texte(p.get('pageId', ''), 64)                   // D45 : page du client, FACULTATIVE (≤ 64) ; appartenance à client.pages : l'application
+          && texte(p.get('pageId', ''), 80)   // D45/D47 : clé de page (≤ 80), FACULTATIVE ; appartenance à client.pages : l'application
           && idDocOuNullProp(p.clientId) && texteRequis(p.clientNom, 80) && idDocOuNullProp(p.offreId)
           && texteRequis(p.libelle, 80) && p.plateforme in ['meta', 'tiktok', 'autre']
           && montantPosProp(p.prixDzd) && montantPosProp(p.budgetUsdCents)

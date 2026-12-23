@@ -19,8 +19,8 @@ import { sectionObservations } from './observations-pub.js';
 import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
 import { indexComptesPub, textePubSponsor } from '../core/campagne-nom.js';
 import { libellesComptePub, modifierNomCampagne } from './campagne-nom.js';
-import { rattacherAUnePage } from './par-page.js';
-import { pageDe, pagesDe } from '../core/par-page.js';
+import { nomPageAffiche, rattacherAUnePage } from './par-page.js';
+import { pagesDe } from '../core/par-page.js';
 
 const TON_STATUT = { actif: 'bon', arrete: 'alerte', cloture: 'neutre', annule: 'neutre' };
 
@@ -188,7 +188,7 @@ export async function afficher(conteneur, ctx) {
           C.el('dd', { id: 'so-campagne-nom', text: sp.campagne ? sp.campagne : t('cnom.aucune') }))),
       C.bouton({ libelle: t('cnom.modifier'), variante: 'secondaire', plein: true, id: 'btn-so-campagne', onClick: nommerCampagne }),
       pagesDe(client).length ? C.el('dl', { class: 'kv-liste' }, C.el('div', { class: 'kv' }, C.el('dt', { text: t('page.label') }),
-        C.el('dd', { id: 'so-page', text: pageDe(client, sp.pageId)?.nom ?? t('page.sans') }))) : null,
+        C.el('dd', { id: 'so-page', text: nomPageAffiche(client, sp.pageId) }))) : null,
       pagesDe(client).length ? C.bouton({ libelle: t('page.rattacher'), variante: 'secondaire', plein: true, id: 'btn-so-page', onClick: rattacherPage }) : null);
     const resume = C.el('p', { class: 'texte-discret', id: 'so-resume', text: [
       t('so.depuis', { date: formatDate(sp.debut) }),

@@ -232,7 +232,7 @@ const auto = (type, refId, { niveau, categorie, lien = null, vars = {}, date, ts
  * (ou à payer), campagnes à renouveler, signalements et réclamations ouverts, passations non confirmées.
  * Les `services` passés doivent être récents (la couche data lit les 7 derniers jours).
  */
-export function alertesAutomatiques({ today, now, clients, operations, comptesPub, reclamations, services, reglages, observations } = {}) {
+export function alertesAutomatiques({ today, now, clients, operations, comptesPub, reclamations, services, reglages, observations, site } = {}) {
   if (!estJour(today)) return [];
   const r = [];
   const clientsParId = new Map(liste(clients).map((c) => [c.id, c]));
@@ -300,6 +300,11 @@ export function alertesAutomatiques({ today, now, clients, operations, comptesPu
       lien: { type: 'autre', id: p.sponsorId, nom: o.campagneId ?? o.annonceId ?? '' },
       vars: { probleme: p.probleme, plateforme: o.plateforme ?? '', campagne: o.campagneId ?? o.annonceId ?? o.sponsorId },
       date: Number.isSafeInteger(o.collecteLe) ? jourDe(o.collecteLe) : today, ts: entier(o.collecteLe) }), sponsorType: p.sponsorType ?? null });
+  }
+  // Site de réservation du studio (§39) : `site` = alertes déjà calculées par core/pont-site.js (alertesSite). Id stable
+  // `auto_site_{type}_{commande}` : jamais de doublon, rien n'est stocké (aucune écriture : l'équipe n'a pas à en écrire).
+  for (const x of liste(site)) {
+    r.push(auto(x.type, x.refId, { niveau: x.niveau, categorie: x.categorie, lien: x.lien, vars: x.vars, date: x.date, ts: x.ts }));
   }
   void now;
   return r;

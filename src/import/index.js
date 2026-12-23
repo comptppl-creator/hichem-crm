@@ -13,6 +13,7 @@ import { detecterFormat, LIBELLES_FORMATS } from './detecter.js';
 import { nettoyer, estObjet, msValide, sansSensibles } from './nettoyer.js';
 import { anciennesCaisses, ouvertureDepuisAnciennes } from './ancien-calcul.js';
 import { convertir, CREE_LE_INCONNU } from './convertir.js';
+import { evaluerStudio, texteStudio } from './studio.js';
 
 /** Taille maximale acceptée (caractères) : au-delà, le navigateur risque de geler. */
 export const TAILLE_MAX = 300 * 1024 * 1024;
@@ -21,6 +22,8 @@ export const TAILLE_MAX = 300 * 1024 * 1024;
 export const ORDRE_COLLECTIONS = [
   'employes', 'contratsPaie', 'clients', 'offres', 'comptesPub', 'pixels', 'operations', 'encaissements',
   'ventes', 'depenses', 'achatsUsd', 'chargesFixes', 'absences', 'avancesSalaire', 'tachesPerf',
+  // studio (§41, D48) : après l'argent dont ils citent les ids ; écrits SANS écrasement (voir ecrire.js)
+  'studioReglages', 'rdvStudio', 'shootingsStudio', 'rdvStudioJours',
 ];
 
 // Format N : collections restaurées (les autres sont seulement comptées).
@@ -44,6 +47,8 @@ export const LIBELLES_COLLECTIONS = {
   reclamations: ['réclamation', 'réclamations'], employes: ['salarié', 'salariés'],
   contratsPaie: ['contrat de paie', 'contrats de paie'], avancesSalaire: ['avance sur salaire', 'avances sur salaire'],
   absences: ['absence', 'absences'], tachesPerf: ['tâche manuelle', 'tâches manuelles'], paieMois: ['paie figée', 'paies figées'],
+  rdvStudio: ['rendez-vous studio', 'rendez-vous studio'], shootingsStudio: ['shooting produit', 'shootings produits'],
+  studioReglages: ['réglage du studio', 'réglages du studio'], rdvStudioJours: ['jour d\'index du studio', 'jours d\'index du studio'],
 };
 
 export const LIBELLES_RAISONS = {
@@ -58,6 +63,10 @@ export const LIBELLES_RAISONS = {
   montant_invalide: 'montant invalide (nul, négatif ou trop grand)',
   frais_paie_lie: 'frais lié à un salaire (repris depuis la paie)',
   illisible: 'document illisible',
+  date_invalide: 'rendez-vous : date illisible',
+  heure_invalide: 'rendez-vous : heure illisible',
+  produit_manquant: 'shooting : produit manquant',
+  date_remise_manquante: 'shooting : date de remise manquante',
 };
 
 export const LIBELLES_AVERTISSEMENTS = {
@@ -71,6 +80,11 @@ export const LIBELLES_AVERTISSEMENTS = {
   montant_arrondi: 'écart d\'arrondi',
   montant_invalide: 'montant invalide remplacé par 0',
   collection_illisible: 'liste illisible ignorée',
+  studio_horaires_defaut: 'horaires du studio illisibles : valeurs par défaut',
+  studio_statut_inconnu: 'statut studio inconnu : repris comme confirmé / à faire',
+  studio_duree_corrigee: 'durée de rendez-vous corrigée',
+  studio_dates_inversees: 'shooting : date de shooting après la remise (ignorée)',
+  studio_chevauchement: 'rendez-vous qui se chevauchent dans l\'ancien CRM (importés quand même, marqués)',
 };
 
 const NBSP = '\u00A0';
@@ -244,10 +258,11 @@ function preparerN(donnees, { now, uid }) {
 
 /**
  * @param {string|Uint8Array} texte  contenu du fichier
- * @param {{nomFichier?: string, now: number, uid: string, importExistant?: boolean}} opts
+ * @param {{nomFichier?: string, now: number, uid: string, importExistant?: boolean, depuis?: string, detteStudio?: boolean}} opts
+ *   depuis : départ comptable des caisses (défaut 2027-01-01) ; detteStudio : dette des terminés non soldés antérieurs (défaut non)
  * @returns {PlanImport}
  */
-export function preparerImport(texte, { nomFichier = '', now, uid, importExistant = false } = {}) {
+export function preparerImport(texte, { nomFichier = '', now, uid, importExistant = false, depuis = null, detteStudio = false } = {}) {
   if (!Number.isSafeInteger(now) || now <= 0) throw new ErreurMetier('requis', { champ: 'now', message: 'Heure de l\'import manquante.' });
   if (typeof uid !== 'string' || uid === '') throw new ErreurMetier('requis', { champ: 'uid', message: 'Compte connecté manquant.' });
   try {
@@ -258,6 +273,7 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
     let reglages;
     let ouvertureCaisses;
     let rapportPartiel;
+    let studio = null;
 
     if (format === 'N') {
       ({ collections, reglages, ouvertureCaisses, rapport: rapportPartiel } = preparerN(donnees, { now, uid }));
@@ -265,7 +281,8 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
       const n = nettoyer(donnees, format);
       const anciennes = anciennesCaisses(n.base);
       ouvertureCaisses = ouvertureDepuisAnciennes(anciennes, now);
-      const c = convertir(n.base, { now, uid });
+      const c = convertir(n.base, { now, uid, depuis, detteStudio });
+      studio = c.studio;
       collections = {};
       for (const [nom, docs] of Object.entries(c.collections)) collections[nom] = docs.map((d) => assainir(d));
       reglages = assainir(c.reglages);
@@ -303,9 +320,10 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
       totaux: rapportPartiel.totaux,
     };
     if (rapportPartiel.anciennesCaisses) rapport.anciennesCaisses = rapportPartiel.anciennesCaisses;
+    if (rapportPartiel.studio) rapport.studio = rapportPartiel.studio;
 
     return {
-      format, partiel, collections, reglages, ouvertureCaisses, rapport,
+      format, partiel, collections, reglages, ouvertureCaisses, rapport, studio,
       // Extension : choix par défaut de « remplacer les caisses » (§10.5) et contexte d'écriture.
       remplacerCaissesParDefaut: !partiel && !importExistant,
       uid, now,
@@ -382,7 +400,7 @@ function compterPar(liste, cle) {
 }
 
 /** Rapport complet en texte français (outil de contrôle, écran de rapport). Aucune donnée sensible. */
-export function texteRapport(plan, { maxLignes = 20 } = {}) {
+export function texteRapport(plan, { maxLignes = 20, existantsStudio = {} } = {}) {
   const r = plan.rapport;
   const out = [];
   out.push(`Format : ${r.format} — ${LIBELLES_FORMATS[r.format] ?? ''}${r.partiel ? ' (PARTIEL)' : ''}`);
@@ -403,6 +421,9 @@ export function texteRapport(plan, { maxLignes = 20 } = {}) {
       out.push(`  • ${e.nom} : affiché ${dzdFr(arrondi(e.unpaid))}, recalculé ${dzdFr(arrondi(e.recalcule))} (écart ${dzdFr(arrondi(e.unpaid - e.recalcule))})`);
     }
   }
+  if (r.studio) {
+    out.push('', ...texteStudio(plan, evaluerStudio(plan, existantsStudio).categories));
+  }
   if (r.nonRepris && Object.keys(r.nonRepris).length) {
     out.push('', 'Non repris (seulement comptés) :');
     // Les demandes de sponsoring en ligne (clientRequests) sont abandonnées : comptées, jamais affichées.
@@ -415,3 +436,4 @@ export { detecterFormat } from './detecter.js';
 export { nettoyer, caisseDepuisMoyen } from './nettoyer.js';
 export { anciennesCaisses } from './ancien-calcul.js';
 export { convertir } from './convertir.js';
+export { evaluerStudio, texteStudio, idsALire, DEPART_COMPTABLE_DEFAUT } from './studio.js';

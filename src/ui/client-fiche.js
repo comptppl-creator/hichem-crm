@@ -34,8 +34,8 @@ import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
 import { indexComptesPub, textePubSponsor } from '../core/campagne-nom.js';
 import { libellesComptePub, modifierNomCampagne } from './campagne-nom.js';
-import { affecterAUnePage, champPagePaiement, filtrePage, predicatPage, rattacherAUnePage, sectionParPage, textePageCarte } from './par-page.js';
-import { pageDe, pagesDe } from '../core/par-page.js';
+import { affecterAUnePage, champPagePaiement, filtrePage, predicatPage, nomPageAffiche, rattacherAUnePage, sectionParPage, textePageCarte } from './par-page.js';
+import { pagesDe } from '../core/par-page.js';
 import { blocSuiviClient } from './suivi-client.js';
 import { ouvrirLienCampagne, texteResume } from './campagne-lien.js';
 import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
@@ -495,7 +495,7 @@ export async function afficher(conteneur, ctx) {
         kv(t('cnom.type'), t('cnom.type_ferme')),
         kv(t('cnom.compte'), textePubSponsor(op, indexPub(), libellesComptePub())),
         kv(t('cnom.label'), op.campagne ? op.campagne : t('cnom.aucune')),
-        pagesDe(d.client).length ? kv(t('page.label'), pageDe(d.client, op.pageId)?.nom ?? t('page.sans')) : null,
+        pagesDe(d.client).length ? kv(t('page.label'), nomPageAffiche(d.client, op.pageId)) : null,
         kv(t('fsec.d_commande'), formatDate(op.date)),
         kv(t('fsec.d_lance'), c ? formatDate(c.debut) : ''),
         kv(t('fsec.d_fin'), c ? formatDate(c.dernierJour) : ''),
@@ -621,7 +621,7 @@ export async function afficher(conteneur, ctx) {
         rendreLigne: (e) => C.ligneCliquable({
           id: `fpa-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
           // D45 : la page (ou « Non affecté ») est dans le détail ; toucher la ligne ouvre « Affecter à une page » (aucun montant ne bouge)
-          detail: [formatDate(e.date), e.note || null, avecPages ? (pageDe(d.client, e.pageId)?.nom ?? t('page.non_affecte')) : null].filter(Boolean).join(' · '),
+          detail: [formatDate(e.date), e.note || null, avecPages ? nomPageAffiche(d.client, e.pageId, t('page.non_affecte')) : null].filter(Boolean).join(' · '),
           badge: C.badge(`−${montant(entier(e.montantDzd))}`, 'bon'),
           onClick: avecPages ? () => affecterPaiement(e) : undefined,
           action: { libelle: t('doc.bouton_recu'), onClick: () => ouvrirDocumentRecu('encaissement', e.id) },

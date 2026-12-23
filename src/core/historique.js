@@ -5,6 +5,7 @@ import { entier } from './money.js';
 import { ajouterJours, moisDe } from './dates.js';
 import { normaliser } from './text.js';
 import { texteRechercheSponsor } from './campagne-nom.js';
+import { predicatPage } from './par-page.js';
 
 export const PERIODES_HISTORIQUE = Object.freeze(['mois', '30j', '90j', 'tout']);
 /** Garde-fou de lecture : jamais plus de ce nombre de sponsorings lus d'un coup. */
@@ -26,13 +27,19 @@ export function trierHistorique(operations) {
 
 /**
  * Filtres (tous facultatifs) : recherche (nom du client ou de la campagne), statut, plateforme, executant, dette ('avec' | 'sans' :
- * le client doit / ne doit rien aujourd'hui), du/au ('AAAA-MM-JJ'). Résultat trié du plus récent au plus ancien.
+ * le client doit / ne doit rien aujourd'hui), du/au ('AAAA-MM-JJ'). D47 : `clientId` (un seul client) et `page` (clé de page,
+ * « sans page » ou « pages archivées » du client choisi ; sans effet si aucun client n'est choisi). Résultat trié du plus récent
+ * au plus ancien.
  */
-export function filtrerHistorique(operations, clients, { recherche = '', statut = '', plateforme = '', executant = '', dette = '', du = null, au = null } = {}) {
+export function filtrerHistorique(operations, clients, { recherche = '', statut = '', plateforme = '', executant = '', dette = '', du = null, au = null, clientId = '', page = '' } = {}) {
   const parId = new Map((clients ?? []).filter(Boolean).map((c) => [c.id, c]));
+  const choisi = clientId ? parId.get(clientId) ?? { id: clientId } : null;
+  const surPage = choisi && page ? predicatPage(choisi, page) : null;
   const mots = normaliser(recherche).split(' ').filter(Boolean);
   const l = trierHistorique(operations).filter((o) => {
     const c = parId.get(o.clientId);
+    if (clientId && o.clientId !== clientId) return false;
+    if (surPage && !surPage(o)) return false;
     if (mots.length) {
       const nom = texteRechercheSponsor(o, c);        // client + nom enregistré + nom de la campagne (D44)
       if (!mots.every((m) => nom.includes(m))) return false;
@@ -66,7 +73,8 @@ export function totauxHistorique(operations, encaissements = []) {
  * Clients retenus par les filtres « recherche » (nom) et « dette » ('avec' | 'sans'), pour filtrer la requête
  * (`clientId in …`). null quand aucun de ces deux filtres n'est actif (tous les clients).
  */
-export function clientsFiltres(clients, { recherche = '', dette = '' } = {}) {
+export function clientsFiltres(clients, { recherche = '', dette = '', clientId = '' } = {}) {
+  if (clientId) return [clientId];                  // D47 : un client choisi = ce client seulement
   const mots = normaliser(recherche).split(' ').filter(Boolean);
   if (!mots.length && !dette) return null;
   return (clients ?? []).filter(Boolean).filter((c) => {

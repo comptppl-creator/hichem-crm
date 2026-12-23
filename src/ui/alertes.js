@@ -52,6 +52,7 @@ function varsAuto(a) {
   if (a.vars?.vers) v.vers = C.libelleExecutant(a.vars.vers);
   if (a.vars?.probleme) v.probleme = t(`obs.statut.${a.vars.probleme}`);
   if (a.vars?.plateforme) v.plateforme = t(`obs.plateforme.${a.vars.plateforme}`);
+  if (a.type === 'site_non_relie' && a.vars?.etat) v.etat = t(`site.etat.${a.vars.etat}`);
   return v;
 }
 export function titreAlerte(a) {
@@ -63,6 +64,7 @@ function texteAlerte(a) {
 function lienRoute(a) {
   const l = a.lien;
   if (a.type === 'reclamation') return '#/equipe/reclamations';
+  if (typeof a.type === 'string' && a.type.startsWith('site_')) return '#/clients?vue=studio&onglet=rdv';       // §39 : pont du site
   if (a.type === 'observation') return a.sponsorType === 'ouvert' && l?.id ? `#/sponsor-ouvert/${encodeURIComponent(l.id)}` : null;
   if (!l) return null;
   if (l.type === 'client' && l.id) return `#/clients/${encodeURIComponent(l.id)}`;
@@ -129,6 +131,23 @@ export async function afficher(conteneur, ctx) {
     if (garder) liste.majDonnees(l); else liste.definir(l);
   };
 
+  // Site de réservation (§39) : alertes calculées à l'ouverture depuis l'état du pont (jamais stockées, clés stables).
+  let siteMod = null;
+  let desabonnerSite = null;
+  async function pontDuSite() {
+    const { reglagesSite } = await import('../core/pont-site.js');
+    if (!reglagesSite(ctx.reglages).complete) return null;
+    const m = await import('../data/site-studio.js');
+    await m.configurer(ctx.reglages);
+    if (!desabonnerSite) desabonnerSite = m.surChangement(() => { if (actif && donnees) { toutes = [...donnees.stockees, ...calculerAutos(ctx.today())]; appliquer({ garder: true }); } });
+    return m;
+  }
+  function calculerAutos(today) {
+    return alertesAutomatiques({ today, now: ctx.now(), clients: donnees.clients, operations: donnees.operations,
+      comptesPub: donnees.comptesPub, reclamations: donnees.reclamations, services: donnees.services, reglages: ctx.reglages, observations: donnees.observations,
+      site: siteMod ? siteMod.alertesDuSite({ now: ctx.now(), today, estAdmin: !!ctx.estAdmin }) : [] });
+  }
+
   async function charger() {
     if (!actif) return;
     C.vider(conteneur).append(entete(), C.chargement());
@@ -139,8 +158,8 @@ export async function afficher(conteneur, ctx) {
       if (!actif) return;
       await controler(today);
       if (!actif) return;
-      const autos = alertesAutomatiques({ today, now: ctx.now(), clients: donnees.clients, operations: donnees.operations,
-        comptesPub: donnees.comptesPub, reclamations: donnees.reclamations, services: donnees.services, reglages: ctx.reglages, observations: donnees.observations });
+      siteMod = await pontDuSite();
+      const autos = calculerAutos(today);
       toutes = [...donnees.stockees, ...autos];
       C.vider(conteneur).append(entete(), resume, sectionAjout(), sectionFiltres(), C.carte({ id: 'carte-alertes', enfants: [liste.el] }));
       appliquer({ garder: true });
@@ -319,7 +338,7 @@ export async function afficher(conteneur, ctx) {
   }
 
   await charger();
-  return () => { actif = false; };
+  return () => { actif = false; if (typeof desabonnerSite === 'function') desabonnerSite(); };
 }
 
 export const rendre = afficher;

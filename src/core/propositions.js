@@ -15,7 +15,7 @@ import { estJour, estMois } from './dates.js';
 import { tauxDeAchat, achatParReference } from './usd-purchases.js';
 import { champCampagne } from './campagne-nom.js';
 import { champPageId } from './par-page.js';
-import { ACTIONS_PAGE, CHAMPS_PAGE, validerPage, normaliserPage } from './client-pages.js';
+import { ACTIONS_PAGE, CHAMPS_PAGE, CHAMPS_ARCHIVE, validerPage, normaliserPage } from './client-pages.js';
 
 // Lot 35 (D35) : `achat_usd` = achat de dollars/USDT proposé par l'assistante, validé vers `achatsUsd` (collection existante).
 // D38 : `client_pages` = ajout / mise à jour d'une page (Facebook, Instagram, TikTok) dans la liste `pages` d'un client.
@@ -45,7 +45,7 @@ export const CHAMPS_PAYLOAD = {
   client_pages: ['clientId', 'action', 'page', 'note'],
 };
 
-/** Champs FACULTATIFS du payload : `campagne` (D44, texte ≤ 120) et `pageId` (D45, texte ≤ 64) pour un sponsor ; jamais exigés, jamais acceptés ailleurs. */
+/** Champs FACULTATIFS du payload : `campagne` (D44, texte ≤ 120) et `pageId` (D45, texte ≤ 80, format « plateforme:pageId », D47) pour un sponsor ; jamais exigés, jamais acceptés ailleurs. */
 export const CHAMPS_PAYLOAD_FACULTATIFS = { sponsor: ['campagne', 'pageId'] };
 
 /** Collection de la vraie écriture créée à la validation (même id que la proposition). */
@@ -127,9 +127,10 @@ export function validerPayload(type, p) {
     if ('campagne' in p) {
       if (typeof p.campagne !== 'string' || p.campagne.length > 120) c.push({ champ: 'campagne', code: typeof p.campagne === 'string' ? 'trop_long' : 'valeur_inconnue' });
     }
-    // D45 : page du client FACULTATIVE (texte ≤ 64) ; son appartenance à client.pages est contrôlée à la validation par l'admin
+    // D45/D47 : page du client FACULTATIVE : « plateforme:pageId » (ex. facebook:123) ou, ancien format, le pageId seul ; texte ≤ 80.
+    // Son appartenance à client.pages (et qu'elle ne soit pas archivée) est contrôlée à la validation par l'admin.
     if ('pageId' in p) {
-      if (typeof p.pageId !== 'string' || p.pageId.length > 64) c.push({ champ: 'pageId', code: typeof p.pageId === 'string' ? 'trop_long' : 'valeur_inconnue' });
+      if (typeof p.pageId !== 'string' || p.pageId.length > 80) c.push({ champ: 'pageId', code: typeof p.pageId === 'string' ? 'trop_long' : 'valeur_inconnue' });
     }
   } else if (type === 'paie') {
     if (!idDoc(p.employeId)) c.push({ champ: 'employeId', code: 'requis' });
@@ -152,6 +153,7 @@ export function validerPayload(type, p) {
     else {
       for (const e of validerPage(p.page).erreurs) c.push({ champ: `page.${e.champ}`, code: e.code });
       for (const k of CHAMPS_PAGE) if (!(k in p.page)) c.push({ champ: `page.${k}`, code: 'requis' });   // exactement 5 champs
+      for (const k of CHAMPS_ARCHIVE) if (k in p.page) c.push({ champ: `page.${k}`, code: 'champ_inconnu' });   // D47 : l'archivage reste humain
     }
   }
   return { ok: c.length === 0, erreurs: c };

@@ -11,7 +11,7 @@ import { totalCoherent } from './usd-purchases.js';
 import { lienHttpsValide } from './rappel-vendredi.js';
 import { validerPages, validerExtras } from './client-pages.js';
 import { validerCampagne } from './campagne-nom.js';
-import { normaliserPageId, MAX_PAGE_ID } from './par-page.js';
+import { normaliserPageId, MAX_REF_PAGE } from './par-page.js';
 
 // validerTransition délègue à operations.js (autre lot). Import dynamique pour que ce module
 // reste chargeable seul ; l'absence d'operations.js rend validerTransition inopérant (refus).
@@ -118,11 +118,11 @@ export function validerClient(s) {
   return c.resultat();
 }
 
-/** D45 : `pageId` facultatif (texte ≤ 64). Son appartenance à `client.pages` est contrôlée par par-page.validerPageSponsor (couche data). */
+/** D45/D47 : `pageId` facultatif (texte ≤ 80 : « plateforme:pageId », ou l'ancien pageId seul). Son appartenance à `client.pages` est contrôlée par par-page.validerPageSponsor (couche data). */
 function pageIdFacultatif(c, v) {
   if (v === undefined || v === null) return;
   if (typeof v !== 'string') c.err('pageId', 'valeur_inconnue');
-  else if (normaliserPageId(v).length > MAX_PAGE_ID) c.err('pageId', 'trop_long');
+  else if (normaliserPageId(v).length > MAX_REF_PAGE) c.err('pageId', 'trop_long');
 }
 
 export function validerOperation(s, { today = null, now = null, depuis = null } = {}) {
@@ -504,6 +504,20 @@ export function validerReglages(s) {
     if (s.alertes === null || typeof s.alertes !== 'object' || Array.isArray(s.alertes)) c.err('alertes', 'valeur_inconnue');
     if (a.clientInactifJours !== undefined) entierBorne(c, 'alertes.clientInactifJours', a.clientInactifJours, 0, 365);
     for (const k of ['priseEnChargeH', 'livraisonH']) if (a[k] !== undefined) entierBorne(c, `alertes.${k}`, a[k], 0, 720);
+  }
+
+  // Pont du site de réservation du studio (ARCHITECTURE §39) : configuration web du projet du site (valeurs PUBLIQUES de la
+  // console, vides par défaut), caisse de l'acompte et lien de l'espace équipe du site.
+  if (present('siteStudio')) {
+    const x = obj(s.siteStudio);
+    if (s.siteStudio === null || typeof s.siteStudio !== 'object' || Array.isArray(s.siteStudio)) c.err('siteStudio', 'valeur_inconnue');
+    const motif = (k, re) => { const v = x[k]; if (v !== undefined && v !== null && v !== '' && !(typeof v === 'string' && re.test(v.trim()))) c.err(`siteStudio.${k}`, 'valeur_inconnue'); };
+    motif('apiKey', /^[A-Za-z0-9_-]{10,120}$/);
+    motif('authDomain', /^[a-z0-9]([a-z0-9.-]{2,100})[a-z0-9]$/);
+    motif('projectId', /^[a-z][a-z0-9-]{3,60}[a-z0-9]$/);
+    motif('appId', /^[A-Za-z0-9:_-]{10,150}$/);
+    if (x.caisseAcompte !== undefined && !['liquide', 'baridimob'].includes(x.caisseAcompte)) c.err('siteStudio.caisseAcompte', 'valeur_inconnue');
+    if (!vide(x.adresseEquipe) && !lienHttpsValide(String(x.adresseEquipe).trim())) c.err('siteStudio.adresseEquipe', 'valeur_inconnue');
   }
 
   // Messages de relance personnalisés ('' = message par défaut).

@@ -21,6 +21,8 @@ import {
 import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
 import { modaleSaisie, groupePaiement, saisieDzd, lienFiche } from './clients-commun.js';
+import { reglagesSite } from '../core/pont-site.js';
+import { creerPontUi } from './site-studio.js';
 
 const ONGLETS = ['rdv', 'shooting'];
 const lienOnglet = (o) => `#/clients?vue=studio&onglet=${o}`;
@@ -41,6 +43,10 @@ export async function afficher(conteneur, ctx) {
     rdv: { periode: 'semaine', jour: today, statut: 'tous', clientId: '' },
     sht: { filtre: 'en_cours', periode: 'tout', clientId: '' },
   };
+  // Pont du site de réservation (§39) : seulement si Réglages › Site de réservation est complet ; lecture seule.
+  let pont = null;
+  let desabonner = null;
+  let delaiSite = null;
 
   const entete = () => C.titreEcran(t('studio.titre'), {
     sousTitre: t('studio.question'), retour: '#/clients',
@@ -54,6 +60,22 @@ export async function afficher(conteneur, ctx) {
     }));
 
   const zone = C.el('div', { class: 'pile' });
+  const zoneSite = C.el('div', { class: 'pile', id: 'zone-site' });
+  const zoneAutres = C.el('div', { class: 'pile', id: 'zone-site-autres' });
+
+  async function brancherSite() {
+    const site = await import('../data/site-studio.js');
+    await site.configurer(ctx.reglages);
+    pont = creerPontUi({ ctx, site, clients: () => etat.clients, recharger: () => majSite() });
+    desabonner = site.surChangement(() => { clearTimeout(delaiSite); delaiSite = setTimeout(majSite, 120); });
+  }
+  /** Le site a changé (commandes, état, liaisons) : bandeau, planning et carte « autres services » sont redessinés. */
+  function majSite() {
+    if (!actif || !pont || onglet !== 'rdv' || !pageRdv) return;
+    C.vider(zoneSite).append(...[pont.banniere()].filter(Boolean));
+    C.vider(zoneAutres).append(...[pont.carteAutres()].filter(Boolean));
+    rendreRdv();
+  }
 
   async function lireDonnees() {
     const M = etat.M;
@@ -75,6 +97,7 @@ export async function afficher(conteneur, ctx) {
         const [cl, reg] = await Promise.all([chargerClients(), M.lireReglagesStudio()]);
         etat.clients = cl.clients.filter((c) => !c.archive);
         etat.reglages = reg;
+        if (onglet === 'rdv' && reglagesSite(ctx.reglages).complete) await brancherSite();
       }
       await lireDonnees();
       if (!actif) return;
@@ -153,25 +176,28 @@ export async function afficher(conteneur, ctx) {
     pageRdv = listePaginee({ items: [], rendreLigne: ligneRdv, id: 'rdv', etiquette: t('studio.onglet.rdv'),
       vide: C.etatVide({ titre: t('studio.rdv_vide'), icone: 'vide' }) });
     C.vider(zone).append(...[
+      zoneSite,
       C.bouton({ libelle: t('studio.rdv_nouveau'), icone: 'plus', taille: 'geant', plein: true, id: 'btn-rdv-nouveau', onClick: () => formulaireRdv(null) }),
       C.el('div', { class: 'filtres-deux' }, periode.el, jour.el),
       C.el('div', { class: 'filtres-deux' }, statut.el, client.el),
-      resumeRdvEl, pageRdv.el,
+      resumeRdvEl, pageRdv.el, zoneAutres,
       ctx.estAdmin ? blocReglages() : null,
     ].filter(Boolean));
+    majSite();
     rendreRdv();
   }
 
   function rendreRdv() {
     const f = etat.rdv;
     const p = periodeStudio(f.periode, f.jour);
-    const l = trierRdv(filtrerRdv(etat.rdvs, { ...p, statut: f.statut, clientId: f.clientId || null }));
+    const l = trierRdv(filtrerRdv([...etat.rdvs, ...(pont ? pont.lignes() : [])], { ...p, statut: f.statut, clientId: f.clientId || null }));
     const r = resumeRdv(l, today);
     resumeRdvEl.textContent = t('studio.rdv_resume', { n: r.nb, jour: r.aujourdhui, montant: C.isoler(formatDzd(r.resteDzd)) });
     pageRdv.definir(l);
   }
 
   function ligneRdv(r) {
+    if (r.site) return pont.ligneSite(r);
     const fin = heureDeMinutes(r.fin ?? 0);
     const tons = { confirme: 'info', termine: 'bon', annule: 'neutre' };
     const passe = r.statut === 'confirme' && r.date < today;
@@ -248,7 +274,9 @@ export async function afficher(conteneur, ctx) {
       if (moi !== tour) return;                       // une lecture plus récente est en cours
       duJour = lus;
       const min = dureeEnMinutes(duree.lire());
-      const libres = creneauxLibres(d, Number.isFinite(min) ? min : cfg.dureeDefautMin, duJour, cfg, { ignorer: r?.id ?? null });
+      const duSite = pont ? pont.lignes().filter((x) => x.date === d) : [];
+      const libres = creneauxLibres(d, Number.isFinite(min) ? min : cfg.dureeDefautMin, [...duJour, ...duSite], cfg, { ignorer: r?.id ?? null });
+      if (pont?.nonVerifie()) indice.append(C.el('p', { class: 'texte-discret', id: 'rdv-site-non-verifie', text: t('site.non_verifie') }));
       indice.append(C.el('p', { class: 'texte-discret', text: libres.length ? t('studio.creneaux_libres', { date: formatDate(d) }) : t('studio.aucun_creneau') }));
       if (libres.length) {
         indice.append(C.el('div', { class: 'filtres' }, libres.map((h) => C.bouton({ libelle: h, variante: 'secondaire',
@@ -279,6 +307,12 @@ export async function afficher(conteneur, ctx) {
         if (!erreurs.length) {
           const c = conflitRdv({ id: r?.id ?? null, ...s }, duJour, cfg);
           if (c) erreurs.push({ champ: 'heure', code: 'doublon', message: creneauPris(c, duJour) });
+          // Une commande du site occupe un créneau comme un rendez-vous du CRM (bloquant, même règle ; annulés exclus).
+          const cs = !c && pont && r?.statut !== 'annule' ? pont.conflit({ date: s.date, heure: s.heure, dureeMin: s.dureeMin }, cfg) : null;
+          if (cs) {
+            erreurs.push({ champ: 'heure', code: 'doublon', message: cfgUnParJour() ? t('studio.un_par_jour_pris', { client: cs.clientNom ?? '' })
+              : t('site.conflit', { client: cs.clientNom ?? '', debut: heureDeMinutes(cs.debut ?? 0), fin: heureDeMinutes(cs.fin ?? 0), code: cs.code ?? '' }) });
+          }
         }
         return erreurs;
       },
@@ -450,7 +484,7 @@ export async function afficher(conteneur, ctx) {
   }
 
   await charger();
-  return () => { actif = false; };
+  return () => { actif = false; clearTimeout(delaiSite); if (typeof desabonner === 'function') desabonner(); };
 }
 
 export const rendre = afficher;

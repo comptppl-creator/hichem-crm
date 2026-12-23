@@ -144,19 +144,35 @@ describe('Fiche client : pages, pixel, site, plateformes + propositions client_p
     assert.equal(await page.locator('#page-lien-instagram_nour_shop').count(), 0, 'pas de lien quand il est vide');
     await controlesMiseEnPage(page);
 
-    // 6) retrait : confirmation ; seule la LIGNE disparaît, le client reste
-    await page.locator('#page-retirer-instagram_nour_shop').click();
+    // 6) D47 : plus de « Retirer » — on ARCHIVE (la ligne reste, jamais supprimée) ; confirmation ; on peut réactiver
+    assert.equal(await page.locator('#page-retirer-instagram_nour_shop').count(), 0, 'plus de bouton Retirer');
+    await page.locator('#page-archiver-instagram_nour_shop').click();
     dlg = page.locator('dialog.modale').last();
-    await dlg.getByText(/Retirer la page .*Nour Shop.*Instagram.* de la liste/).waitFor();
+    await dlg.getByText(/Archiver la page .*Nour Shop.*Instagram/).waitFor();
     await dlg.getByRole('button', { name: 'Annuler' }).click();
-    assert.equal((await adminGet('clients/cli_p1')).pages.length, 3, 'annuler ne retire rien');
-    await page.locator('#page-retirer-instagram_nour_shop').click();
-    await page.locator('dialog.modale').last().getByRole('button', { name: 'Retirer de la liste' }).click();
-    await page.getByText('Page retirée de la liste.').first().waitFor();
-    c = await attendu('clients/cli_p1', (x) => x.pages?.length === 2);
-    assert.deepEqual(c.pages.map((p) => p.pageId), ['1234567890', '777']);
+    assert.equal((await adminGet('clients/cli_p1')).pages.find((p) => p.pageId === 'nour.shop').archivee, undefined, 'annuler n\'archive rien');
+    await page.locator('#page-archiver-instagram_nour_shop').click();
+    await page.locator('dialog.modale').last().getByRole('button', { name: 'Archiver' }).click();
+    await page.getByText('Page archivée.').first().waitFor();
+    c = await attendu('clients/cli_p1', (x) => x.pages?.find((p) => p.pageId === 'nour.shop')?.archivee === true);
+    assert.equal(c.pages.length, 3, 'la ligne reste');
+    const arch = c.pages.find((p) => p.pageId === 'nour.shop');
+    assert.match(arch.archiveeLe, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(arch.principale, false);
     assert.equal(c.nom, 'Boutique Nour');
     assert.ok((await adminList('clients')).some((x) => x.id === 'cli_p1'), 'le client existe toujours');
+    await page.locator('#page-reactiver-instagram_nour_shop').waitFor();
+    assert.equal((await page.locator('#page-reactiver-instagram_nour_shop').boundingBox()).height >= 48, true);
+    await page.locator('#page-reactiver-instagram_nour_shop').click();
+    await page.locator('dialog.modale').last().getByRole('button', { name: 'Réactiver' }).click();
+    await page.getByText('Page réactivée.').first().waitFor();
+    c = await attendu('clients/cli_p1', (x) => x.pages?.find((p) => p.pageId === 'nour.shop')?.archivee === undefined);
+    assert.equal('archiveeLe' in c.pages.find((p) => p.pageId === 'nour.shop'), false);
+    assert.deepEqual(c.pages.map((p) => p.pageId), ['1234567890', 'nour.shop', '777']);
+    // elle est archivée de nouveau pour la suite : 2 pages actives (titre « (2) »), 3 lignes conservées
+    await page.locator('#page-archiver-instagram_nour_shop').click();
+    await page.locator('dialog.modale').last().getByRole('button', { name: 'Archiver' }).click();
+    await attendu('clients/cli_p1', (x) => x.pages?.find((p) => p.pageId === 'nour.shop')?.archivee === true);
     assert.deepEqual(erreurs.filter((e) => !/permission|insufficient/i.test(e)), []);
     await contexte.close();
   });
@@ -180,7 +196,7 @@ describe('Fiche client : pages, pixel, site, plateformes + propositions client_p
     assert.equal(c.pixel, '987654321012345');
     assert.equal(c.siteWeb, 'https://nour.dz');
     assert.deepEqual(c.plateformesVoulues, ['instagram', 'tiktok']);
-    assert.equal(c.pages.length, 2, 'les pages ne bougent pas');
+    assert.equal(c.pages.length, 3, 'les pages ne bougent pas (dont 1 archivée)');
     const site = page.locator('#page-site-lien');
     assert.equal(await site.getAttribute('target'), '_blank');
     assert.equal(await site.getAttribute('rel'), 'noopener noreferrer');

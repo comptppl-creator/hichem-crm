@@ -65,7 +65,7 @@ export const SOUS_ROUTES_ADMIN = new Set([
   'equipe/paie', 'equipe/primes', 'equipe/evaluation', 'equipe/rh',
   'reglages/taux', 'reglages/entreprise', 'reglages/budgets', 'reglages/passation', 'reglages/caisses', 'reglages/primes', 'reglages/utilisateurs',
   'reglages/legal', 'reglages/paiements', 'reglages/relances', 'reglages/alertes', 'reglages/assistant',
-  'reglages/membres', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle',
+  'reglages/membres', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle', 'reglages/site_studio',
   'alertes/supervision', 'alertes/a-valider',
   'argent/dollars', 'argent/caisses', 'argent/resultat', 'argent/dollars-achat', 'argent/ajustement',
 ]);
@@ -178,6 +178,7 @@ async function surChangementSession(s) {
   if (!s) {
     etat.session = null;
     etat.reglages = null;
+    arreterPontSite();
     if (etat.vue === 'connexion') return; // garder le message d'erreur affiché
     await afficherConnexion();
     return;
@@ -289,6 +290,26 @@ function monterCoquille() {
   afficherRoute();
   lancerSponsorsOuverts();
   lancerRappelVendredi(false);
+  lancerPontSite();
+}
+
+// -----------------------------------------------------------------------------
+// Pont du site de réservation du studio (§39) : démarré en arrière-plan SEULEMENT si Réglages › Site de réservation est complet
+// (sinon rien n'est chargé). Lecture seule du site ; jamais bloquant. Arrêté à la déconnexion du CRM.
+// -----------------------------------------------------------------------------
+let pontSiteCharge = false;
+async function lancerPontSite() {
+  if (etat.vue !== 'app' || !etat.session) return;
+  try {
+    const { reglagesSite } = await import('../core/pont-site.js');
+    if (!reglagesSite(etat.reglages).complete) { if (pontSiteCharge) (await import('../data/site-studio.js')).configurer(etat.reglages); return; }
+    pontSiteCharge = true;
+    await (await import('../data/site-studio.js')).configurer(etat.reglages);
+  } catch (e) { console.error(e); }
+}
+async function arreterPontSite() {
+  if (!pontSiteCharge) return;
+  try { await (await import('../data/site-studio.js')).arreter(); } catch { /* ignoré */ }
 }
 
 // -----------------------------------------------------------------------------

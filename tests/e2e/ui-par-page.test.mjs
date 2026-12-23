@@ -116,10 +116,10 @@ describe('Suivi par page (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     await page.locator('#fsp-ope_old .carte-res-lien').click();
     await page.locator('#btn-rattacher-page').click();
     assert.ok((await dlg(page).locator('#champ-page-modif').boundingBox()).height >= 47.5);
-    await dlg(page).locator('#champ-page-modif').selectOption('pgB');
+    await dlg(page).locator('#champ-page-modif').selectOption('instagram:pgB');
     await dlg(page).getByRole('button', { name: 'Enregistrer la page' }).click();
     const apres = await (async () => { for (let i = 0; i < 60; i += 1) { const o = await adminGet('operations/ope_old'); if (o.pageId) return o; await new Promise((r) => setTimeout(r, 100)); } throw new Error('pageId non écrit'); })();
-    assert.equal(apres.pageId, 'pgB');
+    assert.equal(apres.pageId, 'instagram:pgB', 'D47 : clé plateforme:pageId');
     assert.equal(apres.prixDzd, 3600); assert.equal(apres.statut, 'termine');
     assert.equal((await adminGet('clients/cli_deux')).soldeDzd, 29600 - 7000, 'aucune dette touchée');
     assert.deepEqual(erreurs, []);
@@ -134,11 +134,11 @@ describe('Suivi par page (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     await page.waitForFunction(() => !document.querySelector('#fpa-enc_a'));
     await page.locator('#fpa-page').selectOption('');
     await page.locator('#fpa-enc_n .carte-res-lien, #fpa-enc_n').first().click();
-    await dlg(page).locator('#champ-page-affecter').selectOption('pgA');
+    await dlg(page).locator('#champ-page-affecter').selectOption('facebook:pgA');
     await dlg(page).getByRole('button', { name: /Enregistrer|Affecter/ }).last().click();
     for (let i = 0; i < 60 && !(await adminGet('encaissements/enc_n')).pageId; i += 1) await new Promise((r) => setTimeout(r, 100));
     const e = await adminGet('encaissements/enc_n');
-    assert.equal(e.pageId, 'pgA'); assert.equal(e.montantDzd, 2000);
+    assert.equal(e.pageId, 'facebook:pgA'); assert.equal(e.montantDzd, 2000);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });
@@ -163,10 +163,10 @@ describe('Suivi par page (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     await f.getByRole('button', { name: 'Enregistrer le sponsoring' }).click();
     await page.getByText('Choisissez la page de ce sponsor.').first().waitFor();
     assert.equal((await adminList('operations')).filter((o) => o.libelle === 'Pack Boutique').length, 0, 'refusé sans page');
-    await f.locator('#champ-page').selectOption('pgB');
+    await f.locator('#champ-page').selectOption('instagram:pgB');
     await f.getByRole('button', { name: 'Enregistrer le sponsoring' }).click();
     await terminer(page, 'Fiche client');
-    assert.equal((await adminList('operations')).find((o) => o.libelle === 'Pack Boutique').pageId, 'pgB');
+    assert.equal((await adminList('operations')).find((o) => o.libelle === 'Pack Boutique').pageId, 'instagram:pgB');
     // une seule page : automatique
     await page.evaluate(() => { location.hash = '#/nouveau-sponsoring'; });
     await f.waitFor();
@@ -175,7 +175,7 @@ describe('Suivi par page (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     assert.equal(await f.locator('#champ-page').isVisible(), false);
     await f.getByRole('button', { name: 'Enregistrer le sponsoring' }).click();
     await terminer(page, 'Fiche client');
-    assert.equal((await adminList('operations')).find((o) => o.libelle === 'Pack Café').pageId, 'pgU');
+    assert.equal((await adminList('operations')).find((o) => o.libelle === 'Pack Café').pageId, 'facebook:pgU');
     // aucune page : ni champ ni info
     await page.evaluate(() => { location.hash = '#/nouveau-sponsoring'; });
     await f.waitFor();
@@ -194,18 +194,18 @@ describe('Suivi par page (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     await o.locator('input[name="debut"]').fill(S.today);
     await o.locator('input[name="budget"]').fill('10');
     await o.locator('label.choix', { hasText: 'Douaa' }).click();
-    await o.locator('#champ-page').selectOption('pgA');
+    await o.locator('#champ-page').selectOption('facebook:pgA');
     await o.getByRole('button', { name: 'Démarrer le sponsor ouvert' }).click();
     await terminer(page, 'Sponsor ouvert');
     const so = (await adminList('sponsorsOuverts')).find((x) => x.clientId === 'cli_deux');
-    assert.equal(so.pageId, 'pgA');
+    assert.equal(so.pageId, 'facebook:pgA');
     // rattacher à une autre page depuis l'écran du sponsor
     await page.locator('#so-page').waitFor();
     await page.locator('#btn-so-page').click();
-    await dlg(page).locator('#champ-page-modif').selectOption('pgB');
+    await dlg(page).locator('#champ-page-modif').selectOption('instagram:pgB');
     await dlg(page).getByRole('button', { name: 'Enregistrer la page' }).click();
-    for (let i = 0; i < 60 && (await adminGet(`sponsorsOuverts/${so.id}`)).pageId !== 'pgB'; i += 1) await new Promise((r) => setTimeout(r, 100));
-    assert.equal((await adminGet(`sponsorsOuverts/${so.id}`)).pageId, 'pgB');
+    for (let i = 0; i < 60 && (await adminGet(`sponsorsOuverts/${so.id}`)).pageId !== 'instagram:pgB'; i += 1) await new Promise((r) => setTimeout(r, 100));
+    assert.equal((await adminGet(`sponsorsOuverts/${so.id}`)).pageId, 'instagram:pgB');
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

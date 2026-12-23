@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  MAX_PAGE_ID, SANS_PAGE, normaliserPageId, champPageId, pagesDe, pageDe, pageObligatoire, pageParDefaut, validerPageSponsor,
+  MAX_PAGE_ID, MAX_REF_PAGE, ARCHIVEES, SANS_PAGE, refPage, resoudrePage, pagesActives, pageChoisissable, predicatPage, normaliserPageId, champPageId, pagesDe, pageDe, pageObligatoire, pageParDefaut, validerPageSponsor,
   repartirProrata, calculerParPage, libellePage,
 } from '../../src/core/par-page.js';
 import { validerOperation, validerSponsorOuvert } from '../../src/core/validation.js';
@@ -39,7 +39,7 @@ test('pagesDe / pageDe / pageObligatoire / pageParDefaut', () => {
   assert.equal(pageObligatoire(clientDe([PA, PB])), true);
   assert.equal(pageObligatoire(clientDe([PA])), false);
   assert.equal(pageObligatoire(clientDe([])), false);
-  assert.equal(pageParDefaut(clientDe([PA])), 'pA');
+  assert.equal(pageParDefaut(clientDe([PA])), 'facebook:pA');       // D47 : clé plateforme:pageId
   assert.equal(pageParDefaut(clientDe([PA, PB])), null);
   assert.equal(pageParDefaut(clientDe([])), null);
   assert.equal(libellePage(PA), 'Page Alpha (facebook)');
@@ -53,7 +53,7 @@ test('validerPageSponsor : obligatoire dès 2 pages, auto à 1, toléré à 0, j
   assert.equal(validerPageSponsor(deux, 'pA').ok, true);
   assert.deepEqual(codes(validerPageSponsor(deux, 'zz')), ['valeur_inconnue']);
   assert.deepEqual(codes(validerPageSponsor(deux, 'zz', { facultatif: true })), ['valeur_inconnue']);
-  assert.deepEqual(codes(validerPageSponsor(deux, 'x'.repeat(65))), ['trop_long']);
+  assert.deepEqual(codes(validerPageSponsor(deux, 'x'.repeat(81))), ['trop_long']);
   assert.deepEqual(codes(validerPageSponsor(deux, 5)), ['valeur_inconnue']);
   assert.equal(validerPageSponsor(clientDe([PA]), '').ok, true);                   // 1 page : posée automatiquement par l'appelant
   assert.equal(validerPageSponsor(clientDe([PA]), 'pA').ok, true);
@@ -200,16 +200,16 @@ test('libellé : jamais de dollars dans un texte destiné au client — les modu
 // ---------------------------------------------------------------------------------------------------------
 // pageId sur les saisies (validation, création, proposition assistante, récapitulatif de clôture)
 const saisieOp = (o = {}) => ({ clientId: 'c1', libelle: 'Pack', plateforme: 'meta', prixDzd: 100, budgetUsdCents: 100, tauxAchat: 255, dureeJours: 7, executePar: 'douaa', ...o });
-test('validerOperation / validerSponsorOuvert : pageId facultatif ≤ 64 (le lien avec la fiche est contrôlé par validerPageSponsor)', () => {
+test('validerOperation / validerSponsorOuvert : pageId facultatif ≤ 80 (le lien avec la fiche est contrôlé par validerPageSponsor)', () => {
   assert.equal(validerOperation(saisieOp()).ok, true);
   assert.equal(validerOperation(saisieOp({ pageId: '' })).ok, true);
   assert.equal(validerOperation(saisieOp({ pageId: 'pA' })).ok, true);
-  assert.deepEqual(codes(validerOperation(saisieOp({ pageId: 'x'.repeat(65) }))), ['trop_long']);
+  assert.deepEqual(codes(validerOperation(saisieOp({ pageId: 'x'.repeat(81) }))), ['trop_long']);
   assert.deepEqual(codes(validerOperation(saisieOp({ pageId: 5 }))), ['valeur_inconnue']);
   const so = { clientId: 'c1', plateforme: 'meta', executePar: 'douaa', budgetUsdCents: 1000, tauxVente: 357, debut: '2026-12-20' };
   assert.equal(validerSponsorOuvert(so, { today: '2026-12-23' }).ok, true);
   assert.equal(validerSponsorOuvert({ ...so, pageId: 'pA' }, { today: '2026-12-23' }).ok, true);
-  assert.deepEqual(codes(validerSponsorOuvert({ ...so, pageId: 'x'.repeat(65) }, { today: '2026-12-23' })), ['trop_long']);
+  assert.deepEqual(codes(validerSponsorOuvert({ ...so, pageId: 'x'.repeat(81) }, { today: '2026-12-23' })), ['trop_long']);
 });
 
 test('nouvelleOperation : pageId enregistré (trim) seulement s\'il n\'est pas vide', () => {
@@ -225,8 +225,9 @@ test('proposition sponsor : pageId facultatif dans le payload, repris à la vali
   assert.equal(validerPayload('sponsor', base).ok, true);
   assert.equal(validerPayload('sponsor', { ...base, pageId: 'pA' }).ok, true);
   assert.equal(validerPayload('sponsor', { ...base, pageId: '' }).ok, true);
-  assert.equal(validerPayload('sponsor', { ...base, pageId: 'x'.repeat(64) }).ok, true);
-  assert.equal(validerPayload('sponsor', { ...base, pageId: 'x'.repeat(65) }).ok, false);
+  assert.equal(validerPayload('sponsor', { ...base, pageId: 'facebook:pA' }).ok, true);                // D47 : format composite
+  assert.equal(validerPayload('sponsor', { ...base, pageId: 'x'.repeat(80) }).ok, true);
+  assert.equal(validerPayload('sponsor', { ...base, pageId: 'x'.repeat(81) }).ok, false);
   for (const v of [5, null, true, ['a']]) assert.equal(validerPayload('sponsor', { ...base, pageId: v }).ok, false);
   assert.equal(validerPayload('frais', { date: '2026-12-01', categorie: 'autre', libelle: 'x', caisse: 'liquide', montantDzd: 10, montantUsdCents: 0, note: '', pageId: 'pA' }).ok, false);
   const s = saisieDeValidation({ id: 'pa_s', type: 'sponsor', payload: { ...base, pageId: ' pA ' } }, { reglages: { tauxAchat: 255 }, clientId: 'cli_9' });
@@ -242,4 +243,89 @@ test('récapitulatif de clôture d\'un sponsor ouvert : garde la page du sponsor
   assert.equal(r.saisieOperation.pageId, 'pA');
   const r2 = recapCloture({ ...sponsor, pageId: undefined }, lignes, { today: '2026-12-10', now: NOW });
   assert.equal('pageId' in r2.saisieOperation, false);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// D47 — clé de page = plateforme + pageId ; pages archivées
+// ---------------------------------------------------------------------------------------------------------------------
+const FB = { plateforme: 'facebook', pageId: '777', nom: 'Vitrine Facebook', lien: '', principale: true };
+const IG = { plateforme: 'instagram', pageId: '777', nom: 'Vitrine Instagram', lien: '', principale: false };   // MÊME identifiant
+const TK = { plateforme: 'tiktok', pageId: 'tkUnique', nom: 'Vitrine TikTok', lien: '', principale: false };
+const ARCH = { plateforme: 'facebook', pageId: 'vieille', nom: 'Ancienne page', lien: '', principale: false, archivee: true, archiveeLe: '2026-12-01' };
+
+test('D47 : refPage « plateforme:pageId » tient dans 80 caractères avec un pageId de 64', () => {
+  assert.equal(MAX_REF_PAGE, 80);
+  assert.equal(refPage(FB), 'facebook:777');
+  for (const plateforme of ['facebook', 'instagram', 'tiktok']) assert.ok(refPage({ plateforme, pageId: 'x'.repeat(MAX_PAGE_ID) }).length <= MAX_REF_PAGE);
+  assert.equal(pagesDe(clientDe([FB, IG])).map((p) => p.ref).join(), 'facebook:777,instagram:777');
+});
+
+test('D47 : un ancien pageId seul → la page s\'il n\'y en a qu\'une, « ambigu » si deux plateformes le partagent', () => {
+  const c = clientDe([FB, IG, TK]);
+  assert.equal(resoudrePage(c, 'tkUnique').etat, 'ok');                      // une seule page porte cet identifiant
+  assert.equal(pageDe(c, 'tkUnique').nom, 'Vitrine TikTok');
+  assert.equal(resoudrePage(c, '777').etat, 'ambigu');                      // deux plateformes : jamais d'attribution arbitraire
+  assert.equal(pageDe(c, '777'), null);
+  assert.equal(resoudrePage(c, 'zzz').etat, 'inconnue');
+  assert.equal(resoudrePage(c, '').etat, 'vide');
+  // La clé composite lève l'ambiguïté, casse ignorée
+  assert.equal(pageDe(c, 'facebook:777').nom, 'Vitrine Facebook');
+  assert.equal(pageDe(c, 'INSTAGRAM:777').nom, 'Vitrine Instagram');
+  assert.equal(resoudrePage(c, 'tiktok:777').etat, 'inconnue');              // cette plateforme n'a pas cet identifiant
+});
+
+test('D47 : validerPageSponsor accepte la clé composite et l\'ancien format non ambigu, refuse l\'ambigu', () => {
+  const c = clientDe([FB, IG, TK]);
+  assert.equal(validerPageSponsor(c, 'facebook:777').ok, true);
+  assert.equal(validerPageSponsor(c, 'tkUnique').ok, true);
+  assert.deepEqual(codes(validerPageSponsor(c, '777')), ['valeur_inconnue']);
+  assert.deepEqual(codes(validerPageSponsor(c, '777', { facultatif: true })), ['valeur_inconnue']);
+});
+
+test('D47 : filtre Page — clé composite, anciens sponsors non ambigus, « Sans page » inclut l\'ambigu et les sans-page', () => {
+  const c = clientDe([FB, IG, TK, ARCH]);
+  const sp = [{ id: 1, pageId: 'facebook:777' }, { id: 2, pageId: 'instagram:777' }, { id: 3, pageId: '777' }, { id: 4, pageId: 'tkUnique' },
+    { id: 5 }, { id: 6, pageId: 'facebook:vieille' }, { id: 7, pageId: 'vieille' }, { id: 8, pageId: 'inconnu' }];
+  const ids = (v) => sp.filter(predicatPage(c, v)).map((x) => x.id);
+  assert.deepEqual(ids('facebook:777'), [1]);
+  assert.deepEqual(ids('instagram:777'), [2]);
+  assert.deepEqual(ids('tiktok:tkUnique'), [4]);                            // l'ancien « tkUnique » est retenu
+  assert.deepEqual(ids(SANS_PAGE), [3, 5, 8]);                              // 3 = ambigu (à rattacher), 8 = page absente de la fiche
+  assert.deepEqual(ids(ARCHIVEES), [6, 7]);
+  assert.equal(predicatPage(c, ''), null);
+});
+
+test('D47 : page archivée — hors des choix, mais toujours résolue pour l\'historique', () => {
+  const c = clientDe([FB, ARCH]);
+  assert.equal(pagesDe(c).length, 2);
+  assert.equal(pagesActives(c).length, 1);
+  assert.equal(pageDe(c, 'facebook:vieille').archivee, true);
+  assert.equal(pageChoisissable(c, 'facebook:vieille'), null);
+  assert.equal(pageChoisissable(c, 'facebook:777').nom, 'Vitrine Facebook');
+  assert.equal(pageObligatoire(c), false);                                    // 1 seule page ACTIVE : posée automatiquement
+  assert.equal(pageParDefaut(c), 'facebook:777');
+  assert.equal(pageObligatoire(clientDe([FB, TK, ARCH])), true);
+  assert.deepEqual(codes(validerPageSponsor(c, 'facebook:vieille')), ['valeur_inconnue']);   // une page archivée ne peut pas être choisie
+  assert.deepEqual(codes(validerPageSponsor(c, 'vieille', { facultatif: true })), ['valeur_inconnue']);
+  assert.equal(pageParDefaut(clientDe([ARCH])), null);
+  assert.equal(pagesDe(clientDe([{ ...ARCH, principale: true }]))[0].principale, false);     // jamais principale
+});
+
+test('D47 : calculerParPage — anciens sponsors non ambigus rattachés, ambigus « sans page », archivée gardée avec ses chiffres', () => {
+  const c = { id: 'c1', nom: 'Client Test', pages: [FB, IG, TK, ARCH] };
+  const op = (id, pageId, prix) => ({ id, clientId: 'c1', statut: 'termine', jourExecution: '2026-12-05', prixDzd: prix, budgetUsdCents: prix / 10, ...(pageId ? { pageId } : {}) });
+  const r = calculerParPage({ client: c, mois: '2026-12', operations: [
+    op('o1', 'facebook:777', 1000), op('o2', 'instagram:777', 2000), op('o3', '777', 4000), op('o4', 'tkUnique', 8000),
+    op('o5', 'facebook:vieille', 16000), op('o6', 'vieille', 32000),
+  ], encaissements: [{ id: 'e1', clientId: 'c1', date: '2026-12-06', montantDzd: 500, pageId: 'instagram:777' }, { id: 'e2', clientId: 'c1', date: '2026-12-06', montantDzd: 300, pageId: '777' }] });
+  const par = Object.fromEntries(r.cartes.map((x) => [x.ref, x]));
+  assert.equal(par['facebook:777'].depenseDzd, 1000);
+  assert.equal(par['instagram:777'].depenseDzd, 2000);                        // jamais l'« 777 » de l'autre plateforme
+  assert.equal(par['tiktok:tkunique'.replace('tkunique', 'tkUnique')].depenseDzd, 8000);
+  assert.equal(par['facebook:vieille'].depenseDzd, 48000);                    // archivée : ancien et nouveau format
+  assert.equal(par['facebook:vieille'].archivee, true);
+  assert.equal(r.sansPage.depenseDzd, 4000);                                  // ambigu = non attribué
+  assert.equal(par['instagram:777'].payeAffecteDzd, 500);
+  assert.equal(r.total.depenseDzd, 1000 + 2000 + 4000 + 8000 + 48000);
+  assert.equal(r.nonAffecte.totalDzd, 300);                                   // l'encaissement au pageId ambigu reste « non affecté »
 });

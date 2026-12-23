@@ -59,7 +59,7 @@ export async function afficher(conteneur, ctx) {
     stats: new Map(),
     clients: null, dettes: null, ch: null, metier: null, liste: null, numero: 0,
     filtre: FILTRES.includes(ctx.route?.params?.filtre) ? ctx.route.params.filtre : 'tous',
-    tri: null, recherche: '', archives: false, operations: null, ouverts: null, vueOuverts: null,
+    tri: null, recherche: '', archives: false, operations: null, ouverts: null, vueOuverts: null, filtreOuverts: { clientId: '', page: '' },
   };
 
   const charger = async () => {
@@ -370,7 +370,7 @@ export async function afficher(conteneur, ctx) {
     if (etat.filtre === 'renouveler') { C.vider(zoneListe).append(sectionRenouveler()); return; }
     if (etat.filtre === 'ouverts') {
       C.vider(zoneListe).append(etat.vueOuverts
-        ? etat.vueOuverts.sectionOuverts(ctx, { ...etat.ouverts, clients: etat.clients }, { recherche: etat.recherche })
+        ? etat.vueOuverts.sectionOuverts(ctx, { ...etat.ouverts, clients: etat.clients }, { recherche: etat.recherche, filtre: etat.filtreOuverts, surChoix: rendreListe })
         : C.chargement());
       return;
     }

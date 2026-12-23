@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PLATEFORMES_PAGE, PLATEFORMES_VOULUES, MAX_PAGES, clePage, lienHttpsPage, normaliserPage, validerPage, validerPages, normaliserPages,
-  validerExtras, appliquerPage, planifierLotPages, normaliserVoulues, pageEstPrincipale,
+  validerExtras, appliquerPage, planifierLotPages, normaliserVoulues, pageEstPrincipale, archiverPage, pageEstArchivee, CHAMPS_ARCHIVE,
 } from '../../src/core/client-pages.js';
 import { validerClient } from '../../src/core/validation.js';
 
@@ -147,4 +147,57 @@ test('planifierLotPages : lignes validables vs bloquées (client absent, doublon
   assert.deepEqual(plan.bloquees.map((b) => [b.prop.id, b.raison]), [['pa_2', 'deja_presente'], ['pa_3', 'deja_presente'], ['pa_5', 'introuvable'], ['pa_6', 'client_introuvable']]);
   // le plan ne modifie pas les clients passés en entrée
   assert.deepEqual(clients[0].pages, [fb]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// D47 — archiver une page (jamais la supprimer)
+// ---------------------------------------------------------------------------------------------------------------------
+test('D47 normaliserPage : archivee n\'existe que si true ; archiveeLe seulement pour une page archivée et un jour valide', () => {
+  assert.deepEqual(normaliserPage({ ...ig, archivee: false, archiveeLe: '2026-12-01' }), ig);
+  assert.deepEqual(normaliserPage({ ...ig, archivee: true, archiveeLe: '2026-12-01' }), { ...ig, archivee: true, archiveeLe: '2026-12-01' });
+  assert.deepEqual(normaliserPage({ ...ig, archivee: true, archiveeLe: 'hier' }), { ...ig, archivee: true });
+  assert.deepEqual(normaliserPage({ ...ig, archiveeLe: '2026-12-01' }), ig);
+  assert.deepEqual(CHAMPS_ARCHIVE, ['archivee', 'archiveeLe']);
+  assert.equal(pageEstArchivee({ archivee: true }), true);
+  assert.equal(pageEstArchivee(ig), false);
+});
+
+test('D47 validerPage : archivée valide ; jamais principale ; archivee autre que true refusé ; archiveeLe sans archivage refusé', () => {
+  assert.equal(validerPage({ ...ig, archivee: true, archiveeLe: '2026-12-01' }).ok, true);
+  assert.equal(validerPage({ ...ig, archivee: true }).ok, true);
+  assert.deepEqual(codes(validerPage({ ...fb, archivee: true, archiveeLe: '2026-12-01' })), ['principale:valeur_inconnue']);
+  assert.deepEqual(codes(validerPage({ ...ig, archivee: false })), ['archivee:valeur_inconnue']);
+  assert.deepEqual(codes(validerPage({ ...ig, archiveeLe: '2026-12-01' })), ['archiveeLe:valeur_inconnue']);
+  assert.deepEqual(codes(validerPage({ ...ig, archivee: true, archiveeLe: '01/12/2026' })), ['archiveeLe:valeur_inconnue']);
+  assert.equal(validerPages([fb, { ...ig, archivee: true, archiveeLe: '2026-12-01' }]).ok, true);
+  assert.equal(validerClient({ nom: 'Client Test', pages: [fb, { ...ig, archivee: true, archiveeLe: '2026-12-01' }] }).ok, true);
+});
+
+test('D47 archiverPage : archive (date, plus principale), réactive (champs retirés), idempotent, introuvable, jour invalide', () => {
+  const r = archiverPage([fb, ig], fb, true, '2026-12-23');
+  assert.equal(r.ok, true);
+  assert.equal(r.resultat, 'archivee');
+  assert.deepEqual(r.pages[0], { ...fb, principale: false, archivee: true, archiveeLe: '2026-12-23' });
+  assert.deepEqual(r.pages[1], ig);                                         // l'autre page ne bouge pas
+  assert.equal(validerPages(r.pages).ok, true);
+  const back = archiverPage(r.pages, fb, false);
+  assert.equal(back.resultat, 'reactivee');
+  assert.deepEqual(back.pages[0], { ...fb, principale: false });             // plus d'archivee/archiveeLe, non principale
+  assert.equal('archivee' in back.pages[0], false);
+  assert.equal(archiverPage(r.pages, fb, true, '2026-12-24').resultat, 'inchangee');
+  assert.equal(archiverPage([fb], ig, true, '2026-12-23').code, 'introuvable');
+  assert.equal(archiverPage([fb], fb, true, 'hier').code, 'date_invalide');
+  assert.equal(archiverPage([fb], fb, true).code, 'date_invalide');
+  assert.equal(archiverPage([fb, ig], { plateforme: 'facebook', pageId: '1234567890' }, true, '2026-12-23').resultat, 'archivee');
+  assert.equal(archiverPage([fb], { plateforme: 'facebook', pageId: '1234567890' }, false).resultat, 'inchangee');
+  assert.equal(archiverPage([fb, ig], fb, true, '2026-12-23').pages.length, 2);   // jamais de suppression de ligne
+});
+
+test('D47 appliquerPage « modifier » : garde l\'archivage (une proposition ne peut ni archiver ni réactiver) ; archivée jamais principale', () => {
+  const arch = { ...ig, archivee: true, archiveeLe: '2026-12-01' };
+  const r = appliquerPage([fb, arch], 'modifier', { ...ig, nom: 'Nom corrigé', principale: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.pages[1], { ...arch, nom: 'Nom corrigé' });
+  assert.equal(r.pages[0].principale, true);                                 // la principale d'une autre plateforme n'est pas touchée
+  assert.equal(appliquerPage([fb, arch], 'ajouter', ig).code, 'deja_presente');   // une page archivée ne se « rajoute » pas
 });

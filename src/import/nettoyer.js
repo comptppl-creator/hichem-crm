@@ -344,6 +344,7 @@ export function nettoyer(donnees, format) {
     goals: objet(extBrut.goals),
     clientMeta: objet(extBrut.clientMeta),
     pubSuivi: objet(extBrut.pubSuivi),
+    studioSettings: objet(extBrut.studioSettings),
     ledgerStart: ls ? {
       date: jourValide(ls.date) ?? String(ls.date), at: nombre(ls.at), atDay: jourValide(ls.atDay),
       opening: objet(ls.opening), clientOpening: objet(ls.clientOpening),

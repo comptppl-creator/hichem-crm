@@ -26,7 +26,7 @@ import { tauxActuel } from '../core/usd-purchases.js';
 import { ajouterJours, joursEntre } from '../core/dates.js';
 import { ErreurMetier, estErreurMetier } from '../core/erreurs.js';
 import { champCampagne, normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
-import { champPageId, normaliserPageId, pageDe, validerPageSponsor } from '../core/par-page.js';
+import { champPageId, normaliserPageId, pageChoisissable, validerPageSponsor } from '../core/par-page.js';
 
 const ref = (col, id) => S.doc(db, col, id);
 const refSo = (id) => ref('sponsorsOuverts', id);
@@ -268,7 +268,7 @@ export async function rattacherPageSponsorOuvert(id, pageId) {
     const client = await lireClient(tx, sp.clientId);
     if (!page) throw new ErreurMetier('requis', { champ: 'pageId' });
     exiger(validerPageSponsor(client, page));
-    const choisie = pageDe(client, page).pageId;
+    const choisie = pageChoisissable(client, page).ref;
     if (normaliserPageId(sp.pageId) === choisie) return false;
     let recap = null;
     if (sp.recapOperationId) {

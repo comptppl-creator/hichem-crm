@@ -3,14 +3,21 @@
 // N'écrit RIEN (ni Firestore, ni fichier) : lit le fichier, prépare l'import comme l'écran Réglages,
 // puis compare les totaux de l'ancien calcul et ceux du nouveau CRM.
 //
-//   node tools/controle-import.mjs <sauvegarde.json> [--details 30] [--json]
+//   node tools/controle-import.mjs <sauvegarde.json> [--details 30] [--json] [--depuis 2027-01-01] [--dette-studio]
+//                                  [--existant documents-deja-presents.json] [--rapport rapport.txt]
 //
-// --details N : nombre de lignes affichées par liste (défaut 20)
-// --json      : affiche aussi le rapport complet en JSON (aucun mot de passe ni preuve : jamais importés)
+// --details N      : nombre de lignes affichées par liste (défaut 20)
+// --json           : affiche aussi le rapport complet en JSON (aucun mot de passe ni preuve : jamais importés)
+// --depuis JOUR    : départ comptable (défaut 2027-01-01) : rendez-vous / shootings antérieurs = historique, sans effet caisses
+// --dette-studio   : crée aussi la dette des rendez-vous terminés non soldés ANTÉRIEURS au départ (défaut : non)
+// --existant FICHIER : documents déjà présents dans le nouveau CRM, {collection: [documents]} (ou une sauvegarde format N,
+//                    clé `collections`) : le contrôle compte alors « ignorés » et « conflits » comme l'import réel
+// --rapport FICHIER : écrit le rapport studio (texte, SANS nom de client) dans ce fichier (à garder hors du dépôt)
 // Code de sortie : 0 si les totaux concordent, 1 si erreur de lecture, 2 si un écart de dette est trouvé.
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { preparerImport, texteRapport, messageErreurImport } from '../src/import/index.js';
+import { evaluerStudio, texteStudio } from '../src/import/studio.js';
 import { nettoyer, nombre } from '../src/import/nettoyer.js';
 import { detecterFormat } from '../src/import/detecter.js';
 import { anciennesCaisses } from '../src/import/ancien-calcul.js';
@@ -20,13 +27,19 @@ import { resultatPeriode } from '../src/core/resultat.js';
 import { arrondi } from '../src/core/money.js';
 
 const args = process.argv.slice(2);
-const fichier = args.find((a) => !a.startsWith('--'));
+const OPTIONS_AVEC_VALEUR = new Set(['--details', '--depuis', '--existant', '--rapport']);
+const fichier = args.find((a, i) => !a.startsWith('--') && !OPTIONS_AVEC_VALEUR.has(args[i - 1]));
 const iDet = args.indexOf('--details');
 const maxLignes = iDet >= 0 ? Math.max(1, Number(args[iDet + 1]) || 20) : 20;
 const enJson = args.includes('--json');
+const valeurDe = (nom) => { const i = args.indexOf(nom); return i >= 0 ? args[i + 1] : null; };
+const depuis = valeurDe('--depuis');
+const detteStudio = args.includes('--dette-studio');
+const fichierExistant = valeurDe('--existant');
+const fichierRapport = valeurDe('--rapport');
 
 if (!fichier) {
-  console.error('Usage : node tools/controle-import.mjs <sauvegarde.json> [--details 30] [--json]');
+  console.error('Usage : node tools/controle-import.mjs <sauvegarde.json> [--details 30] [--json] [--depuis AAAA-MM-JJ] [--dette-studio] [--existant f.json] [--rapport f.txt]');
   process.exit(1);
 }
 
@@ -52,14 +65,26 @@ try {
 const now = Date.now();
 let plan;
 try {
-  plan = preparerImport(texte, { nomFichier: basename(fichier), now, uid: 'controle-a-blanc', importExistant: false });
+  plan = preparerImport(texte, { nomFichier: basename(fichier), now, uid: 'controle-a-blanc', importExistant: false, depuis, detteStudio });
 } catch (e) {
   console.error(`Import impossible : ${messageErreurImport(e)}`);
   process.exit(1);
 }
 
 console.log('\n================ APERÇU (rien n\'est écrit) ================\n');
-console.log(texteRapport(plan, { maxLignes }));
+// Documents déjà présents (facultatif) : pour compter ignorés / conflits comme l'import réel
+let existantsStudio = {};
+if (fichierExistant) {
+  try {
+    const brut = JSON.parse(readFileSync(fichierExistant, 'utf8'));
+    const cols = brut && typeof brut === 'object' && brut.collections && typeof brut.collections === 'object' ? brut.collections : brut;
+    existantsStudio = Object.fromEntries(Object.entries(cols).filter(([, l]) => Array.isArray(l)).map(([n, l]) => [n, new Map(l.filter((d) => d && d.id).map((d) => [d.id, d]))]));
+  } catch (e) {
+    console.error(`--existant illisible : ${e.message}`);
+    process.exit(1);
+  }
+}
+console.log(texteRapport(plan, { maxLignes, existantsStudio }));
 
 const c = plan.collections;
 let ecartDette = false;
@@ -72,9 +97,11 @@ let avanceAncienne = 0;
 let detteNouvelle = 0;
 let avanceNouvelle = 0;
 const ecartsClients = [];
+const resteStudio = plan.studio?.resteParClient ?? {};
 for (const cl of c.clients ?? []) {
-  const ancien = cl.soldeDzd; // ancien `unpaid` arrondi (soldeDzd importé)
-  const nouveau = recalc.get(cl.id) ?? 0; // formule du nouveau CRM sur les documents importés
+  // ancien `unpaid` arrondi = soldeDzd importé, moins la dette studio CRÉÉE par l'import (réglée à part ci-dessous)
+  const ancien = cl.soldeDzd - (resteStudio[cl.id] ?? 0);
+  const nouveau = (recalc.get(cl.id) ?? 0) - (resteStudio[cl.id] ?? 0); // formule du nouveau CRM sur les documents importés
   if (ancien > 0) detteAncienne += ancien; else avanceAncienne += -ancien;
   if (nouveau > 0) detteNouvelle += nouveau; else avanceNouvelle += -nouveau;
   if (ancien !== nouveau) ecartsClients.push({ nom: cl.nom, ancien, nouveau });
@@ -87,6 +114,12 @@ if (ecartsClients.length) {
   for (const e of ecartsClients.slice(0, maxLignes)) console.log(`   • ${e.nom} : ancien ${da(e.ancien)}, nouveau ${da(e.nouveau)}`);
 } else {
   console.log('\n  Chaque client retrouve exactement son ancien solde (alignement §10.5).');
+}
+
+if (plan.rapport.studio) {
+  const dette = plan.rapport.studio.detteCreeeDzd;
+  console.log(`\n  Dette studio CRÉÉE par l'import (hors comparaison ci-dessus, règle D20) : ${da(dette)}`);
+  console.log(`  Reste à encaisser total du nouveau CRM : ${da(detteNouvelle + dette)} (ancien ${da(detteAncienne)} + dette studio ${da(dette)})`);
 }
 
 // ------------------------------------------------------------------ caisses
@@ -125,6 +158,19 @@ console.log('\n================ CHIFFRE D\'AFFAIRES (tout l\'historique) =======
 const r = resultatPeriode({ operations: c.operations ?? [], ventes: c.ventes ?? [], depenses: c.depenses ?? [] }, null, null);
 console.log(`  CA ${da(r.caDzd)} · coût ${da(r.coutDzd)} · dépenses ${da(r.depensesDzd)} · résultat ${da(r.resultatDzd)}`);
 console.log(`  ${fmt(r.nbSponsoring)} sponsorings réalisés, ${fmt(r.nbVentes)} ventes studio / shooting`);
+
+// ------------------------------------------------------------------ studio : lus / créés / ignorés / conflits / refusés
+if (plan.rapport.studio) {
+  console.log('\n================ STUDIO (rendez-vous, shootings, réglages, argent) ================\n');
+  const { categories } = evaluerStudio(plan, existantsStudio);
+  const lignes = texteStudio(plan, categories);
+  console.log(lignes.join('\n'));
+  console.log(`\n  ${fichierExistant ? 'Comparé aux documents du fichier --existant.' : 'Aucun --existant : le nouveau CRM est supposé VIDE (tout est « créé »).'}`);
+  if (fichierRapport) {
+    writeFileSync(fichierRapport, `${lignes.join('\n')}\n`, 'utf8');
+    console.log(`  Rapport studio écrit dans ${fichierRapport} (aucun nom de client).`);
+  }
+}
 
 if (enJson) {
   console.log('\n================ RAPPORT JSON ================\n');

@@ -1,0 +1,143 @@
+// =============================================================================
+// src/data/site-studio.js — Pont du site de réservation du studio : état partagé par les écrans (ARCHITECTURE §39).
+//
+// Un seul pont par navigateur. `configurer(reglages)` le démarre quand Réglages › Studio › « Site de réservation » est complet
+// (sinon il s'arrête : état « inactif »). Il garde en mémoire les commandes du site (lecture seule), leur état dans le CRM
+// (`liaisons`) et prévient les écrans (`surChangement`). À chaque nouvelle liste de commandes, il fait avancer — en arrière-plan
+// et sans jamais bloquer — ce qui peut l'être sans choix humain : acompte, puis vente quand la prestation est rendue.
+//
+// Interface injectable (tests : Firebase est inaccessible) : avant le démarrage de l'application,
+//   globalThis.__HICHEM_SITE__ = { creer(config) → fournisseur }   (voir site-firebase.js pour l'interface du fournisseur).
+// =============================================================================
+import { reglagesSite, configFirebaseSite, commandeDepuis, alertesSite, resteSite } from '../core/pont-site.js';
+import { creerFournisseurFirebase } from './site-firebase.js';
+import * as L from './site-liaison.js';
+
+const abonnes = new Set();
+let fournisseur = null;
+let arret = null;
+let signature = '';
+let cfg = reglagesSite(null);
+let depuis = null;
+let etat = { etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map(), ecriture: '' };
+let enCours = null;
+let encore = false;
+
+const maintenant = () => Date.now();
+const emettre = (patch = {}) => {
+  etat = { ...etat, ...patch };
+  for (const cb of [...abonnes]) { try { cb(etat); } catch { /* abonné fautif ignoré */ } }
+};
+
+/** Copie de l'état courant (lecture synchrone pour les écrans). */
+export function instantane() { return { ...etat, config: { ...cfg } }; }
+export function surChangement(cb) { abonnes.add(cb); return () => abonnes.delete(cb); }
+export const estConfigure = () => cfg.complete;
+
+function creerFournisseur(config) {
+  const injecte = globalThis.__HICHEM_SITE__;
+  return injecte && typeof injecte.creer === 'function' ? injecte.creer(config) : creerFournisseurFirebase(config);
+}
+
+/** Alertes automatiques du site (clés stables) à partir de l'état courant. */
+export function alertesDuSite({ now, today, estAdmin }) {
+  return alertesSite({ commandes: etat.commandes, liaisons: etat.liaisons, etat: etat.etat, now, today, estAdmin, depuis });
+}
+
+/** Démarre, redémarre ou arrête le pont selon les réglages (idempotent : même configuration = rien ne change). */
+export async function configurer(reglages) {
+  const nouveau = reglagesSite(reglages);
+  const sig = nouveau.complete ? JSON.stringify([configFirebaseSite(nouveau), globalThis.__HICHEM_SITE__ ? 'injecte' : 'firebase']) : '';
+  cfg = nouveau;
+  depuis = reglages?.caisses?.depuis ?? null;
+  if (sig === signature) { if (sig) emettre({}); return; }
+  await arreter();
+  signature = sig;
+  if (!sig) { emettre({ etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map() }); return; }
+  emettre({ etat: 'chargement', email: '', erreur: '', commandes: [], liaisons: new Map() });
+  fournisseur = creerFournisseur(configFirebaseSite(nouveau));
+  arret = fournisseur.ecouter((s) => surFournisseur(s));
+}
+
+export async function arreter() {
+  const f = fournisseur; const a = arret;
+  fournisseur = null; arret = null; signature = '';
+  if (typeof a === 'function') { try { a(); } catch { /* ignoré */ } }
+  if (f && typeof f.arreter === 'function') { try { await f.arreter(); } catch { /* ignoré */ } }
+  emettre({ etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map() });
+}
+
+function surFournisseur(s) {
+  const commandes = s.commandes ? s.commandes.map((x) => commandeDepuis(x.id, x.donnees)).filter(Boolean) : [];
+  const etatPont = { non_relie: 'non_relie', chargement: 'chargement', actif: 'actif', refuse: 'refuse', erreur: 'erreur' }[s.etat] ?? 'erreur';
+  emettre({ etat: etatPont, email: s.email ?? '', erreur: s.erreur ?? '', commandes, ...(etatPont === 'actif' ? {} : { liaisons: new Map() }) });
+  if (etatPont === 'actif') reconcilier();
+}
+
+export async function connecter() {
+  if (!fournisseur) return { ok: false, code: 'inactif' };
+  return fournisseur.connecter();
+}
+export async function deconnecter() { if (fournisseur) await fournisseur.deconnecter(); }
+
+// ---------------------------------------------------------------------------
+// Liaison avec le CRM
+// ---------------------------------------------------------------------------
+/** Relit l'état des commandes dans le CRM (lectures bornées) et fait avancer ce qui n'attend aucun choix. Jamais d'exception. */
+export function reconcilier() {
+  if (enCours) { encore = true; return enCours; }
+  enCours = (async () => {
+    try {
+      const now = maintenant();
+      let liaisons = await L.lireLiaisons(etat.commandes, now);
+      let ecrit = false;
+      for (const c of [...etat.commandes].sort((a, b) => a.acompteLe - b.acompteLe)) {
+        try {
+          const r = await L.avancer(c, liaisons.get(c.id) ?? null, { caisse: cfg.caisseAcompte, depuis, now });
+          if (r.fait.length) { liaisons.set(c.id, r.liaison); ecrit = true; }
+        } catch { /* une commande en échec ne bloque pas les autres : elle sera retentée à la prochaine liste */ }
+      }
+      if (ecrit) liaisons = await L.lireLiaisons(etat.commandes, maintenant());
+      emettre({ liaisons, ecriture: '' });
+    } catch { /* lecture refusée (règles non publiées) ou hors ligne : le planning reste lisible */ }
+  })().finally(() => { enCours = null; if (encore) { encore = false; reconcilier(); } });
+  return enCours;
+}
+
+const commande = (id) => etat.commandes.find((c) => c.id === id) ?? null;
+
+/** Clients du CRM correspondant au téléphone de la commande (choix humain si 0 ou plusieurs). */
+export async function clientsPossibles(orderId) {
+  const c = commande(orderId);
+  return c ? L.clientsDuTelephone(c) : [];
+}
+
+/** Relie la commande à un client existant (écrit l'acompte, puis la vente si la prestation est rendue). */
+export async function lier(orderId, clientId) {
+  const c = commande(orderId);
+  if (!c) return null;
+  const r = await L.avancer(c, etat.liaisons.get(orderId) ?? null, { clientId, caisse: cfg.caisseAcompte, depuis, now: maintenant() });
+  await reconcilier();
+  return r;
+}
+
+/** Crée la fiche client (après confirmation de l'utilisateur) puis relie. */
+export async function creerEtLier(orderId) {
+  const c = commande(orderId);
+  if (!c) return null;
+  const id = await L.creerClientDuSite(c);
+  return lier(orderId, id);
+}
+
+export async function encaisserReste(orderId, saisie) {
+  const c = commande(orderId);
+  if (!c) return null;
+  const id = await L.encaisserReste(c, etat.liaisons.get(orderId) ?? null, { ...saisie, now: maintenant() });
+  await reconcilier();
+  return id;
+}
+
+export const resteDe = (orderId) => { const c = commande(orderId); return c ? resteSite(c, etat.liaisons.get(orderId) ?? null) : null; };
+
+/** Tests : remet le module à zéro. */
+export async function _reinitialiser() { await arreter(); etat = { etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map(), ecriture: '' }; abonnes.clear(); cfg = reglagesSite(null); depuis = null; }

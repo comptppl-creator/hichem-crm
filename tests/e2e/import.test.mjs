@@ -14,7 +14,7 @@ const AU = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
 const S = await import('../../src/data/sdk.js');
 const { app, db, auth } = await import('../../src/data/firebase.js');
 const session = await import('../../src/data/session.js');
-const { repos } = await import('../../src/data/repo.js');
+const { repos, creerRepo } = await import('../../src/data/repo.js');
 const { ErreurMetier } = await import('../../src/core/erreurs.js');
 const { jourDe } = await import('../../src/core/dates.js');
 const { soldesClients } = await import('../../src/core/debts.js');
@@ -72,7 +72,7 @@ const login = (cle) => session.connexion(`${cle}@test.dz`, MDP);
 async function toutLire() {
   const noms = [...ORDRE_COLLECTIONS, 'mouvementsCaisse', 'reclamations', 'pubPaiements', 'paieMois', 'journal', 'imports'];
   const out = {};
-  for (const n of noms) out[n] = await repos[n].list();
+  for (const n of noms) out[n] = await (repos[n] ?? creerRepo(n)).list(); // collections studio : hors du registre `repos`
   out.settings = await repos.settings.get('general');
   return out;
 }

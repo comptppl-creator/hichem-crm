@@ -2,12 +2,13 @@
 // src/ui/client-pages.js — Fiche client › section pliable « Pages et plateformes » (D38, §32).
 // Liste des pages (Facebook / Instagram / TikTok) + pixel + site web + plateformes voulues. TOUT est facultatif ; le nom du
 // client n'a pas de rapport obligatoire avec celui de la page ; un client peut avoir plusieurs pages (≤ 20).
-// Écritures : data/metier (appliquerPageClient, retirerPageClient, modifierClient) — « Retirer » ôte la LIGNE après
-// confirmation, jamais le client. Liens : https seulement (ouverture dans un nouvel onglet, noopener noreferrer).
+// Écritures : data/metier (appliquerPageClient, archiverPageClient, modifierClient) — D47 : « Archiver » (jamais « Retirer » :
+// la ligne n'est jamais supprimée) après confirmation ; une page archivée disparaît des choix mais garde son historique ;
+// « Réactiver » la remet dans les choix. Liens : https seulement (ouverture dans un nouvel onglet, noopener noreferrer).
 // Modifiable par l'équipe et l'admin (comme les autres champs du client, firestore.rules › clients). Boutons ≥ 48 px.
 // =============================================================================
 import * as C from './composants.js';
-import { t } from '../i18n/index.js';
+import { t, formatDate } from '../i18n/index.js';
 import { modaleSaisie } from './clients-commun.js';
 import {
   PLATEFORMES_PAGE, PLATEFORMES_VOULUES, MAX_PAGES, MAX_PAGE_ID, MAX_NOM_PAGE, MAX_PIXEL, MAX_LIEN,
@@ -29,7 +30,10 @@ export function lienHttps(url, { libelle, id, classe = 'btn btn-discret' } = {})
  * @returns {HTMLElement} le bloc pliable
  */
 export function blocPagesPlateformes({ client, metier, ctx, apres, erreur }) {
-  const pages = normaliserPages(client.pages);
+  // D47 : les pages actives d'abord, les archivées ensuite (ordre de la fiche conservé dans chaque groupe)
+  const toutes = normaliserPages(client.pages);
+  const pages = [...toutes.filter((p) => !p.archivee), ...toutes.filter((p) => p.archivee)];
+  const nbActives = toutes.filter((p) => !p.archivee).length;
   const kv = (libelle, enfant) => C.el('div', { class: 'kv' }, C.el('dt', { text: libelle }), C.el('dd', {}, enfant));
   const vide = () => C.el('span', { class: 'texte-discret', text: t('pages.non_renseigne') });
 
@@ -67,10 +71,12 @@ export function blocPagesPlateformes({ client, metier, ctx, apres, erreur }) {
     if (ok === true) await apres(t(modif ? 'pages.modifiee' : 'pages.ajoutee'));
   }
 
-  async function retirer(p) {
-    const msg = t('pages.retirer_confirmer', { nom: C.isoler(p.nom), plateforme: t(`pages.plateforme.${p.plateforme}`) });
-    if (!(await ctx.confirmer(msg, { titre: t('pages.retirer_titre'), ok: t('pages.retirer'), danger: true }))) return;
-    try { await metier.retirerPageClient(client.id, p); await apres(t('pages.retiree')); } catch (e) { erreur(e); }
+  /** D47 : archiver / réactiver (jamais supprimer la ligne). Confirmation avant chaque changement. */
+  async function archiver(p, archiver) {
+    const cle = archiver ? 'archiver' : 'reactiver';
+    const msg = t(`pages.${cle}_confirmer`, { nom: C.isoler(p.nom), plateforme: t(`pages.plateforme.${p.plateforme}`) });
+    if (!(await ctx.confirmer(msg, { titre: t(`pages.${cle}_titre`), ok: t(`pages.${cle}`), danger: archiver }))) return;
+    try { await metier.archiverPageClient(client.id, p, archiver); await apres(t(archiver ? 'pages.archivee_ok' : 'pages.reactivee_ok')); } catch (e) { erreur(e); }
   }
 
   // -- Fenêtre « pixel, site, plateformes voulues » ----------------------------------------------------------------
@@ -109,17 +115,21 @@ export function blocPagesPlateformes({ client, metier, ctx, apres, erreur }) {
     return C.carte({
       id: `page-${k}`, titre: p.nom,
       enfants: [
-        C.el('p', {}, C.badge(t(`pages.plateforme.${p.plateforme}`), 'info'), ' ', p.principale ? C.badge(t('pages.principale'), 'bon') : null),
+        C.el('p', {}, C.badge(t(`pages.plateforme.${p.plateforme}`), 'info'), ' ', p.principale ? C.badge(t('pages.principale'), 'bon') : null,
+          p.archivee ? ' ' : null, p.archivee ? C.badge(t('pages.archivee'), 'neutre') : null),
         C.el('p', { class: 'texte-discret', text: p.pageId }),
+        p.archivee && p.archiveeLe ? C.el('p', { class: 'texte-discret', text: t('pages.archivee_le', { date: formatDate(p.archiveeLe) }) }) : null,
         C.el('div', { class: 'actions-grille' },
           lien,
           C.bouton({ libelle: t('pages.modifier'), variante: 'secondaire', plein: true, id: `page-modifier-${k}`, onClick: () => saisirPage(p) }),
-          C.bouton({ libelle: t('pages.retirer'), variante: 'discret', plein: true, id: `page-retirer-${k}`, onClick: () => retirer(p) })),
+          p.archivee
+            ? C.bouton({ libelle: t('pages.reactiver'), variante: 'secondaire', plein: true, id: `page-reactiver-${k}`, onClick: () => archiver(p, false) })
+            : C.bouton({ libelle: t('pages.archiver'), variante: 'discret', plein: true, id: `page-archiver-${k}`, onClick: () => archiver(p, true) })),
       ].filter(Boolean),
     });
   };
 
-  const plein = pages.length >= MAX_PAGES;
+  const plein = toutes.length >= MAX_PAGES;
   const voulues = (Array.isArray(client.plateformesVoulues) ? client.plateformesVoulues : []).filter((x) => PLATEFORMES_VOULUES.includes(x));
   const infos = C.el('dl', { class: 'kv-liste', id: 'fiche-pages-infos' },
     kv(t('pages.pixel'), client.pixel ? C.el('span', { text: client.pixel }) : vide()),
@@ -137,7 +147,7 @@ export function blocPagesPlateformes({ client, metier, ctx, apres, erreur }) {
     C.bouton({ libelle: t('pages.infos_modifier'), variante: 'secondaire', plein: true, id: 'btn-pages-infos', onClick: saisirInfos }),
   ].filter(Boolean);
 
-  const bloc = C.blocDetails(pages.length ? t('pages.titre_n', { n: pages.length }) : t('pages.titre'), contenu, { ouvert: ouverts.has(client.id) });
+  const bloc = C.blocDetails(nbActives ? t('pages.titre_n', { n: nbActives }) : t('pages.titre'), contenu, { ouvert: ouverts.has(client.id) });
   bloc.id = 'fiche-pages';
   bloc.addEventListener('toggle', () => { if (bloc.open) ouverts.add(client.id); else ouverts.delete(client.id); });
   return bloc;

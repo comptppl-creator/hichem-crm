@@ -17,6 +17,9 @@ import { etatSponsorOuvert } from '../core/etat-fin.js';
 import { lienSponsorOuvert, modaleSaisie, saisieUsd } from './clients-commun.js';
 import { carteResultat } from './carte-resultat.js';
 import { listePaginee } from './pagination.js';
+import { champClient } from './recherche-client.js';
+import { filtrePage, textePageCarte } from './par-page.js';
+import { predicatPage } from '../core/par-page.js';
 
 /**
  * Carte résultat d'un sponsor ouvert (lot 22) : état (En cours / N jours restants / Terminé), budget du jour,
@@ -42,15 +45,23 @@ export function carteSponsorOuvert(x, { today, aConfirmer = 0, titre, sousTitre,
 
 export const LIEN_CONFIRMER = '#/clients?filtre=ouverts&vue=confirmer';
 
-/** Carte « Sponsors ouverts » du filtre Ouverts. donnees = { sponsorsOuverts, lignesSo, clients }. */
-export function sectionOuverts(ctx, donnees, { recherche = '' } = {}) {
+/**
+ * Carte « Sponsors ouverts » du filtre Ouverts. donnees = { sponsorsOuverts, lignesSo, clients }.
+ * D47 : `filtre` = { clientId, page } (état gardé par l'écran) ; `surChoix()` redessine après un changement. Le filtre « Page »
+ * n'apparaît que pour un client choisi qui a des pages (« sans page » et pages archivées comprises dans ses choix).
+ */
+export function sectionOuverts(ctx, donnees, { recherche = '', filtre = { clientId: '', page: '' }, surChoix = () => {} } = {}) {
   const clientsParId = new Map((donnees.clients ?? []).map((c) => [c.id, c]));
   const mots = recherche ? normaliser(recherche).split(' ').filter(Boolean) : [];
   const indexPub = indexComptesPub(donnees.comptesPub);          // UNE lecture des comptes pub pour tout l'écran
   const estimees = new Map();
   for (const l of donnees.lignesSo ?? []) if (l.statut === 'estime') estimees.set(l.sponsorId, (estimees.get(l.sponsorId) ?? 0) + 1);
   const nomDe = (s) => clientsParId.get(s.clientId)?.nom ?? s.clientNom ?? '';
+  const clientChoisi = filtre.clientId ? clientsParId.get(filtre.clientId) ?? null : null;
+  const surPage = clientChoisi && filtre.page ? predicatPage(clientChoisi, filtre.page) : null;
   const liste = (donnees.sponsorsOuverts ?? [])
+    .filter((s) => !filtre.clientId || s.clientId === filtre.clientId)
+    .filter((s) => !surPage || surPage(s))
     .filter((s) => { if (!mots.length) return true; const x = texteRechercheSponsor(s, clientsParId.get(s.clientId)); return mots.every((m) => x.includes(m)); })
     .sort((a, b) => String(nomDe(a)).localeCompare(String(nomDe(b))) || (a.debut < b.debut ? 1 : -1));
   const total = [...estimees.values()].reduce((a, b) => a + b, 0);
@@ -58,13 +69,20 @@ export function sectionOuverts(ctx, donnees, { recherche = '' } = {}) {
   const rendre = (s) => carteSponsorOuvert(s, {
     today, aConfirmer: estimees.get(s.id) ?? 0, id: `ouvert-${s.id}`, indexPub, titre: nomDe(s) || t(`sponso.plateforme.${s.plateforme}`),
     sousTitre: [t(`sponso.plateforme.${s.plateforme}`), t('so.depuis', { date: formatDate(s.debut) })].join(' · '),
+    page: clientsParId.get(s.clientId) ? textePageCarte(clientsParId.get(s.clientId), s.pageId) : null,
   });
   // Liste bornée (sponsors vivants, déjà en mémoire) : pages numérotées.
   const lp = listePaginee({ id: 'ouverts', items: liste, rendreLigne: rendre, etiquette: t('so.liste_titre', { n: liste.length }),
     vide: C.etatVide({ titre: t('so.liste_vide'), texte: t('so.liste_vide_texte'), icone: 'vide' }) });
+  // D47 : champ « Client » (facultatif) puis, pour ce client, filtre « Page » ; sans client, une phrase explique pourquoi pas de filtre.
+  const cClient = champClient({ nom: 'ouvertsClient', libelle: t('page.client'), clients: donnees.clients ?? [], requis: false, aide: t('page.client_aide'), valeur: filtre.clientId });
+  cClient.input.addEventListener('change', () => { filtre.clientId = cClient.lire() ?? ''; filtre.page = ''; surChoix(); });
+  const fPage = clientChoisi ? filtrePage({ client: clientChoisi, etat: filtre, id: 'ouverts-page', surChoix }) : null;
   return C.carte({
     id: 'sponsors-ouverts', titre: t('so.liste_titre', { n: liste.length }), sousTitre: t('so.liste_aide'),
     enfants: [
+      cClient.el,
+      clientChoisi ? fPage : C.el('p', { class: 'texte-discret', id: 'ouverts-page-d-abord', text: t('page.client_d_abord') }),
       total ? C.lienBouton({ libelle: t('so.confirmer_jours', { n: total }), lien: LIEN_CONFIRMER, variante: 'principal', plein: true, id: 'btn-vue-confirmer' }) : null,
       lp.el,
     ].filter(Boolean),

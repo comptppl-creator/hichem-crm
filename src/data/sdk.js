@@ -52,6 +52,9 @@ export const onAuthStateChanged = Au.onAuthStateChanged;
 export const createUserWithEmailAndPassword = Au.createUserWithEmailAndPassword;
 export const sendPasswordResetEmail = Au.sendPasswordResetEmail;
 export const connectAuthEmulator = Au.connectAuthEmulator;
+// Connexion Google de l'équipe au projet du SITE de réservation (§39) : 2e application, jamais celle du CRM
+export const GoogleAuthProvider = Au.GoogleAuthProvider;
+export const signInWithPopup = Au.signInWithPopup;
 // firestore
 export const initializeFirestore = F.initializeFirestore;
 export const persistentLocalCache = F.persistentLocalCache;

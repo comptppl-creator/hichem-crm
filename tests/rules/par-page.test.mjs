@@ -27,9 +27,48 @@ const sponsorTermine = (uid, cid, statut) => sponsorDoc(uid, cid, statut === 'cl
 const NOMS_OPS = { en_attente: F.operation, lance: F.operationLancee };
 
 
+// D47 : la clé stockée est « plateforme:pageId » (≤ 10 + 64 caractères) : la limite des règles passe de 64 à 80.
 const L64 = 'p'.repeat(64);
-const L65 = 'p'.repeat(65);
-const MAUVAIS = [L65, 5, null, true, ['a'], { a: 1 }];
+const L80 = 'p'.repeat(80);
+const L81 = 'p'.repeat(81);
+const COMPOSITE_MAX = `instagram:${L64}`;       // 74 caractères : le plus long format composite
+const MAUVAIS = [L81, 5, null, true, ['a'], { a: 1 }];
+
+// ------------------------------------------------------------------ D47 : clé « plateforme:pageId » (≤ 80)
+test('D47 — la clé composite (≤ 80) passe partout : operations, sponsorsOuverts, encaissements, proposition sponsor ; 81 refusé', async () => {
+  const cid = nid('cli_pp');
+  await seed(`clients/${cid}`, F.client(U.admin));
+  const neuf = (uid, over) => sponsorDoc(uid, cid, { debut: TODAY, paliers: [palier(uid, TODAY)], ...over });
+  for (const uid of [U.douaa, U.admin]) {
+    await ok(creer(uid, `operations/${nid('ope')}`, F.operation(uid, { pageId: 'facebook:123456789' })));
+    await ok(creer(uid, `operations/${nid('ope')}`, F.operation(uid, { pageId: COMPOSITE_MAX })));
+    await ok(creer(uid, `operations/${nid('ope')}`, F.operation(uid, { pageId: L80 })));
+    await ko(creer(uid, `operations/${nid('ope')}`, F.operation(uid, { pageId: L81 })));
+    await ok(creer(uid, `encaissements/${nid('enc')}`, F.encaissement(uid, { pageId: COMPOSITE_MAX })));
+    await ko(creer(uid, `encaissements/${nid('enc')}`, F.encaissement(uid, { pageId: L81 })));
+    await ok(creer(uid, `sponsorsOuverts/${nid('so')}`, neuf(uid, { pageId: COMPOSITE_MAX })));
+    await ko(creer(uid, `sponsorsOuverts/${nid('so')}`, neuf(uid, { pageId: L81 })));
+  }
+});
+test('D47 — rattacher en clé composite (chemin léger) : opération, sponsor ouvert, encaissement ; 81 refusé', async () => {
+  const op = nid('ope'); const so = nid('so'); const enc = nid('enc');
+  await seed(`operations/${op}`, F.operation(U.admin, { pageId: '123456789' }));            // ancien format : sert de migration
+  await seed(`sponsorsOuverts/${so}`, sponsorDoc(U.admin, 'cli_so'));
+  await seed(`encaissements/${enc}`, F.encaissement(U.admin));
+  for (const uid of [U.douaa, U.admin]) {
+    await ok(modifier(uid, `operations/${op}`, { pageId: COMPOSITE_MAX, ...maj(uid) }));
+    await ok(modifier(uid, `sponsorsOuverts/${so}`, { pageId: 'tiktok:identite', ...maj(uid) }));
+    await ok(modifier(uid, `encaissements/${enc}`, { pageId: COMPOSITE_MAX, ...maj(uid) }));
+    await ko(modifier(uid, `operations/${op}`, { pageId: L81, ...maj(uid) }));
+    await ko(modifier(uid, `sponsorsOuverts/${so}`, { pageId: L81, ...maj(uid) }));
+    await ko(modifier(uid, `encaissements/${enc}`, { pageId: L81, ...maj(uid) }));
+  }
+});
+test('D47 — proposition sponsor avec pageId composite : acceptée (≤ 80, avec campagne au maximum) ; 81 refusée', async () => {
+  await ok(proposer('sponsor', { ...SP, pageId: 'facebook:123456789' }));
+  await ok(proposer('sponsor', { ...SP, pageId: COMPOSITE_MAX, campagne: L120 }));
+  await ko(proposer('sponsor', { ...SP, pageId: L81 }));
+});
 
 // ------------------------------------------------------------------ operations
 test('operations — création avec pageId (≤ 64, vide, absent) : équipe et admin autorisés', async () => {

@@ -44,8 +44,8 @@ import { nouveauSolde, soldesClients } from '../core/debts.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
 import { construireLien } from '../core/campagnes.js';
 import { normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
-import { champPageId, normaliserPageId, pageDe, pageParDefaut, validerPageSponsor } from '../core/par-page.js';
-import { appliquerPage, normaliserPages, normaliserVoulues, clePage } from '../core/client-pages.js';
+import { champPageId, normaliserPageId, pageChoisissable, pageParDefaut, validerPageSponsor } from '../core/par-page.js';
+import { appliquerPage, archiverPage, normaliserPages, normaliserVoulues } from '../core/client-pages.js';
 import { totalDzdAchat } from '../core/usd-purchases.js';
 import { depensesChargesFixes } from '../core/expenses.js';
 import { apresPaiement } from '../core/ad-accounts.js';
@@ -133,6 +133,9 @@ export function appliquerSolde(tx, client, deltaDzd, { uid, now, today }) {
   });
 }
 
+/** §39 : identifiant de la commande du site liée à un encaissement ou une vente (absent si vide ; contrôlé par les règles). */
+const champSiteOrderId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,90}$/.test(v) ? { siteOrderId: v } : {});
+
 function documentEncaissement({ client, saisie, date, operationId, note, ctx, pageId = saisie?.pageId }) {
   return {
     clientId: client.id,
@@ -144,6 +147,7 @@ function documentEncaissement({ client, saisie, date, operationId, note, ctx, pa
     operationId: operationId ?? null,
     note: note ?? '',
     ...champPageId(pageId),            // D45 : affectation à une page du client, facultative (absente si vide)
+    ...champSiteOrderId(saisie?.siteOrderId),   // §39 : commande du site de réservation (acompte, reste), facultatif
     ...metaCreation(ctx.uid, ctx.now),
   };
 }
@@ -151,12 +155,13 @@ function documentEncaissement({ client, saisie, date, operationId, note, ctx, pa
 /**
  * D45 — contrôle APPLICATIF de la page d'un sponsor (les règles Firestore ne savent pas lire `client.pages`) : la page choisie
  * appartient à la fiche du client ; obligatoire dès 2 pages (sauf `facultatif` : proposition de l'assistante) ; posée
- * automatiquement s'il n'y en a qu'une. Renvoie le `pageId` à écrire ('' si aucun).
+ * automatiquement s'il n'y en a qu'une. D47 : une page ARCHIVÉE ne peut pas être choisie. Renvoie la clé à écrire
+ * « plateforme:pageId » ('' si aucune) ; un ancien pageId seul (non ambigu) est converti en clé composite.
  */
 export function pageDuSponsor(client, pageId, { facultatif = false } = {}) {
   exiger(validerPageSponsor(client, pageId, { facultatif }));
-  const choisie = pageDe(client, pageId);
-  return choisie ? choisie.pageId : (pageParDefaut(client) || '');          // identifiant exact de la fiche (casse comprise)
+  const choisie = pageChoisissable(client, pageId);
+  return choisie ? choisie.ref : (pageParDefaut(client) || '');             // clé exacte de la fiche (casse comprise)
 }
 
 // ---------------------------------------------------------------------------
@@ -252,18 +257,21 @@ export async function appliquerPageClient({ clientId, action, page }) {
   });
 }
 
-/** Retire UNE ligne de la liste (jamais le client). La page est désignée par plateforme + pageId. */
-export async function retirerPageClient(clientId, { plateforme, pageId }) {
-  const { uid, now } = contexte();
+/**
+ * D47 — ARCHIVE (archiver = true) ou RÉACTIVE une page : la ligne n'est JAMAIS supprimée (ses sponsors et paiements gardent leur
+ * nom). La page est désignée par plateforme + pageId. → 'archivee' | 'reactivee' | 'inchangee'
+ */
+export async function archiverPageClient(clientId, { plateforme, pageId }, archiver = true) {
+  const { uid, now, today } = contexte();
   return transaction(async (tx) => {
     const client = await lireClient(tx, clientId);
-    const cle = clePage({ plateforme, pageId });
-    const liste = normaliserPages(client.pages);
-    if (!liste.some((p) => clePage(p) === cle)) throw new ErreurMetier('page_introuvable', { champ: 'page', raison: 'introuvable' });
-    const pages = liste.filter((p) => clePage(p) !== cle);
-    tx.update(ref('clients', clientId), versFirestore({ pages, ...metaMaj(uid, now) }));
-    journaliser(tx, 'client.pages', 'clients', clientId, { action: 'retirer', plateforme, resultat: 'retiree' });
-    return pages.length;
+    const r = archiverPage(client.pages, { plateforme, pageId }, archiver, today);
+    if (!r.ok) throw new ErreurMetier(r.code === 'introuvable' ? 'page_introuvable' : 'date_invalide', { champ: 'page', raison: r.code });
+    if (r.resultat === 'inchangee') return r.resultat;
+    exiger(validerClient({ ...client, pages: r.pages }));
+    tx.update(ref('clients', clientId), versFirestore({ pages: r.pages, ...metaMaj(uid, now) }));
+    journaliser(tx, 'client.pages', 'clients', clientId, { action: archiver ? 'archiver' : 'reactiver', plateforme, resultat: r.resultat });
+    return r.resultat;
   });
 }
 
@@ -399,10 +407,10 @@ export async function rattacherPageOperation(opId, pageId) {
     const client = await lireClient(tx, op.clientId);
     if (!page) throw new ErreurMetier('requis', { champ: 'pageId' });
     exiger(validerPageSponsor(client, page));
-    const choisie = pageDe(client, page);
-    if (normaliserPageId(op.pageId) === choisie.pageId) return false;
-    tx.update(ref('operations', opId), versFirestore({ pageId: choisie.pageId, ...metaMaj(ctx.uid, ctx.now) }));
-    journaliser(tx, 'operation.page', 'operations', opId, { client: op.clientId, page: choisie.pageId });
+    const choisie = pageChoisissable(client, page);
+    if (normaliserPageId(op.pageId) === choisie.ref) return false;
+    tx.update(ref('operations', opId), versFirestore({ pageId: choisie.ref, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'operation.page', 'operations', opId, { client: op.clientId, page: choisie.ref });
     return true;
   });
 }
@@ -475,7 +483,7 @@ export async function affecterEncaissementPage(id, pageId) {
     const enc = await lireDoc(tx, 'encaissements', id);
     const client = await lireClient(tx, enc.clientId);
     let valeur = '';
-    if (page) { exiger(validerPageSponsor(client, page, { facultatif: true })); valeur = pageDe(client, page).pageId; }
+    if (page) { exiger(validerPageSponsor(client, page, { facultatif: true })); valeur = pageChoisissable(client, page).ref; }
     if (normaliserPageId(enc.pageId) === valeur) return false;
     tx.update(ref('encaissements', id), versFirestore({ pageId: valeur, ...metaMaj(ctx.uid, ctx.now) }));
     journaliser(tx, 'encaissement.page', 'encaissements', id, { client: enc.clientId, page: valeur });
@@ -516,7 +524,7 @@ export async function enregistrerVente(saisie, { paiement = null } = {}) {
     }
     tx.set(ref('ventes', id), versFirestore({
       clientId: client.id, clientNom: client.nom, date: v.date, type: v.type, libelle: v.libelle,
-      prixDzd: v.prixDzd, note: v.note ?? '', ...metaCreation(ctx.uid, ctx.now),
+      prixDzd: v.prixDzd, note: v.note ?? '', ...champSiteOrderId(v.siteOrderId), ...metaCreation(ctx.uid, ctx.now),
     }));
     appliquerSolde(tx, client, v.prixDzd - paye, ctx);
     journaliser(tx, 'vente.creer', 'ventes', id, { client: client.id, prix: v.prixDzd, paye });

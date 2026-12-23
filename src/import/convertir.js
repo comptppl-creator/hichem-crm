@@ -8,6 +8,10 @@ import { normaliser, telKey, instagramPropre } from '../core/text.js';
 import { idSur } from '../core/ids.js';
 import { nombre, msValide, jourValide, moisValide, caisseDepuisMoyen, estObjet } from './nettoyer.js';
 import { anciennesDettes, tauxRedotpay, idsPaieLiee } from './ancien-calcul.js';
+import {
+  DEPART_COMPTABLE_DEFAUT, PREFIXE_RDV, PREFIXE_SHOOTING, reglagesStudioDepuis, ficheRdv, ficheShooting,
+  marquerChevauchements, indexJours, comparaisonStudio,
+} from './studio.js';
 
 export const ID_CLIENT_INCONNU = 'cli_inconnu';
 export const ID_CLIENT_COMPTOIR = 'cli_studio_comptoir';
@@ -97,10 +101,12 @@ function borne(n, min, max) { return Math.min(max, Math.max(min, n)); }
 
 /**
  * @param {object} base  AncienneBase (sortie de nettoyer)
- * @param {{now: number, uid: string, reglagesAnciens?: object}} opts
- * @returns {{collections: object, reglages: object, rapport: object}}
+ * @param {{now: number, uid: string, reglagesAnciens?: object, depuis?: string, detteStudio?: boolean}} opts
+ *   depuis : départ comptable (jour) — les rendez-vous / shootings antérieurs sont de l'HISTORIQUE (§41, D48) ;
+ *   detteStudio : crée aussi la dette des terminés non soldés antérieurs au départ (par défaut : non).
+ * @returns {{collections: object, reglages: object, rapport: object, studio: object}}
  */
-export function convertir(base, { now, uid, reglagesAnciens = null } = {}) {
+export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depuisOpt = null, detteStudio = false } = {}) {
   const today = jourDe(now);
   const gc = estObjet(reglagesAnciens) ? { ...base.globalConfig, ...reglagesAnciens } : base.globalConfig;
   const R = tauxRedotpay({ globalConfig: gc });
@@ -117,6 +123,7 @@ export function convertir(base, { now, uid, reglagesAnciens = null } = {}) {
     clients: new Map(), offres: new Map(), operations: new Map(), encaissements: new Map(), ventes: new Map(),
     depenses: new Map(), achatsUsd: new Map(), chargesFixes: new Map(), comptesPub: new Map(), pixels: new Map(),
     employes: new Map(), contratsPaie: new Map(), avancesSalaire: new Map(), absences: new Map(), tachesPerf: new Map(),
+    rdvStudio: new Map(), rdvStudioJours: new Map(), shootingsStudio: new Map(), studioReglages: new Map(),
   };
   const ajouter = (col, doc, ancienneCol, ancienId) => {
     if (!idSur(doc.id)) { ignorer(ancienneCol, ancienId ?? doc.id, 'id_dangereux'); return false; }
@@ -444,37 +451,117 @@ export function convertir(base, { now, uid, reglagesAnciens = null } = {}) {
     });
   }
 
-  // ----------------------------------------------------------------- studio et shooting (ventes + encaissements)
+  // ----------------------------------------------------------------- studio : rendez-vous, shootings, versements (§41, D48)
+  // Argent : AUCUN document nouveau pour les rendez-vous eux-mêmes. Un versement = l'encaissement `enc_{id}_{i}` (+ la vente
+  // `ven_{id}_{i}` de même montant tant que la prestation n'est pas à venir : historique, rendue ou annulée avant le départ).
+  // Après le départ comptable, une prestation NON rendue suit D20 : acompte = avance (encaissement seul), la vente naîtra à
+  // « Terminé » / « Livré ». Un terminé non soldé = dette (vente du reste), sans doubler un versement ; avant le départ,
+  // seulement avec l'option `detteStudio`.
+  const departStudio = typeof depuisOpt === 'string' && estJour(depuisOpt) ? depuisOpt : DEPART_COMPTABLE_DEFAUT;
+  const reglStudio = reglagesStudioDepuis(base.ext?.studioSettings);
+  if (reglStudio) {
+    for (const a of reglStudio.avertissements) avert(a.code, 'studioSettings', 'general', a.details);
+    const { avertissements: _a, ...champs } = reglStudio;
+    C.studioReglages.set('general', { id: 'general', ...champs, updatedAt: now, updatedBy: uid });
+  }
+  const clientStudio = (r) => {
+    if (r.clientId && C.clients.has(String(r.clientId))) return String(r.clientId);
+    const k = telKey(r.phone);
+    if (k && parTel.has(k)) return parTel.get(k);
+    const n = normaliser(r.clientName);
+    if (n && parNom.has(n)) return parNom.get(n);
+    return creerClientTechnique(ID_CLIENT_COMPTOIR, 'Clients studio (comptoir)', true);
+  };
+  const argentIds = { ventes: [], encaissements: [] };
+  const resteVentes = new Set();
+  const resteParClient = new Map();
+  const terminesNonSoldes = { nb: 0, resteDzd: 0 };
+  const historique = { rdv: 0, shootings: 0 };
+  let detteCreeeDzd = 0;
+  let lignesLues = 0;
   for (const [col, type] of [['studioBookings', 'studio'], ['productShoots', 'shooting']]) {
+    const estRdv = type === 'studio';
     for (const r of base[col] ?? []) {
       proteger(col, r, () => {
-        const pays = Array.isArray(r.payments) ? r.payments : [];
-        pays.forEach((p, i) => {
+        const clientId = clientStudio(r);
+        const clientNom = nomClient(clientId, r.clientName);
+        const f = estRdv ? ficheRdv(r, { reglages: reglStudio }) : ficheShooting(r);
+        if (!f.ok) ignorer(col, r.id, f.raison);
+        else for (const a of f.avertissements) avert(a.code, col, r.id, a.details);
+        const fiche = f.ok ? f.fiche : null;
+        const rendu = !!fiche && (estRdv ? fiche.statut === 'termine' : fiche.statut === 'livre');
+        const jourRef = fiche ? (estRdv ? fiche.date : fiche.dateRemise) : null;
+        const apres = jourRef !== null && jourRef >= departStudio;
+        const suitD20 = !!fiche && !rendu && apres;     // acompte = avance, vente à « Terminé » / « Livré »
+        const libelle = estRdv
+          ? (r.kind ? txt(`Studio — ${r.kind}`, 80) : 'Studio')
+          : (r.product ? txt(`Shooting — ${r.product}`, 80) : 'Shooting');
+        const versements = [];
+        let premiereVente = null;
+        let verse = 0;
+        (Array.isArray(r.payments) ? r.payments : []).forEach((p, i) => {
+          lignesLues += 1;
           const prix = arrondi(nombre(p.amount));
           if (!(prix > 0) || prix > MAX_DZD) { ignorer(col, `${r.id}#${i}`, 'montant_invalide'); return; }
-          let clientId = null;
-          if (r.clientId && C.clients.has(String(r.clientId))) clientId = String(r.clientId);
-          else if (telKey(r.phone) && parTel.has(telKey(r.phone))) clientId = parTel.get(telKey(r.phone));
-          else clientId = creerClientTechnique(ID_CLIENT_COMPTOIR, 'Clients studio (comptoir)', true);
           const date = jourValide(p.date) ?? jourValide(r.date) ?? jourValide(r.shootDate)
             ?? (p.ts ? jourDe(p.ts) : null) ?? today;
-          const libelle = type === 'studio'
-            ? (r.kind ? txt(`Studio — ${r.kind}`, 80) : 'Studio')
-            : (r.product ? txt(`Shooting — ${r.product}`, 80) : 'Shooting');
           const m = meta(p.ts ? { createdAt: p.ts } : r, date);
-          const clientNom = nomClient(clientId, r.clientName);
-          if (!ajouter('ventes', { id: `ven_${r.id}_${i}`, clientId, clientNom, date, type, libelle, prixDzd: prix, note: '', ...m }, col, r.id)) return;
+          if (!suitD20) {
+            if (!ajouter('ventes', { id: `ven_${r.id}_${i}`, clientId, clientNom, date, type, libelle, prixDzd: prix, note: '', ...m }, col, r.id)) return;
+            argentIds.ventes.push(`ven_${r.id}_${i}`);
+            if (premiereVente === null) premiereVente = `ven_${r.id}_${i}`;
+          }
           const caisse = caisseDepuisMoyen(p.account || 'liquide');
           const cents = caisse === 'usdt' ? montantUsdt(prix, p) : 0;
-          ajouter('encaissements', {
-            id: `enc_${r.id}_${i}`, clientId, clientNom, date, caisse: caisse === 'usdt' && cents <= 0 ? 'liquide' : caisse,
+          const caisseFinale = caisse === 'usdt' && cents <= 0 ? 'liquide' : caisse;
+          const ok = ajouter('encaissements', {
+            id: `enc_${r.id}_${i}`, clientId, clientNom, date, caisse: caisseFinale,
             montantDzd: prix, montantUsdCents: caisse === 'usdt' && cents > 0 ? cents : 0, operationId: null,
-            note: type === 'studio' ? 'Versement studio' : 'Versement shooting', ancien: { id: r.id, versement: i }, ...m,
+            note: estRdv ? 'Versement studio' : 'Versement shooting', ancien: { id: r.id, versement: i }, ...m,
           }, col, r.id);
+          if (ok) { argentIds.encaissements.push(`enc_${r.id}_${i}`); verse += prix; versements.push({ encaissementId: `enc_${r.id}_${i}`, montantDzd: prix, date, caisse: caisseFinale }); }
         });
+        if (!fiche) return;
+        // Dette d'un terminé / livré non soldé (D20) : vente du reste, jamais un doublon d'un versement.
+        let venteReste = null;
+        const reste = Math.max(0, fiche.prixDzd - verse);
+        if (rendu && reste > 0) {
+          terminesNonSoldes.nb += 1;
+          terminesNonSoldes.resteDzd += reste;
+          if (apres || detteStudio) {
+            const date = estRdv ? fiche.date : (fiche.livreLe ?? fiche.dateRemise);
+            const id = `ven_${r.id}_reste`;
+            if (ajouter('ventes', { id, clientId, clientNom, date, type, libelle: txt(`${libelle} (reste)`, 80), prixDzd: reste, note: '', ...meta(r, date) }, col, r.id)) {
+              argentIds.ventes.push(id);
+              resteVentes.add(id);
+              resteParClient.set(clientId, (resteParClient.get(clientId) ?? 0) + reste);
+              detteCreeeDzd += reste;
+              venteReste = id;
+            }
+          }
+        }
+        if (!apres) historique[estRdv ? 'rdv' : 'shootings'] += 1;
+        const venteId = premiereVente ?? venteReste;
+        if (estRdv) {
+          const { date, heure, dureeMin, debut, fin, statut, type: genre, prixDzd, note, telephone } = fiche;
+          ajouter('rdvStudio', {
+            id: PREFIXE_RDV + r.id, clientId, clientNom, telephone, date, heure, dureeMin, debut, fin, type: genre, prixDzd,
+            versements, statut, venteId, note, importe: true, ...meta(r, date),
+          }, col, r.id);
+        } else {
+          const { produit, dateShooting, dateRemise, statut, livreLe, prixDzd, note, telephone } = fiche;
+          ajouter('shootingsStudio', {
+            id: PREFIXE_SHOOTING + r.id, clientId, clientNom, telephone, produit, dateShooting, dateRemise, prixDzd,
+            versements, statut, livreLe, venteId, note, ...meta(r, dateRemise),
+          }, col, r.id);
+        }
       });
     }
   }
+  const rdvImportes = [...C.rdvStudio.values()];
+  const chevauchements = marquerChevauchements(rdvImportes, reglStudio?.unParJour ?? false);
+  for (const c of chevauchements) avert('studio_chevauchement', 'studioBookings', c.ids[0].slice(PREFIXE_RDV.length), { jour: c.jour, avec: c.ids[1].slice(PREFIXE_RDV.length) });
+  for (const d of indexJours(rdvImportes, { uid, now })) C.rdvStudioJours.set(d.id, d);
 
   // ----------------------------------------------------------------- charges fixes
   for (const r of base.recurringExpenses ?? []) {
@@ -630,7 +717,7 @@ export function convertir(base, { now, uid, reglagesAnciens = null } = {}) {
   const delta = new Map();
   const ajouterDelta = (id, v) => delta.set(id, (delta.get(id) ?? 0) + v);
   for (const o of C.operations.values()) if (o.statut !== 'probleme') ajouterDelta(o.clientId, o.prixDzd);
-  for (const v of C.ventes.values()) ajouterDelta(v.clientId, v.prixDzd);
+  for (const v of C.ventes.values()) if (!resteVentes.has(v.id)) ajouterDelta(v.clientId, v.prixDzd);   // la dette studio créée reste une vraie dette
   for (const e of C.encaissements.values()) ajouterDelta(e.clientId, -e.montantDzd);
   for (const c of C.clients.values()) {
     c.soldeOuvertureDzd = c.soldeDzd - (delta.get(c.id) ?? 0) + 0;
@@ -638,6 +725,11 @@ export function convertir(base, { now, uid, reglagesAnciens = null } = {}) {
     const cumul = arrondisClients.get(c.id) ?? 0;
     if (Math.abs(ecartArrondi) > 0.5 || Math.abs(cumul) > 0.5) {
       avert('montant_arrondi', 'clients', c.id, { ecartUnpaid: round2(ecartArrondi), ecartLignes: round2(cumul) });
+    }
+    const resteStudio = resteParClient.get(c.id) ?? 0;
+    if (resteStudio) {
+      c.soldeDzd += resteStudio;
+      if (c.soldeDzd > 0 && !c.detteDepuis) c.detteDepuis = today;
     }
   }
 
@@ -704,10 +796,19 @@ export function convertir(base, { now, uid, reglagesAnciens = null } = {}) {
   const aImporter = {};
   for (const [nom, l] of Object.entries(collections)) aImporter[nom] = l.length;
 
+  const studio = {
+    depuis: departStudio, argentIds, lignesLues, reglagesLus: !!reglStudio,
+    resteParClient: Object.fromEntries(resteParClient),
+  };
+  const rapportStudio = {
+    depuis: departStudio, detteStudio: detteStudio === true, chevauchements, terminesNonSoldes, detteCreeeDzd, historique,
+    comparaison: comparaisonStudio(base, { collections, rapport: { ignores }, studio }),
+  };
   return {
     collections,
     reglages,
-    rapport: { aImporter, ignores, avertissements, doublonsClients, ecartsAnciens, totaux },
+    studio,
+    rapport: { aImporter, ignores, avertissements, doublonsClients, ecartsAnciens, totaux, studio: rapportStudio },
   };
 }
 

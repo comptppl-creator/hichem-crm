@@ -10,19 +10,32 @@ import { t } from '../i18n/index.js';
 import { modaleSaisie } from './clients-commun.js';
 import { formatDzd, formatUsd } from '../core/money.js';
 import { decalerMois, moisDe } from '../core/dates.js';
-import { SANS_PAGE, calculerParPage, normaliserPageId, pageDe, pageObligatoire, pagesDe, pageParDefaut } from '../core/par-page.js';
+import {
+  SANS_PAGE, ARCHIVEES, calculerParPage, normaliserPageId, pageDe, pageChoisissable, pageObligatoire, pagesDe, pagesActives, pageParDefaut,
+  predicatPage as predicatPageCore, resoudrePage,
+} from '../core/par-page.js';
 
 const dzd = (n) => C.isoler(formatDzd(n));
 const usd = (c) => C.isoler(formatUsd(c));
 /** « Nom (plateforme) » — la plateforme est traduite. */
 export const libelleOptionPage = (p) => `${p.nom} (${t(`pages.plateforme.${p.plateforme}`)})`;
-export const optionsPages = (client) => pagesDe(client).map((p) => ({ valeur: p.pageId, libelle: libelleOptionPage(p) }));
+/** Choix proposés (formulaires, rattachement) : les pages NON archivées, la valeur est la clé « plateforme:pageId » (D47). */
+export const optionsPages = (client) => pagesActives(client).map((p) => ({ valeur: p.ref, libelle: libelleOptionPage(p) }));
+
+/**
+ * Nom à afficher pour la page d'un sponsor / paiement : le nom de la page (« (archivée) » si elle l'est) ; « À rattacher » pour un
+ * ancien identifiant partagé par deux plateformes ; `sans` (« Sans page » par défaut) sinon.
+ */
+export function nomPageAffiche(client, ref, sans = t('page.sans')) {
+  const r = resoudrePage(client, ref);
+  if (r.page) return r.page.archivee ? t('page.nom_archivee', { nom: r.page.nom }) : r.page.nom;
+  return r.etat === 'ambigu' ? t('page.a_rattacher') : sans;
+}
 
 /** Texte « Page : Nom » pour une carte (null si le client n'a aucune page) ; « Sans page » si le sponsor n'en a pas. */
 export function textePageCarte(client, pageId) {
   if (!pagesDe(client).length) return null;
-  const p = pageDe(client, pageId);
-  return t('page.carte', { nom: p ? p.nom : t('page.sans') });
+  return t('page.carte', { nom: nomPageAffiche(client, pageId) });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -51,7 +64,7 @@ export function champPageSponsor({ client = null, valeur = '' } = {}) {
       const une = !!c && pageParDefaut(c);
       champ.input.replaceChildren(C.el('option', { value: '', text: t('commun.choisir') }),
         ...(deux ? optionsPages(c) : []).map((o) => C.el('option', { value: o.valeur, text: o.libelle })));
-      champ.input.value = deux && pageDe(c, choisie) ? pageDe(c, choisie).pageId : '';
+      champ.input.value = deux && pageChoisissable(c, choisie) ? pageChoisissable(c, choisie).ref : '';
       champ.erreur(null);
       champ.el.hidden = !deux;
       info.hidden = !une;
@@ -80,7 +93,7 @@ export async function rattacherAUnePage({ client, actuel = '', enregistrer } = {
       boutons: [{ libelle: t('bouton.fermer'), variante: 'discret', valeur: null }] });
     return false;
   }
-  const champ = C.champ({ nom: 'page', libelle: t('page.label'), type: 'select', requis: true, valeur: pageDe(client, actuel)?.pageId ?? '',
+  const champ = C.champ({ nom: 'page', libelle: t('page.label'), type: 'select', requis: true, valeur: pageChoisissable(client, actuel)?.ref ?? '',
     options, aide: t('page.rattacher_aide') });
   champ.input.id = 'champ-page-modif';
   return modaleSaisie({
@@ -98,7 +111,7 @@ export async function affecterAUnePage({ client, actuel = '', enregistrer } = {}
       boutons: [{ libelle: t('bouton.fermer'), variante: 'discret', valeur: null }] });
     return false;
   }
-  const champ = C.champ({ nom: 'page', libelle: t('page.label'), type: 'select', valeur: pageDe(client, actuel)?.pageId ?? '', options, aide: t('page.affecter_aide') });
+  const champ = C.champ({ nom: 'page', libelle: t('page.label'), type: 'select', valeur: pageChoisissable(client, actuel)?.ref ?? '', options, aide: t('page.affecter_aide') });
   champ.input.id = 'champ-page-affecter';
   champ.input.firstElementChild.textContent = t('page.affecter_aucune');
   return modaleSaisie({
@@ -126,23 +139,20 @@ export function champPagePaiement(client) {
  */
 export function filtrePage({ client, etat, id, surChoix, paiement = false }) {
   const options = optionsPages(client);
-  if (!options.length) return null;
+  const archivees = pagesDe(client).some((p) => p.archivee);
+  if (!options.length && !archivees) return null;
+  // Les pages archivées ne sont pas listées une à une (D47) : une seule entrée « Pages archivées » quand il y en a.
   const champ = C.champ({ nom: 'page', libelle: t('page.filtre'), type: 'select', valeur: etat.page ?? '',
-    options: [...options, { valeur: SANS_PAGE, libelle: paiement ? t('page.filtre_non_affecte') : t('page.filtre_sans') }] });
+    options: [...options, ...(archivees ? [{ valeur: ARCHIVEES, libelle: t('page.filtre_archivees') }] : []),
+      { valeur: SANS_PAGE, libelle: paiement ? t('page.filtre_non_affecte') : t('page.filtre_sans') }] });
   champ.input.id = id;
   champ.input.firstElementChild.textContent = t('page.toutes');
   champ.input.addEventListener('change', () => { etat.page = champ.input.value; surChoix(); });
   return champ.el;
 }
 
-/** Prédicat de liste selon `etat.page` ('' = tout garder). */
-export function predicatPage(client, valeur) {
-  if (!valeur) return null;
-  if (valeur === SANS_PAGE) return (x) => !pageDe(client, x.pageId);
-  const p = pageDe(client, valeur);
-  const cible = p ? p.pageId.toLowerCase() : normaliserPageId(valeur).toLowerCase();
-  return (x) => normaliserPageId(x.pageId).toLowerCase() === cible;
-}
+/** Prédicat de liste selon `etat.page` ('' = tout garder) — voir core/par-page.predicatPage (clé plateforme + pageId, D47). */
+export const predicatPage = predicatPageCore;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Onglet « Par page »
@@ -185,7 +195,11 @@ export function sectionParPage({ ctx, charger }) {
     if (!donnees) return;
     let r;
     try { r = calculerParPage({ ...donnees, mois: etat.mois }); } catch { C.vider(zone).append(C.el('p', { class: 'texte-discret', text: t('pp.erreur') })); return; }
-    const puces = [{ cle: '', libelle: t('pp.toutes') }, ...r.cartes.map((c) => ({ cle: c.pageId, libelle: c.nom })), { cle: SANS_PAGE, libelle: t('pp.sans_page') }];
+    // D47 : une page archivée reste visible (avec « (archivée) ») tant qu'elle a des sponsors ou des paiements ; sinon elle est masquée.
+    const aActivite = (c) => !!(c.nbSponsors || c.duDzd || c.depenseDzd || c.payeAffecteDzd || c.partRepartieDzd);
+    const visibles = r.cartes.filter((c) => !c.archivee || aActivite(c));
+    const nomCarte = (c) => (c.archivee ? t('page.nom_archivee', { nom: c.nom }) : c.nom);
+    const puces = [{ cle: '', libelle: t('pp.toutes') }, ...visibles.map((c) => ({ cle: c.ref, libelle: nomCarte(c) })), { cle: SANS_PAGE, libelle: t('pp.sans_page') }];
     if (!puces.some((p) => p.cle === etat.puce)) etat.puce = '';
     const zonePuces = C.el('div', { class: 'filtres', id: 'pp-puces', attrs: { role: 'group', 'aria-label': t('pp.puces') } },
       puces.map((p, i) => {
@@ -195,9 +209,9 @@ export function sectionParPage({ ctx, charger }) {
         return b;
       }));
     const cartes = [];
-    r.cartes.forEach((c, i) => {
-      if (etat.puce === '' || etat.puce === c.pageId) {
-        cartes.push(carteChiffres(c, { id: `pp-page-${i}`, titre: c.nom, sousTitre: t('pp.plateforme', { plateforme: t(`pages.plateforme.${c.plateforme}`), id: c.pageId }) }));
+    visibles.forEach((c, i) => {
+      if (etat.puce === '' || etat.puce === c.ref) {
+        cartes.push(carteChiffres(c, { id: `pp-page-${i}`, titre: nomCarte(c), sousTitre: t('pp.plateforme', { plateforme: t(`pages.plateforme.${c.plateforme}`), id: c.pageId }) }));
       }
     });
     const sansUtile = r.sansPage.nbSponsors || r.sansPage.duDzd || r.sansPage.depenseDzd || r.sansPage.payeMoisDzd || r.sansPage.resteDuDzd;

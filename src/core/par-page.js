@@ -19,15 +19,24 @@
 //   - Encaissements non affectés (sans `pageId`, ou page absente de la fiche) : répartis EN LECTURE SEULE au prorata de ce qui
 //     reste dû par page (après les encaissements affectés), plus grands restes ; jamais plus que le reste dû (l'excédent est
 //     signalé « non réparti »). Rien n'est écrit.
-// Une page de la fiche = entrée de `client.pages` ; `pageId` retrouvé sans tenir compte de la casse. Deux pages de plateformes
-// différentes qui auraient le même identifiant sont indiscernables dans un sponsor : la première de la liste est retenue.
+// Une page de la fiche = entrée de `client.pages`. D47 — CLÉ DE PAGE = plateforme + pageId :
+//   - les NOUVEAUX rattachements stockent `pageId` = « plateforme:pageId » (ex. « facebook:123 », ≤ 80 caractères, `refPage`) ;
+//   - les ANCIENS sponsors portent le `pageId` seul : si UNE seule page du client a cet identifiant, elle est retenue ; si deux
+//     plateformes le partagent, le sponsor est « à rattacher » (non attribué, compté « sans page ») — jamais d'attribution arbitraire.
+//     Migration non destructive : rien n'est réécrit tant que l'utilisateur ne rattache pas le sponsor (bouton existant).
+//   - une page ARCHIVÉE (`archivee: true`) n'est plus proposée dans les choix mais reste résolue : ses sponsors et paiements
+//     gardent leur nom (« archivée ») et ses chiffres restent dans « Par page ».
 // =============================================================================
 import { entier } from './money.js';
 import { STATUTS_REALISES } from './constants.js';
 import { clePage, normaliserPage, PLATEFORMES_PAGE } from './client-pages.js';
 
-export const MAX_PAGE_ID = 64;
+export const MAX_PAGE_ID = 64;          // identifiant d'une page dans la fiche client
+export const MAX_REF_PAGE = 80;         // clé stockée sur un sponsor / paiement : « plateforme:pageId » (≤ 10 + 64) ou ancien pageId seul
 export const SANS_PAGE = 'sans_page';
+
+export const ARCHIVEES = 'archivees';    // valeur du filtre « Pages archivées »
+const RE_REF = /^(facebook|instagram|tiktok):(.+)$/i;
 
 const liste = (v) => (Array.isArray(v) ? v : []);
 const estRecap = (op) => typeof op?.id === 'string' && /^ope_so_/.test(op.id);
@@ -45,7 +54,13 @@ export function champPageId(v) {
 
 const cle = (v) => normaliserPageId(v).toLowerCase();
 
-/** Pages valides de la fiche du client (entrées bien formées, sans doublon plateforme + identifiant), dans l'ordre de la fiche. */
+/** Clé stockée d'une page : « plateforme:pageId » (casse du pageId conservée). */
+export const refPage = (p) => `${p?.plateforme}:${normaliserPageId(p?.pageId)}`;
+
+/**
+ * Pages valides de la fiche du client (entrées bien formées, sans doublon plateforme + identifiant), dans l'ordre de la fiche.
+ * Chaque page : { ref, pageId, plateforme, nom, principale, archivee, archiveeLe }. `ref` est la clé à stocker sur un sponsor.
+ */
 export function pagesDe(client) {
   const vues = new Set();
   const r = [];
@@ -55,32 +70,56 @@ export function pagesDe(client) {
     const k = clePage(p);
     if (vues.has(k)) continue;
     vues.add(k);
-    r.push({ pageId: p.pageId, plateforme: p.plateforme, nom: p.nom || p.pageId, principale: p.principale === true });
+    r.push({ ref: refPage(p), pageId: p.pageId, plateforme: p.plateforme, nom: p.nom || p.pageId,
+      principale: p.principale === true && p.archivee !== true, archivee: p.archivee === true, archiveeLe: p.archiveeLe ?? null });
   }
   return r;
 }
 
-/** La page de la fiche désignée par `pageId` (casse et espaces ignorés), sinon null. */
-export function pageDe(client, pageId) {
-  const k = cle(pageId);
-  if (!k) return null;
-  return pagesDe(client).find((p) => p.pageId.toLowerCase() === k) ?? null;
+/** Pages que l'on peut CHOISIR (non archivées) : formulaires, rattachement, filtres par défaut. */
+export const pagesActives = (client) => pagesDe(client).filter((p) => !p.archivee);
+
+/**
+ * Retrouve la page désignée par `ref` : « plateforme:pageId » (exact, casse ignorée) ou ancien `pageId` seul.
+ * → { etat: 'vide' | 'ok' | 'ambigu' | 'inconnue', page }
+ *   ambigu = ancien pageId partagé par deux plateformes du client (à rattacher) ; inconnue = absent de la fiche.
+ */
+export function resoudrePage(client, ref) {
+  const k = cle(ref);
+  if (!k) return { etat: 'vide', page: null };
+  const pages = pagesDe(client);
+  if (RE_REF.test(k)) {
+    const p = pages.find((x) => x.ref.toLowerCase() === k);
+    if (p) return { etat: 'ok', page: p };
+  }
+  const m = pages.filter((x) => x.pageId.toLowerCase() === k);
+  if (m.length === 1) return { etat: 'ok', page: m[0] };
+  return { etat: m.length > 1 ? 'ambigu' : 'inconnue', page: null };
 }
 
-/** Le formulaire exige une page dès que le client en a deux ou plus. */
-export const pageObligatoire = (client) => pagesDe(client).length >= 2;
-/** Client à UNE seule page : elle est posée automatiquement. Sinon null. */
+/** La page de la fiche désignée par `ref` (archivée comprise), sinon null (vide, inconnue ou ambiguë). */
+export const pageDe = (client, ref) => resoudrePage(client, ref).page;
+/** Idem, mais seulement si elle peut encore être CHOISIE (non archivée). */
+export function pageChoisissable(client, ref) {
+  const p = pageDe(client, ref);
+  return p && !p.archivee ? p : null;
+}
+
+/** Le formulaire exige une page dès que le client a deux pages (non archivées) ou plus. */
+export const pageObligatoire = (client) => pagesActives(client).length >= 2;
+/** Client à UNE seule page non archivée : sa clé est posée automatiquement. Sinon null. */
 export function pageParDefaut(client) {
-  const l = pagesDe(client);
-  return l.length === 1 ? l[0].pageId : null;
+  const l = pagesActives(client);
+  return l.length === 1 ? l[0].ref : null;
 }
 /** « Nom (plateforme) » — texte brut ; l'appelant le traduit si besoin. */
 export const libellePage = (p) => `${p?.nom ?? ''} (${p?.plateforme ?? ''})`;
 
 /**
  * Valide la page choisie pour un sponsor (création). Garanti par l'APPLICATION (les règles Firestore ne savent pas lire la liste
- * des pages du client) : la page appartient à `client.pages` ; obligatoire si le client a ≥ 2 pages, sauf `facultatif`
- * (proposition de l'assistante, ancien historique : « sans page » toléré, rattachable ensuite).
+ * des pages du client) : la page appartient à `client.pages` ET n'est pas archivée ; obligatoire si le client a ≥ 2 pages
+ * actives, sauf `facultatif` (proposition de l'assistante, ancien historique : « sans page » toléré, rattachable ensuite).
+ * `pageId` = « plateforme:pageId » ou l'ancien pageId seul (accepté s'il ne désigne qu'une page ; ambigu → refusé).
  * → { ok, erreurs: [{ champ: 'pageId', code: 'requis' | 'trop_long' | 'valeur_inconnue' }] }
  */
 export function validerPageSponsor(client, pageId, { facultatif = false } = {}) {
@@ -91,8 +130,18 @@ export function validerPageSponsor(client, pageId, { facultatif = false } = {}) 
   if (typeof pageId !== 'string') return erreur('valeur_inconnue');
   const p = normaliserPageId(pageId);
   if (p === '') return pageObligatoire(client) && !facultatif ? erreur('requis') : { ok: true, erreurs: [] };
-  if (p.length > MAX_PAGE_ID) return erreur('trop_long');
-  return pageDe(client, p) ? { ok: true, erreurs: [] } : erreur('valeur_inconnue');
+  if (p.length > MAX_REF_PAGE) return erreur('trop_long');
+  return pageChoisissable(client, p) ? { ok: true, erreurs: [] } : erreur('valeur_inconnue');
+}
+
+/** Prédicat de liste selon le filtre Page ('' = tout garder) : une clé de page, SANS_PAGE (non attribué, ambigus compris) ou ARCHIVEES. */
+export function predicatPage(client, valeur) {
+  if (!valeur) return null;
+  if (valeur === SANS_PAGE) return (x) => !pageDe(client, x?.pageId);
+  if (valeur === ARCHIVEES) return (x) => pageDe(client, x?.pageId)?.archivee === true;
+  const p = pageDe(client, valeur);
+  const cible = p ? p.ref.toLowerCase() : null;
+  return (x) => (cible ? pageDe(client, x?.pageId)?.ref.toLowerCase() === cible : false);
 }
 
 /**
@@ -138,11 +187,11 @@ const vide = (extra = {}) => ({
 export function calculerParPage({ client = null, operations = [], sponsorsOuverts = [], lignes = [], encaissements = [], mois = '' } = {}) {
   const pages = pagesDe(client);
   const seau = new Map();                       // clé de page (minuscule) ou SANS_PAGE → compteurs
-  for (const p of pages) seau.set(p.pageId.toLowerCase(), vide({ ...p }));
-  const sans = vide({ pageId: null, plateforme: null, nom: null, principale: false, sansPage: true });
+  for (const p of pages) seau.set(p.ref.toLowerCase(), vide({ ...p }));
+  const sans = vide({ ref: null, pageId: null, plateforme: null, nom: null, principale: false, sansPage: true });
   const clientId = client?.id;
   const deCeClient = (x) => !!x && (clientId === undefined || x.clientId === clientId);
-  const seauDe = (pageId) => seau.get(cle(pageId)) ?? sans;
+  const seauDe = (ref) => { const p = pageDe(client, ref); return (p && seau.get(p.ref.toLowerCase())) || sans; };
   const dansMois = (jour) => typeof jour === 'string' && mois !== '' && jour.slice(0, 7) === mois;
   const sponsorsDuMois = new Map();             // seau → ensemble de sponsors ayant dépensé dans le mois
 
@@ -185,7 +234,8 @@ export function calculerParPage({ client = null, operations = [], sponsorsOuvert
   for (const e of liste(encaissements)) {
     if (!deCeClient(e)) continue;
     const m = entier(e.montantDzd);
-    const s = seau.get(cle(e.pageId));
+    const p = pageDe(client, e.pageId);
+    const s = p ? seau.get(p.ref.toLowerCase()) : null;
     if (s) {
       s.payeAffecteDzd += m;
       if (dansMois(e.date)) s.payeAffecteMoisDzd += m;
@@ -207,7 +257,7 @@ export function calculerParPage({ client = null, operations = [], sponsorsOuvert
     s.resteDuDzd = s.duDzd - s.payeAffecteDzd - s.partRepartieDzd;
   });
 
-  const total = vide({ pageId: null, plateforme: null, nom: null, principale: false, total: true });
+  const total = vide({ ref: null, pageId: null, plateforme: null, nom: null, principale: false, total: true });
   for (const s of tous) for (const k of Object.keys(total)) if (typeof total[k] === 'number') total[k] += s[k];
   const repartiDzd = global.parts.reduce((a, b) => a + b, 0);
   return {
