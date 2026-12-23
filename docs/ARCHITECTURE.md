@@ -410,6 +410,7 @@ Id **déterministe** (un seul document par sponsor et par jour : deux onglets ne
 | propositionsAssistant (lot 24) | admin ; assistant : un id **inexistant** seulement | **assistant** (lot : audit + compteur +1, payload exact, plafond 200) | admin : `a_valider` → `validee` / `refusee` (vraie écriture au même id exigée / absente), état final figé | — (personne) |
 | compteursAssistant, auditAssistant (lot 24) | compteur : admin + assistant ; audit : **admin seul** | compteur : assistant (+1 avec une nouvelle proposition) ou admin ; audit : création seule, cohérente avec la proposition | compteur : admin (recalage) ; audit : — | — |
 | paieAssistant (lot 24) | admin + assistant ; **jamais l'équipe** | admin (11 champs exacts) | admin | admin |
+| bilansJour (lot Fin de journée, D41) | admin ; assistant ; l'employé : `get` de SON document seulement (jamais en liste) | **équipe** (pas l'admin ni l'assistant) : son document du jour, id `{uid}_{jour d'Alger}`, champs exacts, horodatage serveur | le même employé, le même jour seulement | — (jamais) |
 | journal | admin | équipe (uid = soi) | — | — |
 | imports | admin | admin | admin | admin |
 
@@ -1853,3 +1854,27 @@ Unit : `tests/unit/client-pages.test.js` (14), `propositions.test.js` (+5 : payl
 - **Révoquer** : supprimer le secret GitHub ET la clé (ou le compte de service) dans Google Cloud ; le workflow échouera proprement.
 - **Risque assumé** : une règle fautive que les tests laissent passer est publiée en ligne automatiquement (avant : republication à la main). Mitigation : les tests de règles sont bloquants ; la clé n'a que le droit de publier des règles ; pour revenir en arrière, `git revert` du fichier (le push suivant republie).
 - **Non vérifié** : l'environnement de développement ne peut joindre ni Firebase ni GitHub Actions ; le workflow n'a jamais tourné. Premier essai : bouton « Run workflow » dans l'onglet Actions.
+
+## 34. Fin de journée : bilan des tâches du jour (décision D41)
+
+**But** : en fin de journée, chaque employé passe en revue SES tâches de « Mon tableau du jour » (§24 : fins dans ≤ 2 jours, relances, liens à confirmer, rappels) et marque chacune **« Fait »** ou **« Reporté à demain »** (raison facultative ≤ 140 caractères) ; ce qui n'est pas marqué est « non traité ». Rien de bloquant, aucun calcul d'argent, aucune suppression. Calcul **à l'ouverture** (plan gratuit : aucune tâche de fond).
+
+### Logique pure (`src/core/bilan-jour.js`, `tests/unit/bilan-jour.test.js`, 19 tests)
+`tachesDuBilan(tableau)` (aplatit les groupes, clé = `id` de la ligne du tableau, ≤ 60 ; le surplus est compté et signalé), `construireEntrees(taches, marques)` (non marqué → `non_traite` ; la raison ne vaut que pour `reporte`), `encoderLignes`/`decoderLignes`, `validerEntrees`, `fusionnerEntrees` (une remise à jour du jour garde les entrées dont la tâche a disparu du tableau), `resumeParPersonne(bilans, {equipe})` (une ligne par personne, tri par nom ; membre sans bilan → `aBilan:false`), `partiesResume` (« 6 faits, 2 reportés, 1 non traité » : seuls les nombres non nuls), `cleReportees`, `annoterTableau` (copie du tableau avec `reporteeHier`/`raisonReport`/`faitAujourdhui`, aucune ligne retirée), `joursChoix` (aujourd'hui + 6 jours), `jourPrecedent`.
+**Report** : une tâche « reportée » n'est pas recopiée ; elle réapparaît le lendemain parce que « Mon tableau du jour » la recalcule, et la ligne porte le badge **« Reportée hier »** (+ la raison) si la veille l'a marquée `reporte`. Si la tâche n'existe plus dans le tableau (ex. client payé), elle ne réapparaît pas (assumé).
+
+### Persistance — NOUVELLE collection, règles changées
+Aucune collection existante n'est à la fois écrivable par l'employé pour lui-même et lisible par l'admin (`alertes` mélangerait bilans et alertes ; `journal` est une trace d'audit) : création de **`bilansJour/{uid}_{AAAA-MM-JJ}`** (jour d'Alger).
+- Champs exacts : `uid`, `nom` (≤ 60), `jour`, `lignes`, `majLe` (== `request.time`).
+- `lignes` = **texte**, une entrée par ligne `cle~etat~titre~raison` (`etat` fait|reporte|non_traite, titre ≤ 80, raison ≤ 140, ≤ 60 lignes, ≤ 24 000 caractères). Écart assumé avec « une liste » : les règles ne parcourent pas une liste ; une seule expression régulière + `split('\n').size() <= 60` borne tout (une liste de 60 maps dépasserait le budget). `titre` (non demandé au départ) permet à l'admin de lire le détail. `~` et retours à la ligne sont retirés des textes par l'application.
+- Écriture : rôle **`equipe` seulement** (ni admin, ni assistant) ; création et remise à jour de SON document du JOUR seulement (le jour doit être celui d'Alger de `request.time` : un jour passé est figé) ; **jamais de suppression**. Lecture : soi-même (`get`), admin et assistant (`get` + liste, lot 29). Budget : ~30 expressions (limite 1000).
+- Lectures : l'employé lit 2 documents (hier, aujourd'hui) à l'ouverture de l'accueil, jamais bloquant (erreur → rien) ; l'admin lit `where jour == choisi` (≤ 100) + la liste des comptes (pour « bilan non fait », seulement pour aujourd'hui).
+
+### Écrans (`src/ui/bilan-jour.js`, `src/ui/mon-tableau.js`, `src/ui/aujourdhui.js`)
+- **Employé** : bouton « Terminer ma journée » (`#fin-ouvrir`, sous Mon tableau du jour, absent s'il n'y a aucune tâche et pour l'admin) → panneau : une ligne par tâche, deux boutons « Fait » / « Reporté à demain » (`aria-pressed`, un second toucher annule), champ raison (≤ 140) pour « reporté », compteur en direct, « Enregistrer mon bilan ». Liste avec la pagination EXISTANTE (`listePaginee`, 7 puis « Voir plus » : un autre lot la remplacera). Rouvrir le même jour recharge le bilan et permet de le modifier.
+- **Admin** : carte « Fin de journée » (`#fin-journee-admin`) sur **Aujourd'hui** (c'est là que vit le suivi de l'équipe ; la Supervision ne contient aucun suivi par employé), sélecteur du jour (7 derniers), une ligne par personne « Douaa : 6 faits, 2 reportés, 1 non traité », détail au toucher (titre, état, raison), « bilan non fait » pour les comptes équipe actifs sans document (aujourd'hui seulement). Tout en `textContent`, boutons ≥ 48 px, 390 px, fr + ar (`fin.*`).
+
+### Tests
+Unit `bilan-jour.test.js` (19) ; règles `tests/rules/bilans-jour.test.mjs` (8 : 0/3/60 lignes, maximum de longueur, 61 lignes, raison 141, titre 81, états/clés invalides, champs, horodatage client, jours hier/demain, jour passé figé, rôles, suppression, lecture) + lignes ajoutées à `matrice.test.mjs` et `assistant-lecture.test.mjs` (couverture) ; e2e ciblé `tests/e2e/ui-fin-de-journee.test.mjs` (2 : employé et admin, 390 px, arabe). `npm run test:e2e` complet non lancé.
+
+⚠ **`firestore.rules` modifié : à republier** (nouveau bloc `bilansJour`). `firestore.indexes.json` inchangé (égalités seulement).

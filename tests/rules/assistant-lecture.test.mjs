@@ -39,6 +39,8 @@ const COLLECTIONS = [
   ['trackingPublic', 'Zx9Zx9Zx9Zx9Zx9Zx9Zx9Zx9', { equipeGet: true, equipeList: false, adminGet: true, adminList: false }],
   ['trackingLiens', 'c1', { equipeGet: true, equipeList: false, adminGet: true, adminList: true }],
   ['demandesActualisation', 'c1_2027-01-01', E],
+  // D41 : l'employé ne lit (get) que SON bilan (id = son uid + jour : testé dans bilans-jour.test.mjs) ; ici l'id (préfixé l29_) n'est pas le sien ; jamais en liste.
+  ['bilansJour', 'x_2027-01-01', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   ['propositionsAssistant', 'pa_x1', A],
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],

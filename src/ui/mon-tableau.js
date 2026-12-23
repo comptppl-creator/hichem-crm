@@ -32,9 +32,12 @@ function texteLigne(g, l) {
 function groupe(ctx, g, getMetier, recharger) {
   const zone = C.el('div', { class: 'tableau-lignes' });
   const lignes = g.lignes.map((l) => {
-    const { titre, detail } = texteLigne(g, l);
+    const { titre, detail: det } = texteLigne(g, l);
+    // Fin de journée (D41) : « reportée hier » (avec la raison) et « fait aujourd'hui », sans retirer la ligne.
+    const detail = l.reporteeHier && l.raisonReport ? `${det} · ${t('fin.raison_detail', { raison: l.raisonReport })}` : det;
+    const marque = l.reporteeHier ? C.badge(t('fin.badge.reportee_hier'), 'alerte') : (l.faitAujourdhui ? C.badge(t('fin.badge.fait'), 'succes') : null);
     return C.ligneCliquable({
-      titre, detail, ton: l.type === 'rappels' && l.niveau === 'urgent' ? 'danger' : TONS[g.type], lien: l.lien, id: `tableau-${l.id.replace(/[^A-Za-z0-9_-]/g, '_')}`,
+      titre, detail, badge: marque, ton: l.type === 'rappels' && l.niveau === 'urgent' ? 'danger' : TONS[g.type], lien: l.lien, id: `tableau-${l.id.replace(/[^A-Za-z0-9_-]/g, '_')}`,
       action: g.type === 'relances' && l.client ? { libelle: t('bouton.relancer'), variante: 'secondaire',
         onClick: async () => { if (await relancerClient(ctx, l.client, getMetier())) await recharger(); } } : null,
     });
@@ -53,11 +56,11 @@ function groupe(ctx, g, getMetier, recharger) {
     C.el('h3', { class: 'tableau-groupe-titre', text: t(`tableau.groupe.${g.type}`, { n: g.total }) }), zone);
 }
 
-export function sectionMonTableau(ctx, tableau, { metier, recharger } = {}) {
+export function sectionMonTableau(ctx, tableau, { metier, recharger, bilan = null } = {}) {
   return C.carte({
     id: 'mon-tableau', titre: t(ctx.estAdmin ? 'tableau.titre_admin' : 'tableau.titre'),
     enfants: tableau.groupes.length === 0
       ? [C.etatVide({ titre: t('tableau.vide'), texte: t('tableau.vide_detail'), icone: 'check' })]
-      : tableau.groupes.map((g) => groupe(ctx, g, metier, recharger)),
+      : [...tableau.groupes.map((g) => groupe(ctx, g, metier, recharger)), bilan].filter(Boolean),
   });
 }

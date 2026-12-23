@@ -702,3 +702,16 @@ select[size] { height: auto; }
 .phrase-question { font-weight: 600; }
 .phrase-candidats { display: flex; flex-wrap: wrap; gap: 8px; }
 .phrase-candidats .btn { min-height: 48px; max-width: 100%; }
+
+/* Fin de journée (D41) */
+.fin-bloc { margin-top: var(--esp-3, 16px); }
+.fin-panneau { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.fin-panneau[hidden], .fin-detail[hidden] { display: none; }
+.fin-ligne { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-bottom: 1px solid rgba(15, 23, 42, .1); }
+.fin-titre { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.fin-boutons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fin-compteur { margin: 0; font-weight: 700; }
+.fin-ligne-admin { min-height: 48px; width: 100%; text-align: start; background: none; border: 0; cursor: pointer; font: inherit; color: inherit; }
+.fin-detail { padding: 4px 12px 12px; }
+.fin-detail-ligne { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; }
+.fin-detail-titre { overflow-wrap: anywhere; }

@@ -138,7 +138,7 @@ for (const [col, rolesBruts] of [['operations', E], ['clients', E], ['contratsPa
   ['sponsorsOuverts', E], ['lignesSponsorOuvert', E], ['rdvStudio', E], ['rdvStudioJours', E], ['shootingsStudio', E],
   ['studioReglages', E], ['offres', E], ['pixels', E], ['pubPaiements', E], ['depenses', E], ['ventes', E], ['achatsUsd', E],
   ['mouvementsCaisse', E], ['comptesPub', E], ['services', E], ['reclamations', E], ['tachesPerf', E], ['absences', E],
-  ['demandesActualisation', EA], ['trackingPublic', AUCUN]]) {
+  ['demandesActualisation', EA], ['bilansJour', A], ['trackingPublic', AUCUN]]) {
   const roles = avecAssistant(rolesBruts);
   for (const role of ROLES) {
     test(`${col} — requête par ${role} : ${roles.includes(role) ? 'autorisée' : 'refusée'}`, async () => {

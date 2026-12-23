@@ -1339,6 +1339,35 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // bilansJour/{uid}_{AAAA-MM-JJ} — « Fin de journée » (ARCHITECTURE §34, décision D41). Contrat : src/core/bilan-jour.js.
+    //  - Un employé (rôle « equipe ») crée / remet à jour SEULEMENT son document du JOUR (id = son uid + le jour d'Alger de
+    //    request.time ; un jour passé ne se modifie plus), jamais celui d'un autre, jamais de suppression, pour personne.
+    //  - Champs exacts : uid, nom (≤ 60), jour, lignes, majLe == request.time (horodatage serveur).
+    //  - `lignes` = texte, une entrée par ligne « cle~etat~titre~raison » (etat fait|reporte|non_traite, titre ≤ 80, raison ≤ 140,
+    //    ≤ 60 lignes, ≤ 24000 caractères) : les règles ne parcourent pas une liste, une expression régulière borne tout le texte.
+    //  - Lecture : soi-même (get seulement), l'admin et l'assistant (get + liste). Aucun calcul d'argent. ~30 expressions.
+    // =====================================================================
+    function CHAMPS_BILAN() { return ['uid', 'nom', 'jour', 'lignes', 'majLe']; }
+    function bilanValide(id, d) {
+      return d.keys().hasOnly(CHAMPS_BILAN()) && d.keys().hasAll(CHAMPS_BILAN())
+          && d.uid == request.auth.uid && estJour(d.jour) && id == d.uid + '_' + d.jour
+          && jourDe(request.time.toMillis(), d.jour)
+          && texte(d.nom, 60)
+          && d.lignes is string && d.lignes.size() <= 24000
+          && d.lignes.matches('([a-z]{3,12}:[A-Za-z0-9_.:-]{1,120}~(fait|reporte|non_traite)~[^~\n]{0,80}~[^~\n]{0,140}\n)*')
+          && d.lignes.split('\n').size() <= 60
+          && d.majLe == request.time;
+    }
+    match /bilansJour/{id} {
+      allow get: if estAdmin() || estAssistant()
+                 || (roleActif() == 'equipe' && id.matches(request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}'));
+      allow list: if estAdmin() || estAssistant();
+      allow create: if roleActif() == 'equipe' && bilanValide(id, nouv());
+      allow update: if roleActif() == 'equipe' && anc().uid == request.auth.uid && bilanValide(id, nouv());
+      allow delete: if false;
+    }
+
+    // =====================================================================
     // Lot 24 (D27) — saisie par le compte « assistant » en CRÉATION SEULE, « à valider » par l'admin.
     // Contrat miroir : src/core/propositions.js. Guide de l'agent : hors dépôt.
     //  - propositionsAssistant/pa_{cle} : l'assistant CRÉE (frais, encaissement, sponsor, paie, achat_usd [lot 35], client_pages [D38 : cible = le client, refId = clientId]), jamais ne modifie ni ne

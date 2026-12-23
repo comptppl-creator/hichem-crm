@@ -21,6 +21,8 @@ import { boutonAlertes, ligneAlertesUrgentes } from './alertes.js';
 import { alertesStudio, tacheStudio } from '../core/studio.js';
 import { sectionMonTableau } from './mon-tableau.js';
 import { tableauDuJour } from '../core/mon-tableau.js';
+import { annoterTableau } from '../core/bilan-jour.js';
+import { blocTerminerJournee, carteFinDeJournee } from './bilan-jour.js';
 
 const ACTIONS = {
   passation: { libelle: 'bouton.passation', ton: 'alerte' },
@@ -68,6 +70,10 @@ export async function afficher(conteneur, ctx) {
         comptesPub: d.comptesPub, reglages: ctx.reglages, aDecider });
       const tableau = tableauDuJour({ today, membre: ctx.session.membre ?? null, uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin,
         operations: d.operations, clients: d.clients, alertes: await rappels, reglages: ctx.reglages });
+      // Fin de journée (D41) : 2 lectures d'un document chacune (hier, aujourd'hui) pour l'employé seulement ; jamais bloquant.
+      const bilans = ctx.estAdmin ? { hier: null, aujourdhui: null }
+        : await import('../data/bilans-jour.js').then((M) => M.lireBilansProches(ctx.session?.uid ?? null, today)).catch(() => ({ hier: null, aujourdhui: null }));
+      const tableauJour = annoterTableau(tableau, bilans);
       const nbUrgentes = await (await import('../data/alertes.js')).nbAlertesUrgentes({ today, now, d, reglages: ctx.reglages });
       if (!actif) return;
       const taches = aFaire({ now, today, membre: ctx.session.membre ?? null, operations: d.operations, clients: d.clients,
@@ -81,7 +87,9 @@ export async function afficher(conteneur, ctx) {
         boutonNouveau(),
         boutonAlertes(nbUrgentes),
         sectionChiffres(ctx, chiffres),
-        sectionMonTableau(ctx, tableau, { metier: () => metier, recharger: charger }),
+        sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger,
+          bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
+        ctx.estAdmin ? carteFinDeJournee(ctx) : null,
         ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d) : null,
         sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
         sectionDetails(ctx, chiffres, d, now),
