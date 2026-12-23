@@ -1,0 +1,158 @@
+{
+ "clients": [
+  {
+   "id": "cl_zinnia",
+   "name": "Atelier Zinnia",
+   "phone": "0555 00 00 01",
+   "unpaid": 30000,
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "cl_lilas",
+   "name": "Boutique Lilas",
+   "phone": "0555 00 00 02",
+   "unpaid": -5000,
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "cl_mimosa",
+   "name": "Café Mimosa",
+   "phone": "0555 00 00 03",
+   "unpaid": 12000,
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "cl_pivoine1",
+   "name": "Duo Pivoine",
+   "unpaid": 1000,
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "cl_pivoine2",
+   "name": "duo  pivoine",
+   "unpaid": 2000,
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "cl_tulipe",
+   "name": "Éclat Tulipe",
+   "unpaid": 7000,
+   "createdAt": 1796115600000
+  }
+ ],
+ "offers": [
+  {
+   "id": "of1",
+   "name": "Pack test",
+   "priceDzd": 10000,
+   "price": 40,
+   "createdAt": 1796115600000
+  }
+ ],
+ "transactions": [
+  {
+   "id": "tx_z1",
+   "clientId": "cl_zinnia",
+   "clientName": "Atelier Zinnia",
+   "offerId": "of1",
+   "priceDzd": 30000,
+   "amount": 100,
+   "paid": false,
+   "status": "active",
+   "date": "2026-12-01",
+   "buyRate": 250,
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "tx_m1",
+   "clientId": "cl_mimosa",
+   "clientName": "Café Mimosa",
+   "offerId": "of1",
+   "priceDzd": 8000,
+   "amount": 30,
+   "paid": true,
+   "paidAccount": "liquide",
+   "status": "active",
+   "date": "2026-12-02",
+   "buyRate": 250,
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "tx_m2",
+   "clientId": "cl_mimosa",
+   "clientName": "Café Mimosa",
+   "offerId": "of1",
+   "priceDzd": 16000,
+   "amount": 60,
+   "paid": false,
+   "status": "active",
+   "date": "2026-12-03",
+   "buyRate": 250,
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "tx_t1",
+   "clientId": "cl_tulipe",
+   "clientName": "Éclat Tulipe",
+   "offerId": "of1",
+   "priceDzd": 7000,
+   "amount": 25,
+   "paid": false,
+   "status": "active",
+   "date": "2026-12-03",
+   "buyRate": 250,
+   "createdAt": 1796115600000
+  }
+ ],
+ "payments": [
+  {
+   "id": "pay_m1",
+   "clientId": "cl_mimosa",
+   "clientName": "Café Mimosa",
+   "date": "2026-12-10",
+   "amount": 4000,
+   "method": "BaridiMob",
+   "createdAt": 1796115600000
+  },
+  {
+   "id": "pay_l1",
+   "clientId": "cl_lilas",
+   "clientName": "Boutique Lilas",
+   "date": "2026-12-10",
+   "amount": 5000,
+   "method": "liquide",
+   "createdAt": 1796115600000
+  }
+ ],
+ "globalConfig": {
+  "rates": {
+   "buy": 250,
+   "sell": 357
+  },
+  "ext": {
+   "studioBookings": [
+    {
+     "id": "rdv_m1",
+     "clientName": "Café Mimosa",
+     "phone": "0555 00 00 03",
+     "date": "2026-12-12",
+     "start": "10:00",
+     "price": 6000,
+     "status": "Terminé",
+     "payments": [
+      {
+       "amount": 3000,
+       "date": "2026-12-12",
+       "account": "liquide"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "manualBalances": {
+  "liquide": 0,
+  "baridimob": 0,
+  "usdt": 0
+ }
+}

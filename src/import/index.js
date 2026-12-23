@@ -14,6 +14,9 @@ import { nettoyer, estObjet, msValide, sansSensibles } from './nettoyer.js';
 import { anciennesCaisses, ouvertureDepuisAnciennes } from './ancien-calcul.js';
 import { convertir, CREE_LE_INCONNU } from './convertir.js';
 import { evaluerStudio, texteStudio } from './studio.js';
+import {
+  apparier, idsExclus, preparerBaseAncienne, filtrerOriginauxN, appliquerSoldes, totauxSoldes, rapportCorrections, detailsLocaux,
+} from './corrections.js';
 
 /** Taille maximale acceptée (caractères) : au-delà, le navigateur risque de geler. */
 export const TAILLE_MAX = 300 * 1024 * 1024;
@@ -59,6 +62,7 @@ export const LIBELLES_RAISONS = {
   sans_id: 'document sans identifiant',
   todo_validee: 'to-do déjà validée (la vente est déjà présente)',
   doublon_id: 'doublon (même identifiant, le plus récent est gardé)',
+  exclu_correction: 'exclu par correction (fichier de corrections)',
   paie_planifiee: 'paie planifiée mais non payée',
   montant_invalide: 'montant invalide (nul, négatif ou trop grand)',
   frais_paie_lie: 'frais lié à un salaire (repris depuis la paie)',
@@ -85,6 +89,16 @@ export const LIBELLES_AVERTISSEMENTS = {
   studio_duree_corrigee: 'durée de rendez-vous corrigée',
   studio_dates_inversees: 'shooting : date de shooting après la remise (ignorée)',
   studio_chevauchement: 'rendez-vous qui se chevauchent dans l\'ancien CRM (importés quand même, marqués)',
+};
+
+export const LIBELLES_ACTIONS_CORRECTION = {
+  dette_zero: 'dette à zéro', exclure: 'client exclu', solde_final: 'solde final imposé', garder: 'gardé tel quel (confirmé)',
+};
+export const LIBELLES_RAISONS_CORRECTION = {
+  introuvable: 'correction non appliquée : client introuvable',
+  ambigue: 'correction non appliquée : plusieurs clients portent ce nom (ambigu)',
+  invalide: 'correction non appliquée : entrée invalide',
+  deja_corrige: 'correction non appliquée : ce client a déjà une correction plus haut dans le fichier',
 };
 
 const NBSP = '\u00A0';
@@ -152,7 +166,7 @@ function assainir(v, profondeur = 0) {
 // Format N (notre propre sauvegarde)
 // ---------------------------------------------------------------------------
 
-function preparerN(donnees, { now, uid }) {
+function preparerN(donnees, { now, uid, corrections = null }) {
   const ignores = [];
   const avertissements = [];
   const lu = {};
@@ -191,20 +205,33 @@ function preparerN(donnees, { now, uid }) {
     originaux[nom] = [...parId.values()];
   }
 
-  // Caisses : solde au moment de la restauration (ouverture de la sauvegarde + mouvements depuis `depuis`).
+  // Corrections par client (§42) : exclusion avant tout calcul (caisses incluses), soldes plus bas.
+  const ouvertureDe = (orig) => {
+    const today0 = jourDe(now);
+    const caissesSauvees = estObjet(reglagesDoc?.caisses) ? reglagesDoc.caisses : {};
+    const depuisSauve = estJour(caissesSauvees.depuis) ? caissesSauvees.depuis : null;
+    const lignes = lignesCaisse({
+      encaissements: orig.encaissements ?? [], depenses: orig.depenses ?? [], achatsUsd: orig.achatsUsd ?? [],
+      operations: orig.operations ?? [], mouvementsCaisse: orig.mouvementsCaisse ?? [],
+    }, { depuis: depuisSauve });
+    const sd = soldesCaisses(ouvertureDepuisReglages({
+      liquideDzd: Number.isSafeInteger(caissesSauvees.liquideDzd) ? caissesSauvees.liquideDzd : 0,
+      baridimobDzd: Number.isSafeInteger(caissesSauvees.baridimobDzd) ? caissesSauvees.baridimobDzd : 0,
+      usdtCents: Number.isSafeInteger(caissesSauvees.usdtCents) ? caissesSauvees.usdtCents : 0,
+    }), lignes);
+    return { depuis: today0, liquideDzd: sd.liquide, baridimobDzd: sd.baridimob, usdtCents: sd.usdt };
+  };
   const today = jourDe(now);
-  const caissesSauvees = estObjet(reglagesDoc?.caisses) ? reglagesDoc.caisses : {};
-  const depuisSauve = estJour(caissesSauvees.depuis) ? caissesSauvees.depuis : null;
-  const lignes = lignesCaisse({
-    encaissements: originaux.encaissements ?? [], depenses: originaux.depenses ?? [], achatsUsd: originaux.achatsUsd ?? [],
-    operations: originaux.operations ?? [], mouvementsCaisse: originaux.mouvementsCaisse ?? [],
-  }, { depuis: depuisSauve });
-  const s = soldesCaisses(ouvertureDepuisReglages({
-    liquideDzd: Number.isSafeInteger(caissesSauvees.liquideDzd) ? caissesSauvees.liquideDzd : 0,
-    baridimobDzd: Number.isSafeInteger(caissesSauvees.baridimobDzd) ? caissesSauvees.baridimobDzd : 0,
-    usdtCents: Number.isSafeInteger(caissesSauvees.usdtCents) ? caissesSauvees.usdtCents : 0,
-  }), lignes);
-  const ouvertureCaisses = { depuis: today, liquideDzd: s.liquide, baridimobDzd: s.baridimob, usdtCents: s.usdt };
+  const avantCorr = { caisses: ouvertureDe(originaux), soldes: soldesClients(originaux.clients ?? [], originaux.operations ?? [], originaux.ventes ?? [], originaux.encaissements ?? []) };
+  let corr = null;
+  if (Array.isArray(corrections) && corrections.length) {
+    const lignes = apparier(corrections, (originaux.clients ?? []).map((c) => ({ id: c.id, nom: String(c.nom ?? '') })));
+    const f = filtrerOriginauxN(originaux, idsExclus(lignes));
+    for (const [nom, l] of Object.entries(f.originaux)) originaux[nom] = l;
+    ignores.push(...f.ignores);
+    corr = { lignes, exclus: f.exclus };
+  }
+  const ouvertureCaisses = ouvertureDe(originaux);
 
   // Documents restaurés : marqués « import » (hors caisses, déjà comprises dans l'ouverture) et
   // réattribués au compte qui restaure (les règles l'exigent).
@@ -236,6 +263,19 @@ function preparerN(donnees, { now, uid }) {
   // Contrôle du cache de solde (information) : écart entre soldeDzd sauvé et recalcul.
   const clients = collections.clients ?? [];
   const recalc = soldesClients(clients, collections.operations ?? [], collections.ventes ?? [], collections.encaissements ?? []);
+  if (corr) {
+    const totauxAvant = totauxSoldes([...avantCorr.soldes.values()]);
+    appliquerSoldes(corr.lignes, {
+      docs: new Map(clients.map((c) => [c.id, c])),
+      soldeAvant: (id) => avantCorr.soldes.get(id) ?? 0,
+      soldeActuel: (id) => recalc.get(id) ?? 0,
+      aujourdhui: today,
+    });
+    for (const l of corr.lignes) if (l.statut === 'appliquee' && l.action !== 'exclure') recalc.set(l.clientId, l.soldeImposeDzd);
+    corr.totauxAvant = totauxAvant;
+    corr.caissesAvant = { liquideDzd: avantCorr.caisses.liquideDzd, baridimobDzd: avantCorr.caisses.baridimobDzd, usdtCents: avantCorr.caisses.usdtCents };
+    corr.caissesApres = { liquideDzd: ouvertureCaisses.liquideDzd, baridimobDzd: ouvertureCaisses.baridimobDzd, usdtCents: ouvertureCaisses.usdtCents };
+  }
   const ecartsAnciens = [];
   const totaux = { detteTotaleDzd: 0, avancesTotalesDzd: 0, nbClientsEnDette: 0 };
   for (const c of clients) {
@@ -244,10 +284,11 @@ function preparerN(donnees, { now, uid }) {
     if (Math.abs(stocke - r) > 1) ecartsAnciens.push({ clientId: c.id, nom: String(c.nom ?? ''), unpaid: stocke, recalcule: r });
     if (r > 0) { totaux.detteTotaleDzd += r; totaux.nbClientsEnDette += 1; } else totaux.avancesTotalesDzd += -r;
   }
+  if (corr) corr.totauxApres = { ...totaux };
   const aImporter = {};
   for (const [nom, l] of Object.entries(collections)) aImporter[nom] = l.length;
   return {
-    collections, reglages, ouvertureCaisses,
+    collections, reglages, ouvertureCaisses, corr,
     rapport: { lu, aImporter, ignores, avertissements, doublonsClients: [], ecartsAnciens, nonRepris, totaux },
   };
 }
@@ -260,9 +301,10 @@ function preparerN(donnees, { now, uid }) {
  * @param {string|Uint8Array} texte  contenu du fichier
  * @param {{nomFichier?: string, now: number, uid: string, importExistant?: boolean, depuis?: string, detteStudio?: boolean}} opts
  *   depuis : départ comptable des caisses (défaut 2027-01-01) ; detteStudio : dette des terminés non soldés antérieurs (défaut non)
+ *   corrections : liste lue par corrections.lireCorrections (facultatif, §42) ; nomFichierCorrections : nom affiché
  * @returns {PlanImport}
  */
-export function preparerImport(texte, { nomFichier = '', now, uid, importExistant = false, depuis = null, detteStudio = false } = {}) {
+export function preparerImport(texte, { nomFichier = '', now, uid, importExistant = false, depuis = null, detteStudio = false, corrections = null, nomFichierCorrections = '' } = {}) {
   if (!Number.isSafeInteger(now) || now <= 0) throw new ErreurMetier('requis', { champ: 'now', message: 'Heure de l\'import manquante.' });
   if (typeof uid !== 'string' || uid === '') throw new ErreurMetier('requis', { champ: 'uid', message: 'Compte connecté manquant.' });
   try {
@@ -274,22 +316,49 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
     let ouvertureCaisses;
     let rapportPartiel;
     let studio = null;
+    let corr = null;
 
     if (format === 'N') {
-      ({ collections, reglages, ouvertureCaisses, rapport: rapportPartiel } = preparerN(donnees, { now, uid }));
+      ({ collections, reglages, ouvertureCaisses, rapport: rapportPartiel, corr } = preparerN(donnees, { now, uid, corrections }));
     } else {
       const n = nettoyer(donnees, format);
-      const anciennes = anciennesCaisses(n.base);
+      let baseUtile = n.base;
+      let ignoresCorr = [];
+      if (Array.isArray(corrections) && corrections.length) {
+        const f = preparerBaseAncienne(n.base, corrections);
+        const { lignes, ids } = f;
+        baseUtile = f.base;
+        ignoresCorr = f.ignores;
+        corr = { lignes, exclus: f.exclus, ids, baseAvant: n.base };
+      }
+      const anciennes = anciennesCaisses(baseUtile);
       ouvertureCaisses = ouvertureDepuisAnciennes(anciennes, now);
-      const c = convertir(n.base, { now, uid, depuis, detteStudio });
+      const c = convertir(baseUtile, { now, uid, depuis, detteStudio });
       studio = c.studio;
       collections = {};
+      if (corr) {
+        // « avant » : même conversion SANS exclusion (seulement si un client est exclu ; sinon les soldes d'avant sont ceux d'ici)
+        const c0 = corr.ids.size ? convertir(corr.baseAvant, { now, uid, depuis, detteStudio }) : c;
+        const soldes0 = new Map(c0.collections.clients.map((cl) => [cl.id, cl.soldeDzd]));
+        corr.totauxAvant = totauxSoldes([...soldes0.values()]);
+        const ouv0 = corr.ids.size ? ouvertureDepuisAnciennes(anciennesCaisses(corr.baseAvant), now) : ouvertureCaisses;
+        corr.caissesAvant = { liquideDzd: ouv0.liquideDzd, baridimobDzd: ouv0.baridimobDzd, usdtCents: ouv0.usdtCents };
+        corr.caissesApres = { liquideDzd: ouvertureCaisses.liquideDzd, baridimobDzd: ouvertureCaisses.baridimobDzd, usdtCents: ouvertureCaisses.usdtCents };
+        appliquerSoldes(corr.lignes, {
+          docs: new Map(c.collections.clients.map((cl) => [cl.id, cl])),
+          soldeAvant: (id) => soldes0.get(id) ?? 0,
+          soldeActuel: (id) => c.collections.clients.find((cl) => cl.id === id)?.soldeDzd ?? 0,
+          aujourdhui: jourDe(now),
+        });
+        c.rapport.totaux = totauxSoldes(c.collections.clients.map((cl) => cl.soldeDzd));
+        corr.totauxApres = { ...c.rapport.totaux };
+      }
       for (const [nom, docs] of Object.entries(c.collections)) collections[nom] = docs.map((d) => assainir(d));
       reglages = assainir(c.reglages);
       rapportPartiel = {
         ...c.rapport,
         lu: n.lu,
-        ignores: [...n.ignores, ...c.rapport.ignores],
+        ignores: [...n.ignores, ...ignoresCorr, ...c.rapport.ignores],
         avertissements: [...n.avertissements, ...c.rapport.avertissements],
         nonRepris: n.base.nonRepris,
         anciennesCaisses: { liquideDzd: arrondi(anciennes.liquide) + 0, baridimobDzd: arrondi(anciennes.baridimob) + 0, usdtCents: arrondi(anciennes.usdt * 100) + 0 },
@@ -321,9 +390,12 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
     };
     if (rapportPartiel.anciennesCaisses) rapport.anciennesCaisses = rapportPartiel.anciennesCaisses;
     if (rapportPartiel.studio) rapport.studio = rapportPartiel.studio;
+    if (corr) rapport.corrections = rapportCorrections({ ...corr, fichier: nomFichierCorrections });
 
     return {
       format, partiel, collections, reglages, ouvertureCaisses, rapport, studio,
+      // noms et notes saisis dans le fichier de corrections : LOCAUX, jamais dans le rapport enregistré (§42)
+      detailsCorrections: corr ? detailsLocaux(corrections) : null,
       // Extension : choix par défaut de « remplacer les caisses » (§10.5) et contexte d'écriture.
       remplacerCaissesParDefaut: !partiel && !importExistant,
       uid, now,
@@ -387,6 +459,10 @@ export function apercu(plan) {
     l.push({ cle: 'detteTotale', nombre: r.totaux.detteTotaleDzd, libelle: `Reste à encaisser : ${dzdFr(r.totaux.detteTotaleDzd)} (${nombreFr(r.totaux.nbClientsEnDette)} clients)` });
     if (r.totaux.avancesTotalesDzd) l.push({ cle: 'avancesTotales', nombre: r.totaux.avancesTotalesDzd, libelle: `Avances clients : ${dzdFr(r.totaux.avancesTotalesDzd)}` });
   }
+  if (r.corrections) {
+    const nbOk = r.corrections.lignes.filter((x) => x.statut !== 'non_appliquee').length;
+    l.push({ cle: 'corrections', nombre: r.corrections.lignes.length, libelle: `${nombreFr(nbOk)} correction${nbOk > 1 ? 's' : ''} appliquée${nbOk > 1 ? 's' : ''} sur ${nombreFr(r.corrections.lignes.length)} (fichier local)` });
+  }
   if (r.caisses) {
     l.push({ cle: 'caisses', nombre: 0, libelle: `Caisses : liquide ${dzdFr(r.caisses.liquideDzd)}, BaridiMob ${dzdFr(r.caisses.baridimobDzd)}, USDT ${usdFr(r.caisses.usdtCents)}` });
   }
@@ -399,8 +475,45 @@ function compterPar(liste, cle) {
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
 
+const ETAT_CORRECTION = { appliquee: 'appliquée', confirmee: 'confirmée', non_appliquee: 'NON appliquée' };
+
+/**
+ * Section « Corrections » du rapport (§42). Par défaut « client n°k » (aucun nom) ; `inclureNoms` ajoute le nom saisi et la
+ * note du fichier de corrections (LOCAL : ne jamais publier ce texte).
+ */
+export function texteCorrections(plan, { inclureNoms = false } = {}) {
+  const c = plan?.rapport?.corrections;
+  if (!c) return [];
+  const det = plan.detailsCorrections ?? [];
+  const nb = (st) => c.lignes.filter((l) => l.statut === st).length;
+  const out = [`Corrections (fichier local${c.fichier ? ` : ${c.fichier}` : ''}) : ${nombreFr(nb('appliquee'))} appliquée(s), ${nombreFr(nb('confirmee'))} confirmée(s), ${nombreFr(nb('non_appliquee'))} non appliquée(s)`];
+  for (const l of c.lignes) {
+    const qui = `client n°${l.n}${inclureNoms && det[l.n - 1]?.nom ? ` (${det[l.n - 1].nom})` : ''}`;
+    let corps;
+    if (l.statut === 'non_appliquee') corps = LIBELLES_RAISONS_CORRECTION[l.raison] ?? l.raison;
+    else if (l.action === 'exclure') corps = `ancien solde ${dzdFr(l.ancienSoldeDzd)} → exclu (écart ${dzdFr(l.ecartDzd)})`;
+    else corps = `ancien solde ${dzdFr(l.ancienSoldeDzd)} → solde imposé ${dzdFr(l.soldeImposeDzd)} (écart ${dzdFr(l.ecartDzd)})`;
+    const note = inclureNoms && det[l.n - 1]?.note ? ` — note : ${det[l.n - 1].note}` : '';
+    out.push(`  • ${qui} — ${LIBELLES_ACTIONS_CORRECTION[l.action] ?? l.action} : ${corps} — ${ETAT_CORRECTION[l.statut]}${note}`);
+  }
+  const e = c.exclus;
+  if (e.clients) {
+    out.push(`  Exclus par correction : ${nombreFr(e.clients)} client(s), ${nombreFr(e.sponsorings)} sponsoring(s), ${nombreFr(e.paiements)} paiement(s), ${nombreFr(e.ventes)} vente(s), ${nombreFr(e.studio)} rendez-vous / shooting(s) studio, ${nombreFr(e.reclamations)} réclamation(s)`);
+  }
+  const ta = c.totaux.avant;
+  const tp = c.totaux.apres;
+  out.push(`  Reste à encaisser : avant ${dzdFr(ta.detteTotaleDzd)} (${nombreFr(ta.nbClientsEnDette)} clients) → après ${dzdFr(tp.detteTotaleDzd)} (${nombreFr(tp.nbClientsEnDette)} clients)`,
+    `  Avances clients : avant ${dzdFr(ta.avancesTotalesDzd)} → après ${dzdFr(tp.avancesTotalesDzd)}`);
+  const k = c.caisses;
+  out.push(`  Caisses reprises : avant liquide ${dzdFr(k.avant.liquideDzd)}, BaridiMob ${dzdFr(k.avant.baridimobDzd)}, USDT ${usdFr(k.avant.usdtCents)} → après liquide ${dzdFr(k.apres.liquideDzd)}, BaridiMob ${dzdFr(k.apres.baridimobDzd)}, USDT ${usdFr(k.apres.usdtCents)}`);
+  if (k.ecart.liquideDzd || k.ecart.baridimobDzd || k.ecart.usdtCents) {
+    out.push(`  Effet sur les caisses (argent encaissé des clients exclus retiré, pour ne pas le compter) : liquide ${dzdFr(k.ecart.liquideDzd)}, BaridiMob ${dzdFr(k.ecart.baridimobDzd)}, USDT ${usdFr(k.ecart.usdtCents)}`);
+  } else out.push('  Aucun effet sur les caisses.');
+  return out;
+}
+
 /** Rapport complet en texte français (outil de contrôle, écran de rapport). Aucune donnée sensible. */
-export function texteRapport(plan, { maxLignes = 20, existantsStudio = {} } = {}) {
+export function texteRapport(plan, { maxLignes = 20, existantsStudio = {}, inclureNoms = false } = {}) {
   const r = plan.rapport;
   const out = [];
   out.push(`Format : ${r.format} — ${LIBELLES_FORMATS[r.format] ?? ''}${r.partiel ? ' (PARTIEL)' : ''}`);
@@ -421,6 +534,7 @@ export function texteRapport(plan, { maxLignes = 20, existantsStudio = {} } = {}
       out.push(`  • ${e.nom} : affiché ${dzdFr(arrondi(e.unpaid))}, recalculé ${dzdFr(arrondi(e.recalcule))} (écart ${dzdFr(arrondi(e.unpaid - e.recalcule))})`);
     }
   }
+  if (r.corrections) out.push('', ...texteCorrections(plan, { inclureNoms }));
   if (r.studio) {
     out.push('', ...texteStudio(plan, evaluerStudio(plan, existantsStudio).categories));
   }

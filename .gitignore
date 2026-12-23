@@ -2,3 +2,7 @@ node_modules
 .firebase/
 *.log
 .DS_Store
+
+# Fichiers de corrections d'import LOCAUX (vrais noms de clients) : jamais committés (D49, §42)
+/corrections*.json
+/*.corrections.json

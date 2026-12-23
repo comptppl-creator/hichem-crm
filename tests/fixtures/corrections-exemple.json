@@ -1,0 +1,32 @@
+{
+ "corrections": [
+  {
+   "client": "atelier zinnia",
+   "action": "dette_zero",
+   "note": "remise de test inventée"
+  },
+  {
+   "client": "Boutique Lilas",
+   "action": "dette_zero"
+  },
+  {
+   "client": "Café Mimosa",
+   "action": "exclure"
+  },
+  {
+   "client": "Duo Pivoine",
+   "action": "solde_final",
+   "soldeDzd": 500
+  },
+  {
+   "client": "Client Inexistant",
+   "action": "exclure"
+  },
+  {
+   "client": "Éclat Tulipe",
+   "action": "solde_final",
+   "soldeDzd": 12345,
+   "note": "dette imposée pour le test"
+  }
+ ]
+}

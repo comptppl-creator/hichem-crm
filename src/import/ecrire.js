@@ -25,6 +25,10 @@ export function rapportTronque(rapport) {
     totaux.chevauchements = r.studio.chevauchements.length;
     r.studio = { ...r.studio, chevauchements: r.studio.chevauchements.slice(0, MAX_LISTE_RAPPORT) };
   }
+  if (r.corrections && Array.isArray(r.corrections.lignes)) {
+    totaux.corrections = r.corrections.lignes.length;
+    r.corrections = { ...r.corrections, lignes: r.corrections.lignes.slice(0, MAX_LISTE_RAPPORT) };
+  }
   r.totauxListes = totaux;
   return r;
 }

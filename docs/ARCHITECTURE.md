@@ -1863,6 +1863,10 @@ Unit : `tests/unit/client-pages.test.js` (14), `propositions.test.js` (+5 : payl
 - **Risque assumé** : une règle fautive que les tests laissent passer est publiée en ligne automatiquement (avant : republication à la main). Mitigation : les tests de règles sont bloquants ; la clé n'a que le droit de publier des règles ; pour revenir en arrière, `git revert` du fichier (le push suivant republie).
 - **Non vérifié** : l'environnement de développement ne peut joindre ni Firebase ni GitHub Actions ; le workflow n'a jamais tourné. Premier essai : bouton « Run workflow » dans l'onglet Actions.
 
+### 33.1 Publication automatique des index (`.github/workflows/deployer-index.yml`)
+
+Même principe et même secret `FIREBASE_SERVICE_ACCOUNT` que les règles. Déclenché par un push sur `main` qui modifie `firestore.indexes.json`, ou à la main (`workflow_dispatch`) ; jamais sur un fork ; permissions `contents: read`. Étapes : contrôle du secret, `npm ci`, contrôle que le fichier est du JSON avec une liste `indexes`, `npm test` (bloquant), puis `firebase deploy --only firestore:indexes --project new-crm-2027` (les règles ne sont pas touchées). **Rôle IAM à ajouter au compte de service** : « Cloud Datastore Index Admin » (si « permission denied » : ajouter aussi « Cloud Datastore Viewer »). Sans `--force`, un index présent en ligne mais absent du fichier n'est pas supprimé. Après le déploiement, les index se construisent en quelques minutes ; une requête qui en dépend échoue tant qu'il n'est pas « Activé » (console › Firestore › Index).
+
 ## 34. Fin de journée : bilan des tâches du jour (décision D41)
 
 **But** : en fin de journée, chaque employé passe en revue SES tâches de « Mon tableau du jour » (§24 : fins dans ≤ 2 jours, relances, liens à confirmer, rappels) et marque chacune **« Fait »** ou **« Reporté à demain »** (raison facultative ≤ 140 caractères) ; ce qui n'est pas marqué est « non traité ». Rien de bloquant, aucun calcul d'argent, aucune suppression. Calcul **à l'ouverture** (plan gratuit : aucune tâche de fond).
@@ -2096,3 +2100,51 @@ L'import tourne en admin connecté ; sans changement les règles refusaient l'hi
 
 ### Tests
 Unit `import-studio.test.js` (24 : mappage, D20, historique, dette, option, chevauchements, ignorés / conflits, no-écrasement) ; règles `import-studio.test.mjs` (13) ; e2e `import.test.mjs` (collections studio relues) et `ui-import-studio.test.mjs` (aperçu, import réel, rapport sans nom, relance, conflit, option dette, arabe, 390 px). Fixture synthétique `tests/fixtures/ancien-studio.json`.
+
+## 42. Corrections d'import par client (décision D49)
+*(Numérotation vérifiée : §41 = D48 import studio ; ce lot prend §42 / D49.)* Le dirigeant peut imposer **quelques exceptions** à l'import, pour ses TESTS, sans toucher à sa sauvegarde ni à l'ancien CRM : un **fichier de corrections facultatif, LOCAL, jamais committé** (il contient de vrais noms de clients : à garder hors du dépôt public, comme la sauvegarde). Code : `src/import/corrections.js` (pur), branché dans `index.js › preparerImport` (option `corrections`) ; CLI `--corrections` ; écran Réglages › Importer, champ « Fichier de corrections (facultatif) » (le fichier est lu **dans le navigateur**, rien n'est envoyé ailleurs).
+
+### Format du fichier (exemples INVENTÉS)
+```json
+{
+  "corrections": [
+    { "client": "Atelier Zinnia",  "action": "dette_zero",  "note": "remise de test" },
+    { "client": "Boutique Lilas",  "action": "exclure" },
+    { "client": "Éclat Tulipe",    "action": "solde_final", "soldeDzd": 12345, "note": "dette imposée" },
+    { "client": "Café Mimosa",     "action": "garder" }
+  ]
+}
+```
+`client` : texte comme dans la sauvegarde. `action` : `dette_zero` | `exclure` | `solde_final` | `garder`. `soldeDzd` : **entier DA ≥ 0**, obligatoire pour `solde_final` (dette finale imposée). `note` : libre (300 caractères), **locale**. Une liste nue `[ … ]` est aussi acceptée. 500 lignes et 1 Mo au plus ; un fichier illisible ou sans liste est **refusé** (l'écran n'importe pas sans lui : on n'importe jamais « sans le savoir » sans les corrections demandées) ; une **ligne** invalide n'est pas fatale (« non appliquée : entrée invalide »).
+
+### Appariement
+Nom **normalisé exact** (`cleNom` : minuscules, accents, ponctuation et espaces répétés ignorés). Aucun client ou **plusieurs** clients (deux fiches du même nom) → **rien n'est corrigé**, la ligne est rapportée « non appliquée : introuvable / ambiguë », l'import continue. Deux lignes pour le même client : seule la première compte (« déjà corrigé »).
+
+### Sémantique (aucune écriture d'argent artificielle, journal jamais modifié)
+- **`dette_zero`** : le solde importé du client est forcé à 0 en ajustant son **solde reporté** `soldeOuvertureDzd` (le solde client = ouverture + opérations + ventes − encaissements, §6.1). Aucun encaissement, aucune vente, aucune avance n'est créé. Solde ancien positif = dette effacée ; négatif = **avance effacée** (le paiement réel reste dans les encaissements et les caisses) ; l'écart est tracé dans le rapport (`effet` : `dette_effacee`, `avance_effacee`, `aucun`).
+- **`solde_final`** : même mécanisme, avec la dette finale = `soldeDzd` (ex. 12 345). Le solde reporté change de `cible − solde importé` ; les encaissements réels, opérations, ventes et caisses ne bougent pas. Choisi parce que c'est le plus simple, non destructif, déjà le rôle du solde reporté, et que le recalcul des soldes (`recalculerSoldesClients`) redonne exactement la cible : **aucune règle Firestore nécessaire**.
+- **`garder`** : accepté, rien ne change, la ligne est enregistrée « confirmée ».
+- **`exclure`** : le client **et tout ce qui s'y rattache** sont retirés du plan : sponsorings (+ to-do), paiements, ventes, rendez-vous / shootings studio, réclamations (format N), jours de sponsor ouvert et liens du site (ancien calcul de dette). Rattachement identique à `convertir.js` (identifiant, sinon téléphone pour le studio, sinon nom normalisé). Chaque document retiré est compté (`ignores`, raison `exclu_correction`) et résumé dans `rapport.corrections.exclus` (clients, sponsorings, paiements, ventes, studio, réclamations). Le client technique « comptoir » et les documents sans client ne sont pas touchés.
+
+### Effet sur les caisses (documenté, testé)
+Les caisses du nouveau CRM démarrent sur le solde de l'ancien CRM, calculé à partir des documents (§10.3). **L'exclusion est appliquée AVANT ce calcul** : l'argent qu'un paiement, une vente encaissée ou un acompte studio du client exclu avait fait entrer dans une caisse n'est **plus compté** (et le budget USDT que ses sponsorings consommaient n'est plus déduit). Le rapport montre « Caisses reprises : avant → après » et l'**effet** par caisse ; `rapport.anciennesCaisses` suit l'ouverture corrigée pour que le contrôle compare des grandeurs cohérentes. Conséquence assumée : pour un test, l'ouverture ne correspond plus au solde réel affiché par l'ancien CRM de la valeur de ces documents. Dans une sauvegarde du nouveau CRM (format N), les lignes de caisse sont recalculées sans les documents exclus. Les corrections de solde (`dette_zero`, `solde_final`) n'ont **aucun** effet sur les caisses.
+
+### Rapport (écran et texte exportable)
+Section « Corrections » : une ligne par correction — **« client n°k » par défaut** (le rapport est local, mais ne montre pas les noms sans demande) —, action, ancien solde, solde imposé, écart, « appliquée / confirmée / NON appliquée » + raison ; puis exclus, totaux **avant / après** (reste à encaisser, avances) et caisses. Case **« Inclure les noms (local seulement) »** : affiche le nom et la note tels que saisis dans le fichier, aussi dans le rapport téléchargé (à ne pas publier). Le rapport **enregistré** dans `imports/{id}` ne contient **jamais** de nom ni de note (seulement n°, action, montants, compteurs ; tronqué à 200 lignes).
+
+### Contrôle à blanc
+`node tools/controle-import.mjs sauvegarde.json --corrections corrections.json [--noms]` : mêmes chiffres que l'import réel (même code), section Corrections, dettes et caisses comparées **après** corrections (contre-épreuve sur la base sans les clients exclus). `--noms` affiche les noms (local). Code de sortie inchangé.
+
+### Idempotence et non-destruction
+Plan déterministe : même sauvegarde + même fichier = mêmes documents, mêmes ids (test unit + e2e : relance sans doublon, soldes identiques). L'import réécrit les mêmes ids (§10.7) ; il **ne supprime rien** : relancer avec une exclusion n'efface pas les documents d'un client déjà importé avant (à archiver à la main) ; le journal existant n'est jamais modifié.
+
+### Règles Firestore
+**Aucune règle modifiée, aucun index** : le client est écrit avec ses champs habituels (`soldeOuvertureDzd`, `soldeDzd`, `detteDepuis`), l'import tourne en admin, le rapport (`imports/{id}`) accepte un champ de plus.
+
+### Limites connues
+- Sauvegardes de l'ancien CRM : les réclamations ne sont pas reprises (déjà non importées) ; seules celles du format N sont exclues.
+- Un client technique créé par nom (« client retrouvé par son nom ») est lié par son nom normalisé : si le même nom est écrit autrement dans un document, il n'est pas rattaché au client exclu.
+- Une exclusion modifie l'ouverture des caisses (voir plus haut) : à n'utiliser que pour des tests.
+
+### Tests
+Unit `import-corrections.test.js` (16 : lecture, appariement, dette_zero positif / négatif, solde_final, exclure + caisses, ambigu / introuvable / invalide, garder, idempotence jusqu'à l'écriture, rapport masqué / avec noms / enregistré sans noms, plafond, format N) ; e2e `ui-import-corrections.test.mjs` (fichier refusé, aperçu 390 px sans noms, case noms, import réel sous règles, caisses, rapport, relance, arabe). Fixtures synthétiques `tests/fixtures/ancien-corrections.json` et `corrections-exemple.json`. Les sélecteurs de `ui-import-studio` / `ui-reglages` visent désormais `input[name="fichier"]` (deux champs fichier sur l'écran).

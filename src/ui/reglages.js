@@ -705,8 +705,43 @@ function texteErreurImport(e) {
   return detail && detail !== base ? `${base} ${detail}` : base;
 }
 
+/**
+ * Textes de la section « Corrections » (D49) : une ligne par correction (« client n°k » ; le nom et la note du fichier LOCAL
+ * seulement si `inclureNoms`), puis exclus, totaux avant/après et effet sur les caisses. Rien n'est écrit : affichage seul.
+ * @returns {{resume: string, lignes: string[], autres: string[]}|null}
+ */
+function textesCorrections(plan, inclureNoms, fd, fu) {
+  const c = plan?.rapport?.corrections;
+  if (!c) return null;
+  const det = plan.detailsCorrections ?? [];
+  const nb = (st) => c.lignes.filter((l) => l.statut === st).length;
+  const lignes = c.lignes.map((l) => {
+    const d = det[l.n - 1] ?? {};
+    let corps;
+    if (l.statut === 'non_appliquee') corps = t(`import.corrections.raison.${l.raison}`);
+    else if (l.action === 'exclure') corps = t('import.corrections.corps_exclu', { ancien: fd(l.ancienSoldeDzd), ecart: fd(l.ecartDzd) });
+    else corps = t('import.corrections.corps_solde', { ancien: fd(l.ancienSoldeDzd), impose: fd(l.soldeImposeDzd), ecart: fd(l.ecartDzd) });
+    return t('import.corrections.ligne', {
+      n: l.n, nom: inclureNoms && d.nom ? ` (${d.nom})` : '', action: libelleSi(`import.corrections.action.${l.action}`, l.action), corps, etat: t(`import.corrections.etat.${l.statut}`),
+    }) + (inclureNoms && d.note ? t('import.corrections.note', { note: d.note }) : '');
+  });
+  const e = c.exclus;
+  const autres = [];
+  if (e.clients) autres.push(t('import.corrections.exclus', { clients: e.clients, sponsorings: e.sponsorings, paiements: e.paiements, ventes: e.ventes, studio: e.studio, reclamations: e.reclamations }));
+  const ta = c.totaux.avant;
+  const tp = c.totaux.apres;
+  autres.push(t('import.corrections.dette', { avant: fd(ta.detteTotaleDzd), nbAvant: ta.nbClientsEnDette, apres: fd(tp.detteTotaleDzd), nbApres: tp.nbClientsEnDette }),
+    t('import.corrections.avances', { avant: fd(ta.avancesTotalesDzd), apres: fd(tp.avancesTotalesDzd) }));
+  const k = c.caisses;
+  const ligneCaisses = (x) => `${t('caisse.liquide')} ${fd(x.liquideDzd)} · ${t('caisse.baridimob')} ${fd(x.baridimobDzd)} · ${t('caisse.usdt')} ${fu(x.usdtCents)}`;
+  autres.push(t('import.corrections.caisses', { avant: ligneCaisses(k.avant), apres: ligneCaisses(k.apres) }));
+  autres.push(k.ecart.liquideDzd || k.ecart.baridimobDzd || k.ecart.usdtCents
+    ? t('import.corrections.caisses_effet', { effet: ligneCaisses(k.ecart) }) : t('import.corrections.caisses_aucun'));
+  return { resume: t('import.corrections.resume', { ok: nb('appliquee'), conf: nb('confirmee'), non: nb('non_appliquee') }), lignes, autres };
+}
+
 /** Rapport texte (téléchargeable) : en-tête, comptes, écarts, avertissements, résultat. */
-function rapportTexte(plan, resultat, ctx, catsStudio = null) {
+function rapportTexte(plan, resultat, ctx, catsStudio = null, inclureNoms = false) {
   const r = plan.rapport;
   const l = [];
   l.push(t('import.rapport.titre'), `${t('import.rapport.date')} : ${formatDate(ctx.today())}`, `${t('import.rapport.fichier')} : ${r.fichier}`,
@@ -717,6 +752,8 @@ function rapportTexte(plan, resultat, ctx, catsStudio = null) {
   for (const n of COLLECTIONS_IMPORT) { const c = plan.collections[n]?.length ?? 0; if (c) l.push(`  - ${t(`import.coll.${n}`)} : ${c}`); }
   l.push('', `${t('import.apercu.reste')} : ${formatDzd(r.totaux?.detteTotaleDzd ?? 0)} (${r.totaux?.nbClientsEnDette ?? 0})`,
     `${t('caisse.liquide')} : ${formatDzd(r.caisses.liquideDzd)} / ${t('caisse.baridimob')} : ${formatDzd(r.caisses.baridimobDzd)} / ${t('caisse.usdt')} : ${formatUsd(r.caisses.usdtCents)}`);
+  const corrTxt = textesCorrections(plan, inclureNoms, formatDzd, formatUsd);
+  if (corrTxt) l.push('', `${t('import.corrections.titre')} (${r.corrections.fichier || '—'}) : ${corrTxt.resume}`, ...corrTxt.lignes.map((x) => `  - ${x}`), ...corrTxt.autres.map((x) => `  ${x}`));
   if (r.ignores?.length) {
     l.push('', t('import.rapport.ignores', { n: r.ignores.length }));
     for (const [raison, n] of groupes(r.ignores, 'raison')) l.push(`  - ${libelleSi(`import.raison.${raison}`, raison)} : ${n}`);
@@ -747,6 +784,8 @@ async function ecranImport(conteneur, ctx) {
   let plan = null;
   let catsStudio = null; // compteurs studio à blanc (comparés aux documents déjà présents)
   let dernier = null; // dernier résultat {ok, ecrits?, erreur?, ...}
+  let corr = null; // fichier de corrections choisi (D49) : {nom, liste} ou {nom, code} si refusé — lu ici, jamais envoyé
+  let inclureNoms = false; // « inclure les noms (local seulement) » dans la section Corrections
 
   const montrer = (...noeuds) => { if (vie.actif) C.vider(zone).append(...noeuds.flat().filter(Boolean)); };
 
@@ -758,6 +797,25 @@ async function ecranImport(conteneur, ctx) {
       valeur: optionsStudio.detteStudio ? 'oui' : 'non', options: optionsOuiNon() });
     const cFichier = C.champ({ nom: 'fichier', libelle: t('import.fichier'), aide: t('import.fichier_aide'), type: 'file' });
     cFichier.input.accept = '.json,application/json';
+    const cCorr = C.champ({ nom: 'fichier-corrections', libelle: t('import.corrections.champ'), aide: t('import.corrections.aide'), type: 'file' });
+    cCorr.input.accept = '.json,application/json';
+    const etatCorr = C.el('p', { id: 'import-corrections-etat', class: 'texte-discret', attrs: { role: 'status' } });
+    const afficherEtatCorr = () => {
+      etatCorr.textContent = !corr ? '' : corr.liste
+        ? t('import.corrections.charge', { n: corr.liste.length, nom: corr.nom })
+        : t('import.corrections.erreur', { raison: libelleSi(`import.corrections.err.${corr.code}`, corr.code) });
+      etatCorr.classList.toggle('champ-erreur', !!corr && !corr.liste);
+    };
+    afficherEtatCorr();
+    cCorr.input.addEventListener('change', async () => {
+      const f = cCorr.input.files?.[0];
+      if (!f) { corr = null; afficherEtatCorr(); return; }
+      const { lireCorrections, TAILLE_MAX_CORRECTIONS } = await import('../import/corrections.js');
+      if (f.size > TAILLE_MAX_CORRECTIONS) { corr = { nom: f.name, code: 'trop_gros' }; afficherEtatCorr(); return; }
+      const lu = lireCorrections(await f.text());
+      corr = lu.ok ? { nom: f.name, liste: lu.corrections } : { nom: f.name, code: lu.code };
+      afficherEtatCorr();
+    });
     cFichier.input.addEventListener('change', async () => {
       const f = cFichier.input.files?.[0];
       if (!f) return;
@@ -773,6 +831,7 @@ async function ecranImport(conteneur, ctx) {
         C.el('p', { text: t('import.intro') }),
         C.el('ul', { class: 'liste' }, ['import.intro_1', 'import.intro_2', 'import.intro_3'].map((k) => C.el('li', { text: t(k) }))),
         C.el('h3', { text: t('import.studio.options') }), cDepuis.el, cDette.el,
+        cCorr.el, etatCorr,
         cFichier.el] }));
   }
 
@@ -784,8 +843,10 @@ async function ecranImport(conteneur, ctx) {
       const texte = await fichier.text();
       let existant = false;
       try { existant = (await d.repos.imports.list({ where: [['etat', '==', 'termine']], limit: 1 })).length > 0; } catch { existant = false; }
+      if (corr && !corr.liste) { vueChoix(t('import.corrections.erreur', { raison: libelleSi(`import.corrections.err.${corr.code}`, corr.code) })); return; }
       const res = essayerImport(texte, { nomFichier: fichier.name, now: ctx.now(), uid: ctx.session.uid, importExistant: existant,
-        depuis: optionsStudio.depuis, detteStudio: optionsStudio.detteStudio });
+        depuis: optionsStudio.depuis, detteStudio: optionsStudio.detteStudio,
+        corrections: corr?.liste ?? null, nomFichierCorrections: corr?.nom ?? '' });
       if (!res.ok) {
         const e = { code: res.erreur.code, details: { message: res.erreur.message } };
         vueChoix(texteErreurImport(e));
@@ -830,6 +891,26 @@ async function ecranImport(conteneur, ctx) {
       C.el('p', { class: 'texte-discret', text: t('import.studio.hors_sauvegarde') })] });
   }
 
+  /** Carte « Corrections par client » (D49) : lignes masquées par défaut, case « inclure les noms (local seulement) ». */
+  function carteCorrections() {
+    if (!plan.rapport.corrections) return null;
+    const liste = C.el('ul', { class: 'liste', id: 'import-corrections-lignes' });
+    const resume = C.el('p', { id: 'import-corrections-resume', class: 'texte-discret' });
+    const autres = C.el('ul', { class: 'liste', id: 'import-corrections-totaux' });
+    const remplir = () => {
+      const x = textesCorrections(plan, inclureNoms, (n) => C.isoler(formatDzd(n)), (n) => C.isoler(formatUsd(n)));
+      resume.textContent = x.resume;
+      C.vider(liste).append(...x.lignes.map((tx) => C.el('li', { text: tx })));
+      C.vider(autres).append(...x.autres.map((tx) => C.el('li', { text: tx })));
+    };
+    const cNoms = C.champ({ nom: 'noms-corrections', libelle: t('import.corrections.noms'), aide: t('import.corrections.noms_aide'), type: 'select', requis: true,
+      valeur: inclureNoms ? 'oui' : 'non', options: optionsOuiNon() });
+    cNoms.input.addEventListener('change', () => { inclureNoms = cNoms.lire() === 'oui'; remplir(); });
+    remplir();
+    return C.carte({ id: 'import-corrections', titre: t('import.corrections.titre'), sousTitre: t('import.corrections.aide_apercu'),
+      enfants: [resume, liste, autres, cNoms.el] });
+  }
+
   // ----- 2. Aperçu -----
   function vueApercu() {
     const r = plan.rapport;
@@ -852,6 +933,7 @@ async function ecranImport(conteneur, ctx) {
         kv(t('import.apercu.reste'), `${dzd(r.totaux?.detteTotaleDzd ?? 0)} (${t('import.apercu.clients_dette', { n: r.totaux?.nbClientsEnDette ?? 0 })})`, 'import-reste'),
         r.totaux?.avancesTotalesDzd ? kv(t('import.apercu.avances'), dzd(r.totaux.avancesTotalesDzd)) : null,
         kv(t('caisse.liquide'), dzd(r.caisses.liquideDzd)), kv(t('caisse.baridimob'), dzd(r.caisses.baridimobDzd)), kv(t('caisse.usdt'), C.isoler(formatUsd(r.caisses.usdtCents))))] }),
+      carteCorrections(),
       carteStudioApercu(),
       ecarts.length ? C.carte({ id: 'import-ecarts', ton: 'alerte', titre: t('import.apercu.ecarts', { n: ecarts.length }), sousTitre: t('import.apercu.ecarts_aide'),
         enfants: [C.liste(ecarts.slice(0, 10).map((x) => C.ligneCliquable({ titre: x.nom, detail: t('import.apercu.ecart_ligne', { affiche: dzd(Math.round(x.unpaid)), recalcule: dzd(Math.round(x.recalcule)) }) })))] }) : null,
@@ -894,7 +976,7 @@ async function ecranImport(conteneur, ctx) {
   // ----- 4. Rapport -----
   function vueRapport() {
     const res = dernier;
-    const telechargerRapport = () => telecharger(`rapport-import-${ctx.today()}.txt`, rapportTexte(plan, res, ctx, catsStudio), 'text/plain');
+    const telechargerRapport = () => telecharger(`rapport-import-${ctx.today()}.txt`, rapportTexte(plan, res, ctx, catsStudio, inclureNoms), 'text/plain');
     const relancer = C.bouton({ libelle: t('import.relancer'), variante: 'secondaire', plein: true, id: 'btn-relancer-import',
       onClick: () => ecrire(res.ok ? false : res.remplacerCaisses) });
     if (res.ok) {
@@ -904,6 +986,7 @@ async function ecranImport(conteneur, ctx) {
           C.el('p', { id: 'import-succes-texte', text: t('import.succes_texte', { n: nombre(res.ecrits) }) }),
           liste_kv(kv(t('import.rapport.ecrits'), nombre(res.ecrits), 'import-ecrits'), recalcul === null ? null : kv(t('import.rapport.soldes_corriges'), String(recalcul))),
           res.avertissement ? C.el('p', { class: 'champ-erreur', id: 'import-avertissement', text: t('import.rapport.avertissement_recalcul') }) : null] }),
+        carteCorrections(),
         carteStudioApercu(),
         C.lienBouton({ libelle: t('import.controler'), lien: '#/reglages/controle', plein: true, id: 'lien-controle' }),
         C.bouton({ libelle: t('import.telecharger_rapport'), variante: 'secondaire', plein: true, id: 'btn-rapport', onClick: telechargerRapport }),

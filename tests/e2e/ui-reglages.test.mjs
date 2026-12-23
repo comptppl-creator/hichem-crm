@@ -245,7 +245,7 @@ describe('Réglages (navigateur + émulateurs)', { skip: SAUTER, timeout: 900_00
     await page.locator('#import-choix').waitFor();
     await controlesMiseEnPage(page);
     await capture(page, 'reglages-12-import-choix');
-    const choisir = (fichier) => page.locator('input[type="file"]').setInputFiles(FIX(fichier));
+    const choisir = (fichier) => page.locator('input[name="fichier"]').setInputFiles(FIX(fichier));
 
     // ----- fichiers corrompus : message lisible, rien d'écrit -----
     const avant = (await adminList('clients')).length;

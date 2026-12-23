@@ -5,6 +5,7 @@
 //
 //   node tools/controle-import.mjs <sauvegarde.json> [--details 30] [--json] [--depuis 2027-01-01] [--dette-studio]
 //                                  [--existant documents-deja-presents.json] [--rapport rapport.txt]
+//                                  [--corrections corrections.json [--noms]]
 //
 // --details N      : nombre de lignes affichées par liste (défaut 20)
 // --json           : affiche aussi le rapport complet en JSON (aucun mot de passe ni preuve : jamais importés)
@@ -13,10 +14,14 @@
 // --existant FICHIER : documents déjà présents dans le nouveau CRM, {collection: [documents]} (ou une sauvegarde format N,
 //                    clé `collections`) : le contrôle compte alors « ignorés » et « conflits » comme l'import réel
 // --rapport FICHIER : écrit le rapport studio (texte, SANS nom de client) dans ce fichier (à garder hors du dépôt)
+// --corrections FICHIER : corrections par client (dette_zero / exclure / solde_final / garder), fichier LOCAL jamais committé
+//                    (format : docs/ARCHITECTURE.md §42). Mêmes chiffres que l'import réel. Rapport « client n°k » par défaut.
+// --noms           : avec --corrections, affiche aussi les noms et notes du fichier (LOCAL seulement, ne pas publier)
 // Code de sortie : 0 si les totaux concordent, 1 si erreur de lecture, 2 si un écart de dette est trouvé.
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { preparerImport, texteRapport, messageErreurImport } from '../src/import/index.js';
+import { lireCorrections, preparerBaseAncienne } from '../src/import/corrections.js';
 import { evaluerStudio, texteStudio } from '../src/import/studio.js';
 import { nettoyer, nombre } from '../src/import/nettoyer.js';
 import { detecterFormat } from '../src/import/detecter.js';
@@ -27,7 +32,7 @@ import { resultatPeriode } from '../src/core/resultat.js';
 import { arrondi } from '../src/core/money.js';
 
 const args = process.argv.slice(2);
-const OPTIONS_AVEC_VALEUR = new Set(['--details', '--depuis', '--existant', '--rapport']);
+const OPTIONS_AVEC_VALEUR = new Set(['--details', '--depuis', '--existant', '--rapport', '--corrections']);
 const fichier = args.find((a, i) => !a.startsWith('--') && !OPTIONS_AVEC_VALEUR.has(args[i - 1]));
 const iDet = args.indexOf('--details');
 const maxLignes = iDet >= 0 ? Math.max(1, Number(args[iDet + 1]) || 20) : 20;
@@ -37,9 +42,11 @@ const depuis = valeurDe('--depuis');
 const detteStudio = args.includes('--dette-studio');
 const fichierExistant = valeurDe('--existant');
 const fichierRapport = valeurDe('--rapport');
+const fichierCorrections = valeurDe('--corrections');
+const inclureNoms = args.includes('--noms');
 
 if (!fichier) {
-  console.error('Usage : node tools/controle-import.mjs <sauvegarde.json> [--details 30] [--json] [--depuis AAAA-MM-JJ] [--dette-studio] [--existant f.json] [--rapport f.txt]');
+  console.error('Usage : node tools/controle-import.mjs <sauvegarde.json> [--details 30] [--json] [--depuis AAAA-MM-JJ] [--dette-studio] [--existant f.json] [--rapport f.txt] [--corrections c.json [--noms]]');
   process.exit(1);
 }
 
@@ -62,10 +69,24 @@ try {
   process.exit(1);
 }
 
+let corrections = null;
+if (fichierCorrections) {
+  let brutC;
+  try { brutC = readFileSync(fichierCorrections, 'utf8'); } catch (e) {
+    console.error(`--corrections illisible : ${e.code === 'ENOENT' ? 'introuvable' : e.message}`);
+    process.exit(1);
+  }
+  const lu = lireCorrections(brutC);
+  if (!lu.ok) { console.error(`--corrections : ${lu.message}`); process.exit(1); }
+  corrections = lu.corrections;
+  console.log(`Corrections lues : ${corrections.length} ligne(s) (fichier local, rien n'est envoyé ailleurs).`);
+}
+
 const now = Date.now();
 let plan;
 try {
-  plan = preparerImport(texte, { nomFichier: basename(fichier), now, uid: 'controle-a-blanc', importExistant: false, depuis, detteStudio });
+  plan = preparerImport(texte, { nomFichier: basename(fichier), now, uid: 'controle-a-blanc', importExistant: false, depuis, detteStudio,
+    corrections, nomFichierCorrections: fichierCorrections ? basename(fichierCorrections) : '' });
 } catch (e) {
   console.error(`Import impossible : ${messageErreurImport(e)}`);
   process.exit(1);
@@ -84,7 +105,7 @@ if (fichierExistant) {
     process.exit(1);
   }
 }
-console.log(texteRapport(plan, { maxLignes, existantsStudio }));
+console.log(texteRapport(plan, { maxLignes, existantsStudio, inclureNoms }));
 
 const c = plan.collections;
 let ecartDette = false;
@@ -106,6 +127,7 @@ for (const cl of c.clients ?? []) {
   if (nouveau > 0) detteNouvelle += nouveau; else avanceNouvelle += -nouveau;
   if (ancien !== nouveau) ecartsClients.push({ nom: cl.nom, ancien, nouveau });
 }
+if (plan.rapport.corrections) console.log('  (après corrections : « ancien » = solde imposé par le fichier de corrections ; les clients exclus ne comptent plus)\n');
 console.log(ligne('Reste à encaisser', detteAncienne, detteNouvelle));
 console.log(ligne('Avances clients', avanceAncienne, avanceNouvelle));
 if (ecartsClients.length) {
@@ -137,7 +159,8 @@ if (plan.format === 'N') {
   // Contre-épreuve : les documents importés comptés comme des lignes du nouveau CRM (§6.2),
   // sans nouveau départ, plus les ajustements manuels de l'ancien CRM.
   const { donnees } = detecterFormat(JSON.parse(texte.charCodeAt(0) === 0xfeff ? texte.slice(1) : texte), { texte, nomFichier: basename(fichier) });
-  const base = nettoyer(donnees, plan.format).base;
+  const baseBrute = nettoyer(donnees, plan.format).base;
+  const base = corrections ? preparerBaseAncienne(baseBrute, corrections).base : baseBrute; // mêmes exclusions que l'import
   const manuel = base.manualBalances;
   const commeApp = (l) => (l ?? []).map((d) => ({ ...d, source: 'app' }));
   const s = soldes({ liquide: arrondi(nombre(manuel.liquide)), baridimob: arrondi(nombre(manuel.baridimob)), usdt: arrondi(nombre(manuel.usdt) * 100) },

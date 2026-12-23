@@ -66,7 +66,7 @@ describe('Import studio (navigateur + émulateurs)', { skip: SAUTER, timeout: 90
     await capture(page, 'import-studio-1-choix');
 
     const plan = preparerImport(await fs.readFile(FIX('ancien-studio.json'), 'utf8'), { nomFichier: 'ancien-studio.json', now, uid: UIDS.admin });
-    await page.locator('input[type="file"]').setInputFiles(FIX('ancien-studio.json'));
+    await page.locator('input[name="fichier"]').setInputFiles(FIX('ancien-studio.json'));
     await page.locator('#import-studio').waitFor();
 
     // ----- aperçu : compteurs par catégorie -----
@@ -135,7 +135,7 @@ describe('Import studio (navigateur + émulateurs)', { skip: SAUTER, timeout: 90
     await adminSet('rdvStudio/imp_rdv_stu_t1', { ...t1, note: 'corrigé à la main' });
     await page.evaluate(() => { location.hash = '#/reglages'; });
     await allerA(page, '#/reglages/import', 'Importer mes anciennes données');
-    await page.locator('input[type="file"]').setInputFiles(FIX('ancien-studio.json'));
+    await page.locator('input[name="fichier"]').setInputFiles(FIX('ancien-studio.json'));
     await page.locator('#import-studio').waitFor();
     assert.match(await texte(page, '#import-studio-rdv'), /0 créés · 8 ignorés \(déjà présents\) · 1 conflits · 4 refusés/);
     assert.match(await texte(page, '#import-studio-rdv-conflits'), /imp_rdv_stu_t1/);
@@ -150,7 +150,7 @@ describe('Import studio (navigateur + émulateurs)', { skip: SAUTER, timeout: 90
     await page.evaluate(() => { location.hash = '#/reglages'; });
     await allerA(page, '#/reglages/import', 'Importer mes anciennes données');
     await page.locator('[name="dette-studio"]').selectOption('oui');
-    await page.locator('input[type="file"]').setInputFiles(FIX('ancien-studio.json'));
+    await page.locator('input[name="fichier"]').setInputFiles(FIX('ancien-studio.json'));
     await page.locator('#import-studio').waitFor();
     assert.match(await texte(page, '#import-studio-non-soldes'), /Dette créée par l’import : 11\s500\sDA/);
     assert.match(await texte(page, '#import-studio-ventes'), /2 créés/, 'ventes du reste de t2 et nf');
@@ -162,7 +162,7 @@ describe('Import studio (navigateur + émulateurs)', { skip: SAUTER, timeout: 90
     await page.locator('#btn-langue').click();
     await page.waitForFunction(() => document.documentElement.dir === 'rtl');
     await page.locator('#import-choix').waitFor();
-    await page.locator('input[type="file"]').setInputFiles(FIX('ancien-studio.json'));
+    await page.locator('input[name="fichier"]').setInputFiles(FIX('ancien-studio.json'));
     await page.locator('#import-studio').waitFor();
     assert.match(await texte(page, '#import-studio'), /مقروء/);
     await controlesMiseEnPage(page);
