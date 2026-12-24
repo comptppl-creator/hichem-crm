@@ -72,9 +72,10 @@ export async function chargerSponsorOuvert(id) {
 
 export async function chargerAccueil(today, membre = null) {
   const debutMois = moisDe(today) + '-01';
-  const [clients, opsActives, opsDuJour, encaissements, comptesPub, reclamations, servicesDuJour, servicesEcarts, sponsorsOuverts, lignesEstimees] =
+  const [soldes, opsActives, opsDuJour, encaissements, comptesPub, reclamations, servicesDuJour, servicesEcarts, sponsorsOuverts, lignesEstimees] =
     await Promise.all([
-      repos.clients.list(),
+      // Quota (plan Spark) : l'accueil ne calcule que sur les soldes non nuls, pas besoin de lire toute la base clients.
+      repos.clients.list({ where: [['soldeDzd', '!=', 0]] }),
       repos.operations.list({ where: [['statut', 'in', ['en_attente', 'lance', 'verifie', 'probleme']]] }),
       repos.operations.list({ where: [['jourExecution', '==', today]] }),
       repos.encaissements.list({ where: [['date', '>=', debutMois]] }),
@@ -87,6 +88,9 @@ export async function chargerAccueil(today, membre = null) {
       lireOuVide(repos.lignesSponsorOuvert.list({ where: [['statut', '==', 'estime']] })),
     ]);
   const vivants = new Set(sponsorsOuverts.map((x) => x.id));
+  // Clients à solde nul dont l'accueil affiche quand même le nom : réclamations ouvertes et sponsors ouverts.
+  const clients = await completerClients(soldes, [...reclamations, ...sponsorsOuverts].map((x) => x.clientId));
+  clients.sort((a, b) => (a.id < b.id ? -1 : 1));   // ordre des id, comme la lecture complète d'avant
   return {
     sponsorsOuverts, lignesSo: lignesEstimees.filter((l) => vivants.has(l.sponsorId)),
     clients: appliquerFusions(clients),        // D59 : la dette d'un client fusionné (archivé) compte chez sa cible
@@ -144,19 +148,28 @@ export async function compterClients({ studio = false, archives = false } = {}) 
 }
 
 /**
+ * Ajoute aux clients déjà lus ceux demandés (`ids`) et les cibles de fusion absentes : D59, une cible à solde 0 qui a
+ * absorbé un client en dette n'est pas dans la requête « solde ≠ 0 » (au plus quelques fiches lues une à une).
+ */
+async function completerClients(lus, ids = []) {
+  const presents = new Set(lus.map((c) => c.id));
+  let demandes = ids;
+  for (let tour = 0; tour < 4; tour += 1) {
+    const manquantes = [...new Set([...demandes, ...construireAliases(lus).values()])].filter((id) => id && !presents.has(id));
+    if (manquantes.length === 0) break;
+    manquantes.forEach((id) => presents.add(id));
+    lus.push(...(await Promise.all(manquantes.map((id) => repos.clients.get(id).catch(() => null)))).filter(Boolean));
+    demandes = [];
+  }
+  return lus;
+}
+
+/**
  * Clients qui doivent ou ont une avance (soldeDzd ≠ 0) : « Qui me doit ? » et filtre Dettes (lot 15). Les clients à jour
  * (souvent la majorité) ne sont pas lus. Index automatique (un seul champ).
  */
 export async function chargerClientsNonSoldes() {
-  const lus = await repos.clients.list({ where: [['soldeDzd', '!=', 0]] });
-  // D59 : une cible à solde 0 qui a absorbé un client en dette n'est pas dans la requête : on la lit (au plus quelques fiches).
-  const presents = new Set(lus.map((c) => c.id));
-  for (let tour = 0; tour < 3; tour += 1) {
-    const manquantes = [...new Set([...construireAliases(lus).values()])].filter((id) => !presents.has(id));
-    if (manquantes.length === 0) break;
-    for (const id of manquantes) { presents.add(id); const c = await repos.clients.get(id).catch(() => null); if (c) lus.push(c); }
-  }
-  const clients = appliquerFusions(lus);
+  const clients = appliquerFusions(await completerClients(await repos.clients.list({ where: [['soldeDzd', '!=', 0]] })));
   return { clients: clients.sort((a, b) => String(a.nomRecherche ?? '').localeCompare(String(b.nomRecherche ?? ''))) };
 }
 
