@@ -24,6 +24,8 @@ const sponsorDoc = (uid, cid, over = {}) => ({
   clientId: cid, clientNom: 'Client SO', plateforme: 'meta', comptePubId: null, executePar: 'douaa', enregistrePar: uid,
   debut: J(-5), fin: null, statut: 'actif', paliers: [palier(uid, over.debut ?? J(-5))], tauxAchat: 255, note: '',
   arreteLe: null, arreteJour: null, arreteParUid: null, recapOperationId: null, recap: null, clotureLe: null, clotureParUid: null,
+  // D56 : un sponsor ouvert porte son ciblage attendu — toutes les opérations ci-dessous (palier, clôture…) doivent rester possibles
+  ciblageAttendu: { ageMin: 18, ageMax: 40, genre: 'femmes', placements: ['facebook'] },
   source: 'app', ...meta(uid), ...over,
 });
 const ligneDoc = (uid, sid, cid, jour, over = {}) => ({
@@ -292,32 +294,36 @@ async function cloturer(uid, sid, cid, { prix = 39270, usd = 11000, opClient = c
   b.update(doc(d, 'sponsorsOuverts', sid), cloture(uid, sid, prix, usd, patch));
   return b.commit();
 }
-test('clôture : J+7 avec opération récapitulative (batch opération + sponsor) autorisée, par l\'équipe', async () => {
+test('clôture : J+7 avec opération récapitulative (batch opération + sponsor) autorisée, par l\'admin', async () => {
   const { sid, cid } = await arreteDepuis(7);
-  await ok(cloturer(U.ryma, sid, cid));
+  await ok(cloturer(U.admin, sid, cid));
 });
 test('clôture refusée : avant J+7, sans opération, opération d\'un autre client, prix différent, autre id, au nom d\'un autre', async () => {
   const a = await arreteDepuis(6);
-  await ko(cloturer(U.douaa, a.sid, a.cid));
+  await ko(cloturer(U.admin, a.sid, a.cid));
   const b = await arreteDepuis(8);
-  await ko(cloturer(U.douaa, b.sid, b.cid, { sansOp: true }));
-  await ko(cloturer(U.douaa, b.sid, b.cid, { opClient: 'cli_autre' }));
-  await ko(cloturer(U.douaa, b.sid, b.cid, { patch: { recap: recap(39000, 11000) } }));
-  await ko(cloturer(U.douaa, b.sid, b.cid, { opId: nid('ope'), patch: { recapOperationId: `ope_${b.sid}` } }));
-  await ko(cloturer(U.douaa, b.sid, b.cid, { patch: { clotureParUid: U.ryma } }));
+  await ko(cloturer(U.admin, b.sid, b.cid, { sansOp: true }));
+  await ko(cloturer(U.admin, b.sid, b.cid, { opClient: 'cli_autre' }));
+  await ko(cloturer(U.admin, b.sid, b.cid, { patch: { recap: recap(39000, 11000) } }));
+  await ko(cloturer(U.admin, b.sid, b.cid, { opId: nid('ope'), patch: { recapOperationId: `ope_${b.sid}` } }));
+  await ko(cloturer(U.admin, b.sid, b.cid, { patch: { clotureParUid: U.ryma } }));
   const c = await preparer();
-  await ko(cloturer(U.douaa, c.sid, c.cid), 'sponsor actif : pas de clôture');
+  await ko(cloturer(U.admin, c.sid, c.cid), 'sponsor actif : pas de clôture');
 });
 test('clôture à 0 : sans opération autorisée seulement si tout vaut 0', async () => {
   const a = await arreteDepuis(9);
-  await ok(modifier(U.douaa, PS(a.sid), cloture(U.douaa, a.sid, 0, 0, { recapOperationId: null })));
+  await ok(modifier(U.admin, PS(a.sid), cloture(U.admin, a.sid, 0, 0, { recapOperationId: null })));
   const b = await arreteDepuis(9);
-  await ko(modifier(U.douaa, PS(b.sid), cloture(U.douaa, b.sid, 3570, 1000, { recapOperationId: null })));
+  await ko(modifier(U.admin, PS(b.sid), cloture(U.admin, b.sid, 3570, 1000, { recapOperationId: null })));
+});
+test('clôture refusée à l\'équipe (l\'opération récapitulative est réservée à l\'admin)', async () => {
+  const { sid, cid } = await arreteDepuis(8);
+  await ko(cloturer(U.ryma, sid, cid));
 });
 test('après clôture : la ligne ne peut plus être créée ni confirmée', async () => {
   const { sid, cid } = await arreteDepuis(8);
   await seed(PL(sid, J(-10)), ligneDoc(U.douaa, sid, cid, J(-10)));
-  await ok(cloturer(U.douaa, sid, cid));
+  await ok(cloturer(U.admin, sid, cid));
   await ko(modifier(U.douaa, PL(sid, J(-10)), confirmation(U.douaa, 0, 0)));
   await ko(creer(U.douaa, PL(sid, J(-11)), ligneDoc(U.douaa, sid, cid, J(-11))));
 });

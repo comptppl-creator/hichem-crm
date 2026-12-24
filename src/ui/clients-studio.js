@@ -20,6 +20,7 @@ import {
 } from '../core/studio.js';
 import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
+import { blocNouveauClient } from './client-inline.js';
 import { modaleSaisie, groupePaiement, saisieDzd, lienFiche } from './clients-commun.js';
 import { reglagesSite } from '../core/pont-site.js';
 import { creerPontUi } from './site-studio.js';
@@ -249,6 +250,7 @@ export async function afficher(conteneur, ctx) {
     const cfg = etat.reglages;
     const client = champClient({ nom: 'clientId', clients: etat.clients, valeur: r?.clientId ?? '' });
     const tel = C.champ({ nom: 'telephone', libelle: t('clients.champ_tel'), type: 'tel', inputmode: 'tel', valeur: r?.telephone ?? '', longueurMax: 30, aide: t('studio.tel_aide') });
+    client.el.prepend(blocNouveauClient({ ctx, champ: client, clients: etat.clients, telephone: tel }));        // D60 : « Nouveau client » en ligne
     const type = C.champ({ nom: 'type', libelle: t('studio.type_seance'), valeur: r?.type ?? '', placeholder: t('studio.type_exemple'), longueurMax: 60 });
     const date = C.champ({ nom: 'date', libelle: t('studio.date'), type: 'date', requis: true, valeur: r?.date ?? etat.rdv.jour ?? today });
     const heure = C.champ({ nom: 'heure', libelle: t('studio.heure'), type: 'time', requis: true, valeur: r?.heure ?? '' });
@@ -452,6 +454,7 @@ export async function afficher(conteneur, ctx) {
     const produit = C.champ({ nom: 'produit', libelle: t('studio.produit'), requis: true, valeur: s?.produit ?? '', placeholder: t('studio.produit_exemple'), longueurMax: 80 });
     const client = champClient({ nom: 'clientId', clients: etat.clients, valeur: s?.clientId ?? '' });
     const tel = C.champ({ nom: 'telephone', libelle: t('studio.contact'), type: 'tel', inputmode: 'tel', valeur: s?.telephone ?? '', longueurMax: 30, aide: t('studio.tel_aide') });
+    client.el.prepend(blocNouveauClient({ ctx, champ: client, clients: etat.clients, telephone: tel }));        // D60 : « Nouveau client » en ligne
     const dateShooting = C.champ({ nom: 'dateShooting', libelle: t('studio.date_shooting'), type: 'date', valeur: s?.dateShooting ?? '' });
     const dateRemise = C.champ({ nom: 'dateRemise', libelle: t('studio.date_remise'), type: 'date', requis: true, valeur: s?.dateRemise ?? ajouterJours(today, 3) });
     const prixVerrou = !!s?.venteId;

@@ -184,6 +184,9 @@ describe('sponsor ouvert : cycle complet', () => {
     const avant = await solde(cid);
     const somme = (await lignesDe(sid)).reduce((t, l) => t + l.dzd, 0);
     assert.equal(avant, somme);
+    await login('douaa');
+    assert.deepEqual(await SOD.cloturerDus(), { clotures: 0, suspendus: [] }, 'clôture réservée à l\'admin');
+    await login('admin');
     const r = await SOD.cloturerDus();
     assert.deepEqual(r, { clotures: 1, suspendus: [] });
     const op = await repos.operations.get(`ope_${sid}`);

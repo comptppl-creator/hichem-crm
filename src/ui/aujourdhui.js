@@ -192,7 +192,7 @@ function sectionDecider(cas, d, { ctx = null, recharger = null } = {}) {
     id: 'a-decider', titre: t('accueil.a_decider_titre'), ton: 'danger',
     enfants: [C.liste(cas.map((c) => {
       const { titre, detail } = texteDecider(c);
-      const client = ctx?.estAdmin ? clientEnAvanceDuCas(c, d) : null;
+      const client = ctx ? clientEnAvanceDuCas(c, d) : null;   // D61 : l'employé peut rendre l'avance aussi
       return C.ligneCliquable({
         id: `decider-${c.ref.id}`, titre, detail, ton: c.type === 'marge_faible' || c.type === 'ecart_caisse' ? 'alerte' : 'danger', lien: lienFiche(c.ref, d),
         action: client ? { libelle: t('rb.bouton'), onClick: async () => {

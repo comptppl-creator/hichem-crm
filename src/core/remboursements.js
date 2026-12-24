@@ -40,8 +40,11 @@ export function estAnnule(remboursement, toutes) {
   return liste(toutes).some((x) => x && x.type === 'annulation' && x.annuleId === remboursement.id);
 }
 
-/** Validation structurelle d'une saisie de remboursement (erreurs {champ, code}, codes de core/erreurs). */
-export function validerRemboursement(saisie, { client, depuis = null } = {}) {
+/**
+ * Validation structurelle d'une saisie de remboursement (erreurs {champ, code}, codes de core/erreurs).
+ * `motifRequis` (D61) : un employé (rôle équipe) DOIT écrire un motif ; l'admin peut le laisser vide (comportement D51).
+ */
+export function validerRemboursement(saisie, { client, depuis = null, motifRequis = false } = {}) {
   const s = saisie !== null && typeof saisie === 'object' ? saisie : {};
   const erreurs = [];
   const err = (champ, code) => erreurs.push({ champ, code });
@@ -59,7 +62,7 @@ export function validerRemboursement(saisie, { client, depuis = null } = {}) {
   if (!vide(s.motif)) {
     if (typeof s.motif !== 'string') err('motif', 'valeur_inconnue');
     else if (s.motif.length > MAX_MOTIF_REMBOURSEMENT) err('motif', 'trop_long');
-  }
+  } else if (motifRequis) err('motif', 'motif_requis');
   return { ok: erreurs.length === 0, erreurs };
 }
 
@@ -140,4 +143,24 @@ export function totalRenduDzd(clientId, toutes) {
   let s = 0;
   for (const x of liste(toutes)) if (x && x.clientId === clientId) s += deltaSolde(x);
   return s;
+}
+
+/**
+ * Remboursements saisis par un compte (`createdBy === uid`) le jour `jour`, hors ceux déjà annulés (D61, rapport de fin de service :
+ * l'argent rendu sort de SA caisse). → { nb, totalDzd, liquideDzd, baridimobDzd }. `toutes` = écritures de la collection.
+ */
+export function rendusParCompte(toutes, { uid, jour } = {}) {
+  const res = { nb: 0, totalDzd: 0, liquideDzd: 0, baridimobDzd: 0 };
+  if (!uid || !estJour(jour)) return res;
+  const l = liste(toutes);
+  for (const r of l) {
+    if (!r || r.type !== 'remboursement' || r.createdBy !== uid || r.date !== jour || estAnnule(r, l)) continue;
+    const m = entier(r.montantDzd);
+    if (m <= 0) continue;
+    res.nb += 1;
+    res.totalDzd += m;
+    if (r.caisse === 'liquide') res.liquideDzd += m;
+    else if (r.caisse === 'baridimob') res.baridimobDzd += m;
+  }
+  return res;
 }

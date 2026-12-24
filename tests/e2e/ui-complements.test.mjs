@@ -156,6 +156,14 @@ describe('Compléments : reçus, relevés, CSV, renouvellements, budgets (naviga
     assert.match(net(await page.locator('#releve-solde-fin').textContent()), /Reste dû à la fin 20[\s\u00A0]000 DA/);
     assert.match(net(await page.locator('#releve-solde-debut').textContent()), /Solde au début 0 DA/);
     assert.equal(await page.locator('.document-table tbody tr').count(), 2);   // sponsoring + paiement
+    // BUG F : à 390 px, la date reste sur UNE ligne et l'opération ne s'écrase pas (le tableau défile à l'horizontale)
+    const dim = await page.evaluate(() => {
+      const td = (i) => document.querySelectorAll('.document-table tbody tr')[0].children[i].getBoundingClientRect();
+      return { vw: innerWidth, dateH: td(0).height, opW: td(1).width, ecranW: document.querySelector('.document-ecran').scrollWidth };
+    });
+    assert.ok(dim.dateH < 48, `Date sur une ligne (${dim.dateH}px)`);
+    assert.ok(dim.opW >= 120, `colonne Opération lisible (${dim.opW}px)`);
+    assert.ok(dim.ecranW <= dim.vw, 'la page ne déborde pas : seul le tableau défile');
     await capture(page, 'cp-04-releve');
     await page.locator('#btn-doc-fermer').click();
     // Depuis avant-hier : le sponsoring (il y a 9 j) devient le solde de début

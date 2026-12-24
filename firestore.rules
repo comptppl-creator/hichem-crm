@@ -223,6 +223,11 @@ service cloud.firestore {
           && c.placements.toSet().size() == c.placements.size()
           && texte(c.get('note', ''), 200);
     }
+    // Ciblage attendu (D56) : validé SEULEMENT sur les chemins légers (budget d'expressions) ; le chemin complet et la création
+    // l'interdisent (cf. clients ci-dessous), le document stocké reste donc valide par construction.
+    function clientCiblageOk(d) {
+      return !d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu);
+    }
     function clientExtrasValides(d) {
       return (!d.keys().hasAny(['pixel']) || texte(d.pixel, 64))
           && (!d.keys().hasAny(['siteWeb']) || lienHttpsOuVide(d.siteWeb))
@@ -230,7 +235,9 @@ service cloud.firestore {
               || (d.plateformesVoulues is list && d.plateformesVoulues.size() <= 4
                   && d.plateformesVoulues.toSet().hasOnly(['instagram', 'facebook', 'whatsapp', 'tiktok'])
                   && d.plateformesVoulues.toSet().size() == d.plateformesVoulues.size()))
-          && (!d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu));
+          // D59 : alias de fusion (facultatifs ; posés par l'admin seul, chemin léger plus bas)
+          && (!d.keys().hasAny(['fusionneDans']) || d.fusionneDans == null || texteRequis(d.fusionneDans, 128))
+          && (!d.keys().hasAny(['fusionneLe']) || d.fusionneLe == null || ms(d.fusionneLe));
     }
     function soldeValide(d) {
       return d.soldeDzd is int && d.soldeDzd >= -10000000000 && d.soldeDzd <= 10000000000
@@ -247,25 +254,35 @@ service cloud.firestore {
           // Lot 23 : noms des campagnes du client sur la plateforme (facultatif, ≤ 10 noms de 1 à 80 caractères)
           && (!d.keys().hasAny(['aliasCampagnes']) || aliasCampagnesValides(d.aliasCampagnes))
           && clientExtrasValides(d)
-          && d.keys().size() <= 30;
+          && d.keys().hasOnly(['nom', 'nomRecherche', 'telephone', 'telKey', 'instagram', 'notes', 'studio', 'archive', 'soldeOuvertureDzd',
+                               'soldeDzd', 'detteDepuis', 'creditMaxDzd', 'promesse', 'derniereRelance', 'aliasCampagnes', 'pages', 'pixel',
+                               'siteWeb', 'plateformesVoulues', 'ciblageAttendu', 'fusionneDans', 'fusionneLe',
+                               'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'ancien']);
     }
     match /clients/{id} {
       allow read: if estEquipe() || estAssistant();
       // D38 : `pages` ne se pose PAS à la création (comme le lien de campagne, lot 23 : la création évalue déjà ~700 expressions
       // de règles sur 1000) mais par modification, sur le chemin léger ci-dessous.
       allow create: if estEquipe() && sourceValide() && clientValide(nouv()) && metaCreationSelonSource()
-                    && !nouv().keys().hasAny(['pages'])
+                    && !nouv().keys().hasAny(['pages', 'fusionneDans', 'fusionneLe', 'ciblageAttendu'])
                     && (estAdmin() || (nouv().soldeOuvertureDzd == 0 && nouv().soldeDzd == 0));
       // Chemin léger « fiche client » (D38) : modification des SEULS champs pages / pixel / siteWeb / plateformesVoulues (le
       // document stocké est valide par construction : on ne revalide que ce qui change) — 20 entrées tiennent dans le budget.
       allow update: if estEquipe() && changes().hasOnly(['pages', 'pixel', 'siteWeb', 'plateformesVoulues', 'ciblageAttendu', 'updatedAt', 'updatedBy'])
-                    && metaMaj() && clientExtrasValides(nouv())
+                    && metaMaj() && clientExtrasValides(nouv()) && clientCiblageOk(nouv())
                     && (!nouv().keys().hasAny(['pages']) || !changes().hasAny(['pages']) || pagesListeValide(nouv().pages));
       // Solde seul (encaissement, vente, sponsoring…) : le document stocké est valide, on ne contrôle que ce qui change.
       allow update: if estEquipe() && changes().hasOnly(['soldeDzd', 'detteDepuis', 'updatedAt', 'updatedBy']) && metaMaj()
                     && soldeValide(nouv());
+      // D59 « Fusion de doublons » (non destructive) : l'ADMIN SEUL archive un client avec un alias (`fusionneDans`, `fusionneLe`) ou le
+      // défusionne (alias retiré). Aucun solde, aucune opération n'est touché. Chemin léger : seuls ces 3 champs + updatedAt/By changent.
+      allow update: if estAdmin() && changes().hasOnly(['archive', 'fusionneDans', 'fusionneLe', 'updatedAt', 'updatedBy'])
+                    && metaMaj() && nouv().archive is bool && clientExtrasValides(nouv())
+                    && (nouv().get('fusionneDans', null) == null || (nouv().fusionneDans != id && nouv().get('fusionneLe', null) != null))
+                    && (nouv().get('fusionneDans', null) != null || nouv().get('fusionneLe', null) == null);
       // Le solde (cache) est mis à jour par les transactions métier ; le solde d'ouverture est admin.
-      allow update: if estEquipe() && clientValide(nouv()) && metaMaj() && !changes().hasAny(['pages'])
+      // D59 : l'alias de fusion ne se pose JAMAIS par ce chemin (admin : chemin léger ci-dessus).
+      allow update: if estEquipe() && clientValide(nouv()) && metaMaj() && !changes().hasAny(['pages', 'fusionneDans', 'fusionneLe', 'ciblageAttendu'])
                     && (estAdmin() || inchanges(['soldeOuvertureDzd']));
       allow delete: if estAdmin();
     }
@@ -411,7 +428,8 @@ service cloud.firestore {
           && (admin || (a.statut != 'termine'
                         && !ch.hasAny(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
                                        'executePar', 'stockUsd', 'commandeLe', 'ancien', 'date'])
-                        && (!ch.hasAny(['dateExecution', 'jourExecution']) || a.jourExecution == null || a.jourExecution >= depuis())
+                        && (!ch.hasAny(['dateExecution', 'jourExecution']) || a.jourExecution == null
+                            || (a.jourExecution >= depuis() && a.verifiePar == null))
                         && (!ch.hasAny(['nbErreurs']) || d.nbErreurs >= a.nbErreurs)
                         && (!ch.hasAny(['statut']) || transitionPermise(a.statut, d.statut))
                         // Entrée en problème : l'historique des erreurs est incrémenté (traçabilité)
@@ -471,7 +489,8 @@ service cloud.firestore {
     match /encaissements/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && encaissementValide(nouv())
-                    && metaCreationSelonSource() && dateOuverte(nouv().date);
+                    && metaCreationSelonSource() && dateOuverte(nouv().date)
+                    && (estImport() || debutJourMs(nouv().date) <= request.time.toMillis() + 86400000);
       // D45 — chemin léger « Affecter à une page » : `pageId` seul (+ updatedAt/By). Aucun montant, date, caisse ni client ne
       // peut changer avec lui ; le verrou de caisse ne s'applique pas (rien ne bouge dans les caisses). Équipe et admin.
       allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
@@ -569,12 +588,14 @@ service cloud.firestore {
     }
 
     // =====================================================================
-    // remboursements/{id} — avances rendues aux clients (admin, APPEND-ONLY) — §44, décision D51
+    // remboursements/{id} — avances rendues aux clients (équipe : création ; admin : annulation ; APPEND-ONLY) — §44, D51 / D61
     // =====================================================================
     // Un remboursement SORT de la caisse qui paie (liquide ou baridimob) et fait remonter le solde du client (son avance
     // diminue) ; l'écran écrit les deux dans la même transaction. Jamais modifié ni supprimé : une erreur se corrige par
     // une écriture inverse `annulation` (id imposé `ann_<id du remboursement>` : une seule par remboursement, motif obligatoire).
-    // Lecture : admin et assistante (lot 29) ; l'équipe ne voit et ne fait rien. Plafond : le montant ne peut pas dépasser
+    // Lecture : équipe (admin compris) et assistante. Création d'un REMBOURSEMENT : admin, ou équipe (décision du dirigeant,
+    // D61) avec motif OBLIGATOIRE et auteur = compte connecté (createdBy imposé par metaCreation). L'ANNULATION (écriture inverse)
+    // reste ADMIN SEUL, ainsi que toute modification (aucune) et suppression (aucune). Plafond : le montant ne peut pas dépasser
     // l'avance du client (solde en cache, relu par la règle : un seul get).
     function remboursementCommun(d) {
       return d.keys().hasOnly(['clientId', 'clientNom', 'type', 'date', 'caisse', 'montantDzd', 'motif', 'annuleId', 'source',
@@ -596,12 +617,13 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/remboursements/$(d.annuleId)).data.montantDzd == d.montantDzd;
     }
     match /remboursements/{id} {
-      allow read: if estAdmin() || estAssistant();
-      allow create: if estAdmin() && metaCreation() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
+      allow read: if estEquipe() || estAssistant();
+      allow create: if estEquipe() && metaCreation() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
                     && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv())
+                         && (estAdmin() || texteRequis(nouv().motif, 200))
                          && getAfter(/databases/$(database)/documents/clients/$(nouv().clientId)).data.soldeDzd
                             == get(/databases/$(database)/documents/clients/$(nouv().clientId)).data.soldeDzd + nouv().montantDzd)
-                     || (nouv().type == 'annulation' && nouv().annuleId is string && annulationCoherente(nouv(), id)));
+                     || (estAdmin() && nouv().type == 'annulation' && nouv().annuleId is string && annulationCoherente(nouv(), id)));
       allow update, delete: if false;
     }
 
@@ -801,7 +823,10 @@ service cloud.firestore {
       allow read: if estAdmin() || estAssistant();
       allow create: if estEquipe() && nouv().uid == request.auth.uid && ms(nouv().ts)
                     && nouv().ts >= request.time.toMillis() - 86400000
-                    && texteRequis(nouv().action, 60) && nouv().keys().size() <= 8;
+                    && texteRequis(nouv().action, 60) && nouv().keys().size() <= 8
+                    // >>> LOT 5 : valeurs avant / après d'une modification (liste bornée)
+                    && (!('changements' in nouv()) || (nouv().changements is list && nouv().changements.size() <= 30));
+                    // <<< LOT 5
       allow update, delete: if false;
     }
 
@@ -844,7 +869,6 @@ service cloud.firestore {
     function soValide(d) {
       let champs = CHAMPS_SO();
       return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['campagne', 'pageId', 'ciblageAttendu']))
-          && (!d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu))   // D56
           && texte(d.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF (≤ 120)
           && texte(d.get('pageId', ''), 80)   // D45/D47 : clé de page « plateforme:pageId » (≤ 80) ou ancien pageId, FACULTATIVE
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
@@ -912,6 +936,7 @@ service cloud.firestore {
     match /sponsorsOuverts/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && soValide(nouv()) && metaCreation()
+                    && (!nouv().keys().hasAny(['ciblageAttendu']) || nouv().ciblageAttendu == null || ciblageValide(nouv().ciblageAttendu))   // D56 : à la création seulement
                     && nouv().enregistrePar == request.auth.uid
                     && nouv().statut == 'actif' && nouv().fin == null
                     && nouv().arreteLe == null && nouv().arreteJour == null && nouv().arreteParUid == null
@@ -1509,8 +1534,14 @@ service cloud.firestore {
           ? exists(cheminOp(d.sponsorId)) && get(cheminOp(d.sponsorId)).data.clientId == d.clientId
           : exists(cheminSo(d.sponsorId)) && get(cheminSo(d.sponsorId)).data.clientId == d.clientId;
     }
+    // D58 : `controleur` ('assistant' par défaut, ou l'uid d'un contrôleur humain) et `executant` (uid de l'auteur du lancement) sont
+    // FACULTATIFS (la demande manuelle d'avant reste valide) ; un contrôleur humain ne peut jamais être l'exécutant.
+    function verControle(d) {
+      return (!d.keys().hasAny(['controleur']) || (texteRequis(d.controleur, 128) && (d.controleur == 'assistant' || d.controleur != d.get('executant', ''))))
+          && (!d.keys().hasAny(['executant']) || texteRequis(d.executant, 128));
+    }
     function verCreation(id, d) {
-      return d.keys().hasOnly(CHAMPS_VER_OBLIG().concat(['compteId', 'pageId', 'budgetCrmUsdCents']))
+      return d.keys().hasOnly(CHAMPS_VER_OBLIG().concat(['compteId', 'pageId', 'budgetCrmUsdCents', 'controleur', 'executant']))
           && d.keys().hasAll(CHAMPS_VER_OBLIG())
           && d.sponsorId is string && d.sponsorId.matches('^[A-Za-z0-9_.:-]{1,100}$')
           && d.type in ['operation', 'sponsorOuvert']
@@ -1518,6 +1549,7 @@ service cloud.firestore {
           && d.plateforme in ['meta', 'tiktok']
           && texte(d.get('compteId', ''), 64) && texte(d.get('pageId', ''), 80)
           && (!d.keys().hasAny(['budgetCrmUsdCents']) || entierPos(d.budgetCrmUsdCents))
+          && verControle(d)
           && estJour(d.dateDebut) && (d.dateFin == null || estJour(d.dateFin))
           && verCiblageDemande(d.ciblageAttendu)
           && d.etat == 'en_attente' && d.source == 'crm'

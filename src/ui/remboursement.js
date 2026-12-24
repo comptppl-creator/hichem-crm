@@ -1,12 +1,13 @@
 // =============================================================================
-// src/ui/remboursement.js — « Rendre l'avance » (D51, §44) : écran ADMIN uniquement.
+// src/ui/remboursement.js — « Rendre l'avance » (D51, §44, D61) : admin ET équipe créent ; l'ANNULATION reste admin seul.
 //
 //   rendreAvance(ctx, { client, apres })            fenêtre de saisie ; écrit via data/metier.enregistrerRemboursement
-//   annulerUnRemboursement(ctx, { remboursement, apres })   écriture inverse (motif obligatoire), rien n'est supprimé
+//                                                   (équipe : motif OBLIGATOIRE, et jamais le solde des caisses : comptage à l'aveugle)
+//   annulerUnRemboursement(ctx, { remboursement, apres })   écriture inverse (motif obligatoire), ADMIN, rien n'est supprimé
 //   soldesCaissesActuels(ctx)                       soldes théoriques des caisses (pour l'avertissement « caisse négative »)
 //
-// Le bouton n'est montré qu'à l'admin et seulement pour un client en avance (solde < 0). Les règles Firestore refusent de
-// toute façon tout autre rôle. Aucun innerHTML : champs et textes passent par composants.js / t().
+// Le bouton n'est montré que pour un client en avance (solde < 0). Les règles Firestore refusent de toute façon l'assistante,
+// l'annulation par l'équipe, un montant supérieur à l'avance et un remboursement d'équipe sans motif. Aucun innerHTML : champs et textes passent par composants.js / t().
 // =============================================================================
 import * as C from './composants.js';
 import { t } from '../i18n/index.js';
@@ -37,18 +38,20 @@ export async function soldesCaissesActuels(ctx) {
  * (puis appelle `apres(message)`).
  */
 export async function rendreAvance(ctx, { client, apres }) {
-  if (!ctx.estAdmin) return false;
+  const equipe = !ctx.estAdmin;     // D61 : l'employé rend l'avance aussi, avec un motif obligatoire
   const avance = avanceDisponibleDzd(client);
   if (avance <= 0) { ctx.toast(t('rb.aucune_avance'), 'erreur'); return false; }
   const metier = await import('../data/metier.js');
-  const soldesCaisses = await soldesCaissesActuels(ctx);
+  // Employé : on ne lit ni n'affiche les soldes des caisses (le théorique reste caché jusqu'au comptage à l'aveugle)
+  const soldesCaisses = equipe ? null : await soldesCaissesActuels(ctx);
   const depuis = ctx.reglages?.caisses?.depuis ?? null;
   const champMontant = C.champ({ nom: 'montantDzd', libelle: t('rb.montant'), requis: true, inputmode: 'decimal', valeur: String(avance),
     placeholder: t('fiche.montant_exemple'), aide: t('rb.montant_aide', { montant: montant(avance) }) });
   const champCaisse = C.champ({ nom: 'caisse', libelle: t('rb.caisse'), type: 'select', requis: true, valeur: 'liquide',
     options: CAISSES_REMBOURSEMENT.map((c) => ({ valeur: c, libelle: t(`caisse.${c}`) })) });
   const champDate = C.champ({ nom: 'date', libelle: t('rb.date'), type: 'date', requis: true, valeur: ctx.today(), aide: depuis ? t('rb.date_aide', { depuis }) : undefined });
-  const champMotif = C.champ({ nom: 'motif', libelle: t('rb.motif'), longueurMax: MAX_MOTIF_REMBOURSEMENT, aide: t('rb.motif_aide') });
+  const champMotif = C.champ({ nom: 'motif', libelle: t(equipe ? 'rb.motif_equipe' : 'rb.motif'), requis: equipe, longueurMax: MAX_MOTIF_REMBOURSEMENT,
+    aide: t(equipe ? 'rb.motif_equipe_aide' : 'rb.motif_aide') });
   const toutRendre = C.bouton({ libelle: t('rb.tout', { montant: montant(avance) }), variante: 'secondaire', plein: true, id: 'btn-rb-tout',
     onClick: () => { champMontant.ecrire(String(avance)); champMontant.erreur(null); } });
   const saisie = (v) => ({ clientId: client.id, date: v.date ?? '', caisse: v.caisse ?? '', montantDzd: saisieDzd(v.montantDzd), motif: v.motif ?? '' });
@@ -57,7 +60,7 @@ export async function rendreAvance(ctx, { client, apres }) {
     titre: t('rb.titre', { client: client.nom }), ok: t('rb.ok'), champs: [champMontant, champCaisse, champDate, champMotif],
     contenu: [C.el('p', { class: 'modale-texte', id: 'rb-avance', text: t('rb.avance_dispo', { montant: montant(avance) }) }), toutRendre],
     valider: (v) => {
-      const res = validerRemboursement(saisie(v), { client, depuis });
+      const res = validerRemboursement(saisie(v), { client, depuis, motifRequis: equipe });
       return res.erreurs.map((e) => (e.champ === 'montantDzd' && e.code === 'trop_grand' && Number.isFinite(saisieDzd(v.montantDzd)) && saisieDzd(v.montantDzd) <= 1_000_000_000
         ? { ...e, message: t('rb.erreur_plafond', { montant: montant(avance) }) } : e));
     },

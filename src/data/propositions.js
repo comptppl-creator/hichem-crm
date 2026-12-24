@@ -25,6 +25,10 @@ import {
 import { achatParReference } from '../core/usd-purchases.js';
 import { soldeConges } from '../core/rh.js';
 
+// >>> LOT 5 : journal des modifications
+import { transactionSuivie } from './journal-modifs.js';
+// <<< LOT 5
+
 export const COL = 'propositionsAssistant';
 export const MAX_HISTORIQUE = 50;
 const refCompteur = () => S.doc(db, 'compteursAssistant', 'propositions');
@@ -76,7 +80,7 @@ export async function recalerCompteur(nReel) {
 async function decider(prop, construire) {
   const s = exigerAdmin();
   try {
-    return await S.runTransaction(db, async (tx) => {
+    return await transactionSuivie(async (tx) => {   // LOT 5 : + journal
       const snap = await tx.get(refProp(prop.id));
       if (!snap.exists()) throw new ErreurMetier('inconnue', { id: prop.id });
       const lu = snap.data();
@@ -131,7 +135,7 @@ async function validerPagesClient(prop) {
   const s = exigerAdmin();
   const { now } = metier.contexte();
   try {
-    return await S.runTransaction(db, async (tx) => {
+    return await transactionSuivie(async (tx) => {   // LOT 5 : + journal
       const snap = await tx.get(refProp(prop.id));
       if (!snap.exists()) throw new ErreurMetier('inconnue', { id: prop.id });
       const lu = snap.data();

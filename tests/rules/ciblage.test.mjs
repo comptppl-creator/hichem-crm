@@ -33,15 +33,16 @@ test('clients — ciblageAttendu invalide refusé (âge hors 13–65, genre, dou
   const id = nid('cli'); await seed(`clients/${id}`, F.client(U.admin));
   for (const c of MAUVAIS) await ko(modifier(U.douaa, `clients/${id}`, { ciblageAttendu: c, ...maj(U.douaa) }));
 });
-test('clients — ciblageAttendu : refusé pour assistant, comptes désactivés, anonyme, sans profil ; création avec ciblage valide (équipe)', async () => {
+test('clients — ciblageAttendu : refusé pour assistant, comptes désactivés, anonyme, sans profil ; jamais à la création (chemin léger seulement)', async () => {
   const id = nid('cli'); await seed(`clients/${id}`, F.client(U.admin));
   for (const r of ROLES.filter((x) => !['equipe', 'admin'].includes(x))) {
     await ko(modifier(ROLE_UID[r], `clients/${id}`, { ciblageAttendu: BON, ...maj(ROLE_UID[r]) }));
   }
-  await ok(creer(U.douaa, `clients/${nid('cli')}`, F.client(U.douaa, { ciblageAttendu: BON })));
-  await ko(creer(U.douaa, `clients/${nid('cli')}`, F.client(U.douaa, { ciblageAttendu: { ...BON, ageMin: 3 } })));
+  // Budget d'expressions : le ciblage se pose APRÈS la création, par le chemin léger (comme `pages`)
+  await ko(creer(U.douaa, `clients/${nid('cli')}`, F.client(U.douaa, { ciblageAttendu: BON })));
+  await ok(modifier(U.douaa, `clients/${id}`, { ciblageAttendu: BON, ...maj(U.douaa) }));
 });
-test('clients — ciblageAttendu : revalidé aussi par le chemin complet ; solde d\'ouverture réservé à l\'admin', async () => {
+test('clients — ciblageAttendu : interdit sur le chemin complet ; solde d\'ouverture réservé à l\'admin', async () => {
   const id = nid('cli'); await seed(`clients/${id}`, F.client(U.admin));
   await ko(modifier(U.douaa, `clients/${id}`, { ciblageAttendu: { ...BON, ageMin: 3 }, soldeDzd: 99, ...maj(U.douaa) }));   // chemin complet : ciblage revalidé
   await ko(modifier(U.douaa, `clients/${id}`, { ciblageAttendu: BON, soldeOuvertureDzd: 5, ...maj(U.douaa) }));
