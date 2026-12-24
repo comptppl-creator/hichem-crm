@@ -246,6 +246,11 @@ export async function afficher(conteneur, ctx) {
       if (!(await ctx.confirmer(t('studio.annuler_confirmer'), { titre: t('studio.annuler_rdv'), ok: t('studio.annuler_rdv'), danger: true }))) return;
       await agir(() => M.changerStatutRdv(r.id, 'annule'), t('studio.annule_ok'));
     } else if (choix === 'confirme') {
+      const cs = pont?.conflit({ date: r.date, heure: r.heure, dureeMin: r.dureeMin }, etat.reglages);
+      if (cs) {
+        ctx.toast(t('site.conflit', { client: cs.clientNom ?? '', debut: heureDeMinutes(cs.debut ?? 0), fin: heureDeMinutes(cs.fin ?? 0), code: cs.code ?? '' }), 'erreur');
+        return;
+      }
       await agir(() => M.changerStatutRdv(r.id, 'confirme'), t('studio.reactive_ok'));
     } else if (choix === 'verser') await verser('rdv', r);
     else if (choix === 'modifier') await formulaireRdv(r);

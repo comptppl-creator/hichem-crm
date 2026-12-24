@@ -18,7 +18,7 @@ export function argumentsClaude(outils) {
 
 /** Ni les identifiants du CRM, ni une clé API (service payant) ne sont transmis à claude. */
 export function envClaude(env) {
-  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(RELAIS_|ANTHROPIC_)/.test(k)));
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(RELAIS_|ANTHROPIC_)/i.test(k)));
 }
 
 export function construirePrompt({ demande, sponsor, compte }) {

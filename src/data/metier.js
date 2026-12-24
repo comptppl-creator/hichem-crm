@@ -118,6 +118,7 @@ export async function lireReglagesTx(tx) {
 const depuisDe = (reglages) => reglages?.caisses?.depuis ?? null;
 // LOT4 — premier jour où l'on peut écrire : départ des caisses ou verrou de clôture (depuisDe reste pour les soldes).
 import { depuisEcriture } from '../core/cloture-mois.js';
+import { PREFIXE_ID as PREFIXE_SITE } from '../core/pont-site.js';
 
 function resume(details) {
   const sortie = {};
@@ -555,12 +556,23 @@ export async function affecterEncaissementPage(id, pageId) {
   });
 }
 
+/**
+ * §39 : un acompte / une vente du site annulé À LA MAIN est noté dans settings/general.siteAnnules (avec son client), pour
+ * que le pont ne le recrée pas tout seul. Suppression réservée à l'admin, qui a le droit d'écrire les réglages.
+ */
+function noterAnnulationSite(tx, ctx, genre, id, doc) {
+  const commande = doc.siteOrderId;
+  if (!champSiteOrderId(commande).siteOrderId || id !== `${PREFIXE_SITE}${commande}`) return;   // un « reste » n'est jamais recréé
+  tx.set(ref('settings', 'general'), { siteAnnules: { [commande]: { [genre]: doc.clientId } }, ...metaMaj(ctx.uid, ctx.now) }, { merge: true });
+}
+
 export async function supprimerEncaissement(id) {
   const ctx = contexte();
   return transaction(async (tx) => {
     const enc = await lireDoc(tx, 'encaissements', id);
     const client = await lireClient(tx, enc.clientId);
     tx.delete(ref('encaissements', id));
+    noterAnnulationSite(tx, ctx, 'acompte', id, enc);
     appliquerSolde(tx, client, enc.montantDzd, ctx);
     journaliser(tx, 'encaissement.supprimer', 'encaissements', id, { client: enc.clientId, montant: enc.montantDzd });
   });
@@ -602,6 +614,7 @@ export async function supprimerVente(id) {
     const vente = await lireDoc(tx, 'ventes', id);
     const client = await lireClient(tx, vente.clientId);
     tx.delete(ref('ventes', id));
+    noterAnnulationSite(tx, ctx, 'vente', id, vente);
     appliquerSolde(tx, client, -vente.prixDzd, ctx);
     journaliser(tx, 'vente.supprimer', 'ventes', id, { client: vente.clientId, prix: vente.prixDzd });
   });

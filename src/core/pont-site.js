@@ -24,6 +24,8 @@ export const CAISSES_ACOMPTE = ['liquide', 'baridimob'];
 export const RE_ID_COMMANDE = /^[A-Za-z0-9_-]{1,90}$/;
 export const PREFIXE_ID = 'site_';
 export const JOURS_ANNULEE = 7;
+/** Seules les commandes récentes sont relues dans le CRM (lectures bornées, plan gratuit). */
+export const FENETRE_JOURS = 120;
 /** Durée d'une ligne sans durée connue (comme l'ancien CRM). */
 export const DUREE_DEFAUT_MIN = 60;
 
@@ -138,10 +140,13 @@ export function lignesPlanning(commandes, liaisons = new Map(), now = 0) {
   for (const c of commandes ?? []) {
     if (!['pending', 'confirmed', 'done'].includes(c.statut)) continue;
     const l = liaisons.get(c.id) ?? null;
-    let premier = true;
+    // Le payé remplit les créneaux dans l'ordre ; le dernier garde l'excédent.
+    let aRepartir = c.acompteDzd + entier(l?.restesDzd);
+    const dernier = c.lignes.filter((x) => x.rdv).at(-1);
     for (const ligne of c.lignes) {
       if (!ligne.rdv) continue;
-      const paye = premier ? c.acompteDzd + entier(l?.restesDzd) : 0;
+      const paye = ligne === dernier ? aRepartir : Math.min(aRepartir, ligne.prixDzd ?? 0);
+      aRepartir -= paye;
       sortie.push({
         id: `${PREFIXE_ID}${c.id}_${ligne.index}`, site: true, orderId: c.id, code: code(c.id), ref: c.ref,
         clientId: l?.clientId ?? null, clientNom: c.client.nom || '', telephone: c.client.telephone,
@@ -151,7 +156,6 @@ export function lignesPlanning(commandes, liaisons = new Map(), now = 0) {
         statut: c.statut === 'confirmed' ? 'confirme' : c.statut === 'done' ? 'termine' : 'attente',
         expire: delaiDepasse(c, now), note: c.note,
       });
-      premier = false;
     }
   }
   return sortie;
@@ -206,7 +210,8 @@ export const jourOuvert = (jour, depuis) => (depuis && jour < depuis ? depuis : 
  *  - 'client_a_relier' : acompte confirmé mais client du CRM pas encore choisi ;
  *  - 'acompte' | 'vente' : prochaine écriture à faire (idempotente) ;
  *  - 'a_jour'        : tout est enregistré.
- * `liaison` = {clientId, acompteDzd, venteDzd} lus dans le CRM (null = rien d'enregistré).
+ * `liaison` = {clientId, acompteDzd, venteDzd, venteAnnulee?} lus dans le CRM (null = rien d'enregistré) ; une vente annulée à
+ * la main (`venteAnnulee`) n'est plus à faire.
  * `ecarts` : écarts à contrôler à la main (le CRM ne corrige jamais seul un montant déjà enregistré).
  */
 export function etatLiaison(c, liaison, { depuis = null, now = 0 } = {}) {
@@ -222,8 +227,15 @@ export function etatLiaison(c, liaison, { depuis = null, now = 0 } = {}) {
   if (l.venteDzd !== null && l.venteDzd !== c.totalDzd) ecarts.push('prix');
   if (!l.clientId) return { etat: 'client_a_relier', etape: null, ecarts };
   if (l.acompteDzd === null) return { etat: 'acompte', etape: 'acompte', ecarts };
-  if (l.venteDzd === null && prestationRendue(c, now)) return { etat: 'vente', etape: 'vente', ecarts };
+  if (l.venteDzd === null && !l.venteAnnulee && prestationRendue(c, now)) return { etat: 'vente', etape: 'vente', ecarts };
   return { etat: 'a_jour', etape: null, ecarts };
+}
+
+/** Commande à relire dans le CRM : créée, payée ou prévue dans les FENETRE_JOURS derniers jours (ou à venir). */
+export function commandeRecente(c, now) {
+  const limite = now - FENETRE_JOURS * 86400000;
+  return c.creeLe === 0 || c.creeLe >= limite || c.acompteLe >= limite
+    || c.lignes.some((l) => l.rdv && msDe(l.rdv.date, '00:00') >= limite);
 }
 
 /** Clients du CRM dont le téléphone correspond (mêmes 9 derniers chiffres). */

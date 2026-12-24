@@ -1,6 +1,14 @@
 // Lecture du fichier .env local (jamais committé) et contrôle des réglages.
 const RE_SERVEUR = /^[A-Za-z0-9_-]{1,80}$/;
 
+/** Le Bloc-notes et PowerShell peuvent enregistrer en UTF-8, UTF-16 ou ANSI. */
+export function decoderTexte(octets) {
+  const [a, b] = octets;
+  if (a === 0xff && b === 0xfe) return new TextDecoder('utf-16le').decode(octets);
+  if (a === 0xfe && b === 0xff) return new TextDecoder('utf-16be').decode(octets);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(octets); } catch { return new TextDecoder('windows-1252').decode(octets); }
+}
+
 export function lireEnv(texte) {
   const env = {};
   for (const ligne of String(texte).split(/\r?\n/)) {

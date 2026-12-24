@@ -106,6 +106,11 @@ describe('Fusion de doublons clients + Nouveau client en ligne (navigateur + ém
     await page.evaluate(() => { location.hash = '#/clients/cli_a'; });
     await page.locator('#fiche-fusion').waitFor();
     assert.equal(await page.locator('#btn-archiver').count(), 0);
+    // Liste « Tous » (lue page par page) : la ligne de B porte aussi le solde cumulé et les sponsors des deux dossiers
+    await page.evaluate(() => { location.hash = '#/clients'; });
+    await page.locator('#client-cli_b [data-stats] >> text=/sponsor/i').waitFor();
+    assert.match(await page.locator('#client-cli_b').textContent(), SOMME(4000));
+    assert.match(await page.locator('#client-cli_b [data-stats]').textContent(), SOMME(6000));
     // Filtre Dettes : B porte 4 000, A n'apparaît plus ; la recherche par l'ancien nom retrouve B
     await page.evaluate(() => { location.hash = '#/clients?filtre=dettes'; });
     await page.locator('#client-cli_b').waitFor();

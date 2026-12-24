@@ -190,7 +190,9 @@ describe('import réel : écriture sous les règles, par format', () => {
         assert.equal(r2.avertissement, null);
         const apres = await toutLire();
         assert.deepEqual(compteDocs(apres), compteDocs(avant), 'même nombre de documents');
-        assert.equal(apres.imports.length, avant.imports.length + 1, 'une trace d\'import de plus seulement');
+        const rapports = (l) => l.filter((i) => i.type !== 'ids').length;
+        assert.equal(rapports(apres.imports), rapports(avant.imports) + 1, 'un rapport d\'import de plus seulement');
+        assert.deepEqual(r2.laisses, { conserves: 0, retenus: 0 });
         for (const n of ORDRE_COLLECTIONS) {
           assert.deepEqual(apres[n].map(SANS_META).sort((a, b) => a.id.localeCompare(b.id)),
             avant[n].map(SANS_META).sort((a, b) => a.id.localeCompare(b.id)), `${n} identique`);
@@ -200,6 +202,41 @@ describe('import réel : écriture sous les règles, par format', () => {
       });
     });
   }
+});
+
+describe('relance / import delta : les saisies du CRM ne sont jamais touchées', () => {
+  beforeEach(async () => {
+    await viderFirestore();
+    await semerProfils();
+    await login('admin');
+  });
+  it('modifié et supprimé dans le CRM restent ainsi ; soldes justes ; paiement de l\'ancien CRM repris', async () => {
+    const brut = () => ({
+      clients: [{ id: 'c1', name: 'Client Un', unpaid: 3000 }, { id: 'c2', name: 'Client Deux', unpaid: 1000 }],
+      transactions: ['1', '2'].map((n) => ({ id: `t${n}`, clientId: `c${n}`, offerName: 'Offre', priceDzd: n === '1' ? 3000 : 1000,
+        amount: 5, paid: false, status: 'active', date: '2026-12-10', createdAt: now0 - 100000 })),
+      payments: [],
+    });
+    const planDe = (b) => preparerImport(JSON.stringify(b), { now: Date.now(), uid: UIDS.admin });
+    await ecrireImport(planDe(brut()));
+    // saisies dans le CRM : téléphone corrigé, sponsoring du client 2 supprimé
+    await repos.clients.update('c1', { telephone: '0550000000' });
+    const metier = await import('../../src/data/metier.js');
+    await metier.supprimerOperation('t2');
+    // ancien CRM, depuis : le sponsoring du client 1 a été payé
+    const b = brut();
+    Object.assign(b.transactions[0], { paid: true, paidAccount: 'liquide', paidAt: now0 });
+    b.clients[0].unpaid = 0;
+    const r = await ecrireImport(planDe(b));
+    assert.equal(r.avertissement, null);
+    const lu = await toutLire();
+    assert.equal(parId(lu.clients).get('c1').telephone, '0550000000');
+    assert.equal(parId(lu.operations).has('t2'), false, 'pas ressuscité');
+    assert.ok(parId(lu.encaissements).has('enc_t1'), 'paiement repris');
+    assert.equal(parId(lu.clients).get('c1').soldeDzd, 0);
+    assert.equal(parId(lu.clients).get('c2').soldeDzd, 0);
+    assert.deepEqual(r.conserves, { clients: ['c1', 'c2'], operations: ['t2'] });
+  });
 });
 
 describe('import refusé hors admin', () => {

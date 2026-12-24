@@ -6,7 +6,8 @@
 //   • reste    → des encaissements `site_{commande}_r_…` (bouton « Encaisser le reste »).
 // Tout passe par les fonctions existantes de metier.js (mêmes contrôles, même cache de solde, même journal). Les ids sont
 // déterministes : refaire la même écriture ne crée rien de plus (« jamais deux fois »). Aucune suppression, aucune correction
-// automatique d'un montant déjà enregistré (l'écart est seulement signalé).
+// automatique d'un montant déjà enregistré (l'écart est seulement signalé). Un acompte ou une vente annulés à la main
+// (settings/general.siteAnnules) ne sont pas recréés ; les dates respectent la clôture mensuelle.
 // =============================================================================
 import { creerRepo } from './repo.js';
 import * as M from './metier.js';
@@ -18,18 +19,18 @@ import { jourDe } from '../core/dates.js';
 import { erreurVersement } from '../core/studio.js';
 import {
   idEncaissementAcompte, idVente, prefixeReste, etatLiaison, clientsParTelephone, jourAcompte, jourVente, jourOuvert,
-  libelleVenteSite, noteAcompte, noteReste, resteSite,
+  libelleVenteSite, noteAcompte, noteReste, resteSite, commandeRecente,
 } from '../core/pont-site.js';
+import { depuisEcriture } from '../core/cloture-mois.js';
 
 const repoClients = creerRepo('clients');
 const PAQUET = 30;                      // limite de Firestore pour « in »
-const FENETRE_JOURS = 120;              // seules les commandes récentes sont relues (lectures bornées, plan gratuit)
 
 const paquets = (l) => { const r = []; for (let i = 0; i < l.length; i += PAQUET) r.push(l.slice(i, i + PAQUET)); return r; };
 
 /** Commandes dont le CRM peut déjà avoir enregistré quelque chose (acompte reçu, récentes). */
 export function candidates(commandes, now) {
-  return (commandes ?? []).filter((c) => c.acompteDzd > 0 && (c.creeLe === 0 || c.creeLe >= now - FENETRE_JOURS * 86400000));
+  return (commandes ?? []).filter((c) => c.acompteDzd > 0 && commandeRecente(c, now));
 }
 
 /**
@@ -49,7 +50,7 @@ export async function lireLiaisons(commandes, now) {
     return sortie;
   };
   if (!ids.length) return liaisons;
-  const [encs, ventes] = await Promise.all([lire('encaissements'), lire('ventes')]);
+  const [encs, ventes, reglages] = await Promise.all([lire('encaissements'), lire('ventes'), lireReglagesDocument()]);
   for (const e of encs) {
     const l = fiche(e.siteOrderId);
     if (e.id === idEncaissementAcompte(e.siteOrderId)) { l.acompteDzd = e.montantDzd; l.clientId = e.clientId; }
@@ -59,7 +60,21 @@ export async function lireLiaisons(commandes, now) {
     const l = fiche(v.siteOrderId);
     if (v.id === idVente(v.siteOrderId)) { l.venteDzd = v.prixDzd; l.clientId ??= v.clientId; }
   }
+  // Annulations faites à la main : valables pour le client concerné (relier un AUTRE client reste possible).
+  for (const id of ids) {
+    const a = reglages?.siteAnnules?.[id];
+    if (!a) continue;
+    const l = fiche(id);
+    const concerne = (cid) => !!cid && (!l.clientId || l.clientId === cid);
+    if (l.acompteDzd === null && concerne(a.acompte)) l.acompteAnnule = a.acompte;
+    if (l.venteDzd === null && concerne(a.vente)) l.venteAnnulee = a.vente;
+  }
   return liaisons;
+}
+
+async function lireReglagesDocument() {
+  const snap = await S.getDoc(S.doc(db, 'settings', 'general'));
+  return snap.exists() ? snap.data() : null;
 }
 
 /** Clients du CRM dont le téléphone correspond (lecture par `telKey ==`, un seul index automatique). */
@@ -73,16 +88,16 @@ export async function clientsDuTelephone(commande) {
 // ---------------------------------------------------------------------------
 // Écritures (toutes idempotentes)
 // ---------------------------------------------------------------------------
-async function ecrireAcompte(c, clientId, { caisse, depuis, now }) {
+async function ecrireAcompte(c, clientId, { caisse, ouvert, now }) {
   await M.enregistrerEncaissement({
     id: idEncaissementAcompte(c.id), clientId, caisse, montantDzd: c.acompteDzd, montantUsdCents: 0,
-    date: jourOuvert(jourAcompte(c, now), depuis), note: noteAcompte(c), siteOrderId: c.id,
+    date: jourOuvert(jourAcompte(c, now), ouvert), note: noteAcompte(c), siteOrderId: c.id,
   });
 }
-async function ecrireVente(c, clientId, { depuis, today }) {
+async function ecrireVente(c, clientId, { ouvert, today }) {
   await M.enregistrerVente({
     id: idVente(c.id), clientId, type: 'studio', libelle: libelleVenteSite(c), prixDzd: c.totalDzd,
-    date: jourOuvert(jourVente(c, today), depuis), note: '', siteOrderId: c.id,
+    date: jourOuvert(jourVente(c, today), ouvert), note: '', siteOrderId: c.id,
   });
 }
 
@@ -102,10 +117,16 @@ export async function avancer(c, liaison, { clientId = null, caisse, depuis, now
     if (trouves.length === 1) cid = trouves[0].id;
   }
   if (!cid || !['acompte', 'vente', 'client_a_relier'].includes(e.etat)) return { liaison: l, fait, etat: e.etat };
+  // Annulé à la main pour ce client : jamais refait tout seul (un choix explicite à l'écran le refait).
+  if (!clientId && l.acompteDzd === null && l.acompteAnnule === cid) return { liaison: l, fait, etat: e.etat };
+  if (clientId || l.venteAnnulee !== cid) delete l.venteAnnulee;
+  delete l.acompteAnnule;
   l.clientId = cid;
   e = etatLiaison(c, l, { depuis, now });
-  if (e.etape === 'acompte') { await ecrireAcompte(c, cid, { caisse, depuis, now }); l.acompteDzd = c.acompteDzd; fait.push('acompte'); e = etatLiaison(c, l, { depuis, now }); }
-  if (e.etape === 'vente') { await ecrireVente(c, cid, { depuis, today }); l.venteDzd = c.totalDzd; fait.push('vente'); e = etatLiaison(c, l, { depuis, now }); }
+  // Premier jour encore ouvert (départ des caisses ou clôture mensuelle), lu à l'instant.
+  const ouvert = depuisEcriture(await lireReglagesDocument());
+  if (e.etape === 'acompte') { await ecrireAcompte(c, cid, { caisse, ouvert, now }); l.acompteDzd = c.acompteDzd; fait.push('acompte'); e = etatLiaison(c, l, { depuis, now }); }
+  if (e.etape === 'vente') { await ecrireVente(c, cid, { ouvert, today }); l.venteDzd = c.totalDzd; fait.push('vente'); e = etatLiaison(c, l, { depuis, now }); }
   return { liaison: l, fait, etat: e.etat };
 }
 
