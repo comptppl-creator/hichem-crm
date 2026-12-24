@@ -22,7 +22,7 @@
 // =============================================================================
 import * as C from './composants.js';
 import { champClient } from './recherche-client.js';
-import { t } from '../i18n/index.js';
+import { t, formatDate } from '../i18n/index.js';
 import { formatDzd, formatTaux, margeParDollar } from '../core/money.js';
 import { ErreurMetier } from '../core/erreurs.js';
 import { avertissementsOperation } from '../core/operations.js';
@@ -241,7 +241,7 @@ export async function afficher(conteneur, ctx) {
     for (const k of noms) { ordre[k]?.ecrire(aEcrire[k]); reprisPose.add(k); }
     if (aEcrire.offre === 'perso') { libelle.ecrire(aEcrire.libelle ?? ''); libelle.el.hidden = false; } else if (aEcrire.offre) libelle.el.hidden = true;
     for (const c of [prix, budget, duree]) c.erreur(null);
-    reprisDetail.textContent = t('sponso.repris_detail', { libelle: op.libelle ?? '', date: op.date ?? '' });
+    reprisDetail.textContent = t('sponso.repris_detail', { libelle: op.libelle ?? '', date: formatDate(op.date) });
     blocRepris.hidden = false;
     majApercu(); majPaiement();
   }

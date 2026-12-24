@@ -27,7 +27,7 @@ export default {
   'ctl.conforme': 'Conforme',
   'ctl.faux': 'Pas conforme',
   'ctl.note': 'Remarque',
-  'ctl.note_requise': 'Explique ce qui n’est pas conforme.',
+  'ctl.note_requise': 'Expliquez ce qui n’est pas conforme.',
   'ctl.consigne': 'Correction à faire',
   'ctl.enregistrer': 'Enregistrer',
   'ctl.juger': 'Résultat du contrôle',
