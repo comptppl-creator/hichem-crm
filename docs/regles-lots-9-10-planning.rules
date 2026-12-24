@@ -1,0 +1,104 @@
+    // ===== DÉBUT lots 9, 10 et planning (à coller dans firestore.rules avant « Tout le reste est interdit ») =====
+    // Aucune fonction ni bloc existant n'est modifié. Testé par tests/rules/lots-9-10-planning.test.mjs.
+    function uidValide(v) { return v is string && v.size() > 0 && v.size() <= 128; }
+    // Heure de l'appareil acceptée à 5 min près : pas d'antidatage (les retards se calculent sur ces heures).
+    function maintenant(v) { return ms(v) && v >= request.time.toMillis() - 300000; }
+    function champsExacts(d, champs) { return d.keys().hasOnly(champs) && d.keys().hasAll(champs); }
+    function signeAdmin() { return nouv().majLe == request.time && nouv().majPar == request.auth.uid; }
+
+    // planningSemaines/{dimanche} : une semaine = un document (historique de la rotation et des réaffectations).
+    function semaineValide(du, d) {
+      return champsExacts(d, ['du', 'rotation', 'production', 'soir', 'reaffectations', 'controleurUid', 'majLe', 'majPar'])
+          && estJour(du) && d.du == du
+          && d.rotation is list && d.rotation.size() == 3
+          && uidValide(d.production)
+          && d.soir is list && d.soir.size() <= 10
+          && d.reaffectations is map && d.reaffectations.size() <= 70
+          && (d.controleurUid == null || d.controleurUid in d.rotation);
+    }
+    match /planningSemaines/{du} {
+      allow read: if estEquipe() || estAssistant();
+      allow create, update: if estAdmin() && signeAdmin() && semaineValide(du, nouv());
+      allow delete: if false;
+    }
+    match /planningFeries/{jour} {
+      allow read: if estEquipe() || estAssistant();
+      allow create, update: if estAdmin() && signeAdmin() && champsExacts(nouv(), ['jour', 'travaille', 'majLe', 'majPar'])
+                            && estJour(jour) && nouv().jour == jour && nouv().travaille is list && nouv().travaille.hasOnly(['jour', 'soir']);
+      allow delete: if estAdmin();
+    }
+
+    // problemes/{id} : registre commun. Historique en ajout seul ; « resolu » est définitif.
+    function problemeNeuf(d) {
+      return champsExacts(d, ['titre', 'detail', 'urgence', 'etat', 'responsableUid', 'creeParUid', 'creeLe', 'resoluLe', 'historique'])
+          && texteRequis(d.titre, 120) && texte(d.detail, 500) && d.urgence in ['urgent', 'normal']
+          && d.etat == 'nouveau' && d.responsableUid == null && d.resoluLe == null
+          && d.creeParUid == request.auth.uid && maintenant(d.creeLe)
+          && d.historique is list && d.historique.size() == 1
+          && entreeValide(d.historique[0], 'nouveau');
+    }
+    function entreeValide(e, etat) {
+      return champsExacts(e, ['etat', 'uid', 'le', 'note']) && e.etat == etat && e.uid == request.auth.uid
+          && maintenant(e.le) && texte(e.note, 500);
+    }
+    function suiviValide(a, d) {
+      return changes().hasOnly(['etat', 'responsableUid', 'resoluLe', 'historique'])
+          && a.etat != 'resolu' && d.etat != a.etat && d.etat in ['en_cours', 'en_attente', 'resolu']
+          && d.historique.size() == a.historique.size() + 1 && d.historique.size() <= 50
+          && d.historique[0:a.historique.size()] == a.historique
+          && entreeValide(d.historique[a.historique.size()], d.etat)
+          && d.responsableUid == (d.etat == 'en_cours' ? request.auth.uid : a.responsableUid)
+          && (d.etat == 'resolu' ? maintenant(d.resoluLe) : d.resoluLe == null);
+    }
+    match /problemes/{id} {
+      allow read: if estEquipe() || estAssistant();
+      allow create: if estEquipe() && problemeNeuf(nouv());
+      allow update: if estEquipe() && suiviValide(anc(), nouv());
+      allow delete: if false;
+    }
+
+    // rapportsMidi/{jour}_{uid} : le sien, du jour, une fois (jamais modifié).
+    match /rapportsMidi/{id} {
+      allow read: if estEquipe() || estAssistant();
+      allow create: if estEquipe()
+                    && champsExacts(nouv(), ['jour', 'uid', 'fait', 'reste', 'registre', 'creeLe'])
+                    && nouv().uid == request.auth.uid && id == nouv().jour + '_' + request.auth.uid
+                    && maintenant(nouv().creeLe) && jourDe(nouv().creeLe, nouv().jour)
+                    && texte(nouv().fait, 500) && texte(nouv().reste, 500)
+                    && champsExacts(nouv().registre, ['ouverts', 'urgents', 'enRetard']);
+      allow update, delete: if false;
+    }
+
+    // passationsSoir/{jour}_{deUid} : créée par celui qui part, confirmée une fois par le seul destinataire.
+    match /passationsSoir/{id} {
+      allow read: if estEquipe() || estAssistant();
+      allow create: if estEquipe()
+                    && champsExacts(nouv(), ['jour', 'deUid', 'versUid', 'notes', 'problemeIds', 'creeLe', 'confirmeeLe'])
+                    && nouv().deUid == request.auth.uid && id == nouv().jour + '_' + request.auth.uid
+                    && uidValide(nouv().versUid) && nouv().versUid != request.auth.uid
+                    && maintenant(nouv().creeLe) && jourDe(nouv().creeLe, nouv().jour)
+                    && texte(nouv().notes, 500) && nouv().problemeIds is list && nouv().problemeIds.size() <= 100
+                    && nouv().confirmeeLe == null;
+      allow update: if estEquipe() && anc().versUid == request.auth.uid && anc().confirmeeLe == null
+                    && changes().hasOnly(['confirmeeLe']) && maintenant(nouv().confirmeeLe);
+      allow delete: if false;
+    }
+
+    // fichesJour/{jour}_{uid} : la sienne, du jour. Aucun score ; l'admin lit.
+    function ficheValide(id, d) {
+      return champsExacts(d, ['jour', 'uid', 'faits', 'note', 'majLe'])
+          && d.uid == request.auth.uid && id == d.jour + '_' + request.auth.uid
+          && d.majLe == request.time && jourDe(request.time.toMillis(), d.jour)
+          && texte(d.note, 140)
+          && d.faits.keys().hasOnly(['comptes_pub', 'rappels_clients', 'messages', 'sponsors_veille', 'retour_clients',
+                                     'lancement_modification', 'reverification', 'story', 'credits', 'sponsors_ouverts',
+                                     'fin_messages', 'fin_crm', 'fin_passation', 'fin_soir']);
+    }
+    match /fichesJour/{id} {
+      allow get: if estAdmin() || estAssistant()
+                 || (estEquipe() && id.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + request.auth.uid));
+      allow list: if estAdmin() || estAssistant();
+      allow create, update: if estEquipe() && ficheValide(id, nouv());
+      allow delete: if false;
+    }
+    // ===== FIN lots 9, 10 et planning =====
