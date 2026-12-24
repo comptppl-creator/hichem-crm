@@ -24,9 +24,9 @@ async function semer() {
   F = Math.max(now, msDe(today, '17:00'));
   const anc = { source: 'app', createdAt: now - 120_000, createdBy: uids.admin, updatedAt: now - 120_000, updatedBy: uids.admin };
   const il = (n) => ajouterJours(today, n);
-  const client = (id, nom, solde) => adminSet(`clients/${id}`, {
+  const client = (id, nom, solde, ouverture = 0) => adminSet(`clients/${id}`, {
     nom, nomRecherche: nom.toLowerCase(), telephone: '0555123456', telKey: '555123456', instagram: '', notes: '', studio: false, archive: false,
-    soldeOuvertureDzd: 0, soldeDzd: solde, detteDepuis: solde > 0 ? il(-10) : null, creditMaxDzd: null, promesse: null, derniereRelance: null,
+    soldeOuvertureDzd: ouverture, soldeDzd: solde, detteDepuis: solde > 0 ? il(-10) : null, creditMaxDzd: null, promesse: null, derniereRelance: null,
     source: 'app', ...meta,
   });
   // Client en avance de 10 000 DA (a payé 10 000, rien dû) : remboursé PAR L'ÉQUIPE dans ce test
@@ -37,7 +37,7 @@ async function semer() {
   await adminSet('encaissements/enc_old', { clientId: 'cli_old', clientNom: 'Client Ancien', date: il(-2), caisse: 'liquide', montantDzd: 5000, montantUsdCents: 0, operationId: null, note: '', ...anc });
   await adminSet('remboursements/rmb_old', { clientId: 'cli_old', clientNom: 'Client Ancien', type: 'remboursement', date: today, caisse: 'liquide', montantDzd: 3000, motif: 'Demande du client', annuleId: null, ...anc });
   // Client qui doit 5 000 DA : l'employé encaisse
-  await client('cli_dette', 'Client Dette', 5000);
+  await client('cli_dette', 'Client Dette', 5000, 5000); // dette reprise à l'ouverture : l'historique explique le solde
   // Théorique du liquide à F = 100 000 + 10 000 + 5 000 − 3 000 = 112 000
 }
 
@@ -163,6 +163,7 @@ describe('D61 — remboursements par l\'équipe (navigateur + émulateurs)', { s
     await dlg(page).locator('input[name="encMontant"]').fill('2000');
     await dlg(page).getByRole('button', { name: 'Enregistrer le paiement' }).click();
     await page.getByText('Paiement enregistré', { exact: false }).first().waitFor();
+    await page.locator('#fiche-solde').filter({ hasText: /3\s?000/ }).waitFor(); // fiche rechargée avant de chercher un écart
     const e = (await adminList('encaissements')).find((x) => x.clientId === 'cli_dette');
     assert.deepEqual([e.montantDzd, e.caisse, e.createdBy], [2000, 'liquide', S.uids.douaa]);
     assert.equal((await adminGet('clients/cli_dette')).soldeDzd, 3000);
