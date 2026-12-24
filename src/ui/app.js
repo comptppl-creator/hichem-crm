@@ -59,6 +59,7 @@ export const ROUTES = {
   'problemes': { module: () => import('./problemes.js'), menu: 'aujourdhui', titre: 'menu.aujourdhui' },
   'planning': { module: () => import('./planning.js'), menu: 'equipe', titre: 'menu.equipe' },
   // FIN lots 9, 10 et planning
+  'controle': { module: () => import('./controle-sponsors.js'), menu: 'aujourdhui', titre: 'ctl.titre' },
   'argent': { module: () => import('./argent.js'), menu: 'argent', titre: 'menu.argent', sousRoutes: true },
   'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
   'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },

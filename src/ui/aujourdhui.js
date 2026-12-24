@@ -96,6 +96,7 @@ export async function afficher(conteneur, ctx) {
         entete(ctx, charger),
         boutonNouveau(),
         boutonAlertes(nbUrgentes),
+        C.lienBouton({ libelle: t('ctl.bouton'), lien: '#/controle', variante: 'secondaire', plein: true, id: 'btn-controle' }),
         sectionChiffres(ctx, chiffres),
         sectionCloture(ctx, cloture, { recharger: charger }),
         sectionObjectifs(ctx, objectifs, { recharger: charger }),
