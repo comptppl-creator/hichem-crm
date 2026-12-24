@@ -585,8 +585,9 @@ export async function afficher(conteneur, ctx) {
 
   /** D45 : données de l'onglet « Par page » (tout l'historique du client, lu UNE fois, comme le relevé). */
   async function chargerParPage() {
-    const x = await chargerTout();
-    return { client: d.client, operations: x.operations, sponsorsOuverts: x.sponsorsOuverts, lignes: x.lignesSo, encaissements: x.encaissements };
+    const x = await chargerDocuments();      // D59 : clients fusionnés compris
+    return { client: d.client, operations: x.operations, sponsorsOuverts: x.sponsorsOuverts, lignes: x.lignesSo,
+      encaissements: x.encaissements, remboursements: x.remboursements };
   }
 
   /** D45 : « Rattacher à une page » — n'écrit que `pageId` (+ journal) ; ancien historique « sans page » rattaché UN par un. */
@@ -705,7 +706,7 @@ export async function afficher(conteneur, ctx) {
       const v = tuile_.querySelector('.chiffre-valeur'); if (v) v.textContent = valeur;
       if (detail) tuile_.append(C.el('span', { class: 'chiffre-detail', text: detail }));
     };
-    ch.statsClientServeur(id).then((st) => {
+    ch.statsClientServeur(id, d.sourcesIds ?? []).then((st) => {
       ecrire(tuiles.total, formatDzd(st.totalDzd));
       ecrire(tuiles.sponsors, String(st.nbSponsors), vivantsSo ? t('fsec.stat_ouverts', { n: vivantsSo }) : null);
       ecrire(tuiles.recl, String(st.nbReclamations));
