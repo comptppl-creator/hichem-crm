@@ -1,6 +1,7 @@
 // Import de l'ancien CRM — écriture dans Firestore (docs/ARCHITECTURE.md §10.7).
 // Seul fichier impur de src/import. Lots `writeBatch` de 400 documents, `set` complet :
-// relancer l'import réécrit les mêmes ids (idempotent). Ordre : settings, collections (§10.7),
+// relancer l'import garde les mêmes ids (idempotent) et ne touche jamais ce qui a été saisi, modifié ou
+// supprimé dans le CRM (relance.js). Ordre : settings, collections (§10.7),
 // imports/{id} (rapport tronqué), puis metier.recalculerSoldesClients().
 // Les dépendances (src/data) sont chargées à l'appel ; les tests passent un objet `deps` factice.
 import { fusionnerReglages } from '../core/constants.js';
@@ -8,6 +9,7 @@ import { estJour } from '../core/dates.js';
 import { ErreurMetier, estErreurMetier } from '../core/erreurs.js';
 import { ORDRE_COLLECTIONS } from './index.js';
 import { COLLECTIONS_STUDIO, evaluerStudio, idsALire } from './studio.js';
+import { filtrerRelance, lireTraces } from './relance.js';
 
 export const TAILLE_LOT = 400;
 export const MAX_LISTE_RAPPORT = 200;
@@ -69,13 +71,14 @@ async function depsParDefaut() {
     async ecrireReglages(doc) {
       try { await S.setDoc(ref('settings', 'general'), outils.versFirestore(doc)); } catch (e) { throw outils.traduireErreur(e); }
     },
-    async ecrireLot(col, docs) {
+    async ecrireLot(col, docs, trace = null) {
       try {
         const b = S.writeBatch(fb.db);
         for (const d of docs) {
           const { id, ...champs } = d;
           b.set(ref(col, id), outils.versFirestore(champs));
         }
+        if (trace) b.set(ref('imports', trace.id), trace.data);
         await b.commit();
       } catch (e) { throw outils.traduireErreur(e); }
     },
@@ -89,6 +92,17 @@ async function depsParDefaut() {
         }
       } catch (e) { throw outils.traduireErreur(e); }
       return m;
+    },
+    lireImports: () => repo.repos.imports.list(),
+    async lirePaiementsOperations(ids) {
+      const l = [];
+      try {
+        for (let i = 0; i < ids.length; i += 30) {
+          const snap = await S.getDocs(S.query(S.collection(fb.db, 'encaissements'), S.where('operationId', 'in', ids.slice(i, i + 30))));
+          snap.forEach((x) => l.push(outils.versDoc(x)));
+        }
+      } catch (e) { throw outils.traduireErreur(e); }
+      return l;
     },
     creerImport: (data, id) => repo.repos.imports.create(data, { id }),
     majImport: (id, patch) => repo.repos.imports.update(id, patch),
@@ -134,15 +148,28 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
   const now = typeof d.now === 'function' ? d.now() : Date.now();
   const remplacer = typeof remplacerCaisses === 'boolean' ? remplacerCaisses : (plan.remplacerCaissesParDefaut ?? true);
 
-  // Studio : AUCUN écrasement. On lit l'existant, puis on n'écrit que ce qui est absent (index des jours complété).
-  const existants = await lireExistantsStudio(plan, d);
-  const evalStudio = evaluerStudio(plan, existants);
-  const aEcrire = {};
-  for (const nom of Object.keys(plan.collections)) {
-    if (COLLECTIONS_STUDIO.includes(nom)) aEcrire[nom] = evalStudio.aEcrire[nom] ?? [];
-    else if (nom === 'ventes' || nom === 'encaissements') aEcrire[nom] = plan.collections[nom].filter((x) => !evalStudio.ignorer[nom].has(x.id));
-    else aEcrire[nom] = plan.collections[nom];
+  // Tout est lu AVANT d'écrire : ce que les imports précédents ont posé, et ce que contient le CRM.
+  const traces = lireTraces(typeof d.lireImports === 'function' ? await d.lireImports() : []);
+  const existants = {};
+  if (typeof d.lireDocs === 'function') {
+    const studioIds = idsALire(plan);
+    for (const [nom, docs] of Object.entries(plan.collections)) {
+      const ids = [...new Set([...docs.map((x) => x.id), ...(studioIds[nom] ?? [])])];
+      if (ids.length) existants[nom] = await d.lireDocs(nom, ids);
+    }
   }
+  // Studio : AUCUN écrasement, on n'écrit que ce qui est absent (index des jours complété).
+  const evalStudio = evaluerStudio(plan, existants);
+  const aPrevoir = {};
+  for (const nom of Object.keys(plan.collections)) {
+    if (COLLECTIONS_STUDIO.includes(nom)) aPrevoir[nom] = evalStudio.aEcrire[nom] ?? [];
+    else if (nom === 'ventes' || nom === 'encaissements') aPrevoir[nom] = plan.collections[nom].filter((x) => !evalStudio.ignorer[nom].has(x.id));
+    else aPrevoir[nom] = plan.collections[nom];
+  }
+  const opIds = traces.relance ? [...new Set((aPrevoir.encaissements ?? []).filter((x) => x.operationId && !existants.encaissements?.has(x.id)).map((x) => x.operationId))] : [];
+  const paiements = opIds.length && typeof d.lirePaiementsOperations === 'function' ? await d.lirePaiementsOperations(opIds) : [];
+  const { aEcrire, conserves, retenus } = filtrerRelance({ collections: plan.collections, aEcrire: aPrevoir, existants, traces, paiements });
+  const horodatage = plan.now ?? now;
   const noms = [...ORDRE_COLLECTIONS.filter((n) => aEcrire[n]?.length),
     ...Object.keys(aEcrire).filter((n) => !ORDRE_COLLECTIONS.includes(n) && aEcrire[n]?.length)];
   const total = 1 + noms.reduce((s, n) => s + aEcrire[n].length, 0);
@@ -153,21 +180,40 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
   const rapport = rapportTronque(plan.rapport);
   await d.creerImport({
     ts: now, uid, fichier: String(plan.rapport?.fichier ?? '').slice(0, 200), format: plan.format,
-    partiel: !!plan.partiel, rapport, etat: 'apercu', remplacerCaisses: remplacer,
+    partiel: !!plan.partiel, rapport, etat: 'apercu', remplacerCaisses: remplacer, horodatage,
   }, idImport);
+  let nTraces = 0;
+  const trace = (col, ids) => ({ id: `${idImport}_${++nTraces}`, data: { type: 'ids', importId: idImport, col, ids } });
 
   try {
     const existant = await d.lireReglages();
-    await d.ecrireReglages(reglagesAEcrire(existant, plan, remplacer, { uid, now }));
+    // Réglages modifiés dans le CRM : gardés (seules les caisses, si on a demandé à les remplacer).
+    const modifies = traces.relance && !!existant && !traces.horodatages.has(existant.updatedAt);
+    if (!modifies || remplacer) {
+      const doc = reglagesAEcrire(existant, modifies ? { ...plan, reglages: {} } : plan, remplacer, { uid, now: horodatage });
+      // des caisses seules remplacées dans des réglages modifiés ne rendent pas le reste « intact »
+      if (modifies) doc.updatedAt = now;
+      await d.ecrireReglages(doc);
+    }
     fait += 1;
     progression();
     for (const nom of noms) {
       const docs = aEcrire[nom];
       for (let i = 0; i < docs.length; i += TAILLE_LOT) {
         const lot = docs.slice(i, i + TAILLE_LOT);
-        await d.ecrireLot(nom, lot);
+        await d.ecrireLot(nom, lot, nom === 'rdvStudioJours' ? null : trace(nom, lot.map((x) => x.id)));
         fait += lot.length;
         progression();
+      }
+    }
+    // Documents laissés tels quels mais présents : notés aussi, pour ne pas les recréer s'ils sont supprimés ensuite.
+    for (const [nom, presents] of Object.entries(existants)) {
+      if (nom === 'rdvStudioJours') continue;
+      const ecrits = new Set((aEcrire[nom] ?? []).map((x) => x.id));
+      const ids = [...presents.keys()].filter((id) => !ecrits.has(id) && !traces.dejaImportes[nom]?.has(id));
+      for (let i = 0; i < ids.length; i += TAILLE_LOT) {
+        const t = trace(nom, ids.slice(i, i + TAILLE_LOT));
+        await d.creerImport(t.data, t.id);
       }
     }
   } catch (e) {
@@ -187,6 +233,10 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
     avertissement = 'Recalcul des soldes clients indisponible : lancez-le depuis Réglages.';
   }
   const studio = plan.rapport?.studio ? categoriesCompactes(evalStudio.categories) : null;
-  await d.majImport(idImport, { etat: 'termine', ecrits: fait, recalcul: recalcul ?? null, ...(studio ? { studio } : {}) });
-  return { idImport, ecrits: fait, recalcul, avertissement, studio, categoriesStudio: evalStudio.categories };
+  const nombre = (o) => Object.values(o).reduce((s, l) => s + l.length, 0);
+  const laisses = { conserves: nombre(conserves), retenus: nombre(retenus) };
+  const listes = (o) => Object.fromEntries(Object.entries(o).map(([k, l]) => [k, l.slice(0, MAX_LISTE_RAPPORT)]));
+  await d.majImport(idImport, { etat: 'termine', ecrits: fait, recalcul: recalcul ?? null, ...(studio ? { studio } : {}),
+    laisses: { ...laisses, idsConserves: listes(conserves), idsRetenus: listes(retenus) } });
+  return { idImport, ecrits: fait, recalcul, avertissement, studio, categoriesStudio: evalStudio.categories, conserves, retenus, laisses };
 }
