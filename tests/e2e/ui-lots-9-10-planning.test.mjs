@@ -123,7 +123,7 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     const [dl] = await Promise.all([o.page.waitForEvent('download'), o.page.locator('#btn-sauvegarde').click()]);
     const e = JSON.parse(readFileSync(await dl.path(), 'utf8'));
     for (const n of ['planningSemaines', 'planningFeries', 'problemes', 'passationsSoir', 'fichesJour']) assert.ok(e.collections[n].length, n);
-    assert.deepEqual(e.nonLues, []);
+    assert.deepEqual(e.nonLues ?? [], []);   // la sauvegarde complète (lot 3) lit tout sur le serveur : plus de « nonLues »
     await o.page.getByText('Registre des problèmes').waitFor();
     assert.ok(!(await o.page.locator('#app').innerText()).includes('import.coll.'));
     // Restauration (docs/restauration-lots.md) : on efface le registre et les fiches, puis on les recrée depuis le fichier.
