@@ -11,6 +11,7 @@
 //   - « Détails » replié : chiffres secondaires.
 // Données : src/data/chargements.chargerAccueil ; écritures : src/data/metier.changerStatut.
 // =============================================================================
+import { blocFicheDuJour, liensOrganisation } from './journee.js'; // lots 9, 10
 import * as C from './composants.js';
 import { t, formatDate, formatHeure } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
@@ -102,6 +103,10 @@ export async function afficher(conteneur, ctx) {
         sectionObjectifs(ctx, objectifs, { recharger: charger }),
         sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
           bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
+        // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée ») et liens.
+        ctx.estAdmin ? null : blocFicheDuJour(ctx),
+        liensOrganisation(),
+        // FIN lots 9, 10
         ctx.estAdmin ? carteFinDeJournee(ctx) : null,
         carteEcartsCaisse(ctx, cloture),
         ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d, { ctx, recharger: charger }) : null,

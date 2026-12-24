@@ -18,6 +18,7 @@
 // Briques : composants.js seulement (DOM sans innerHTML). Textes : t('reglages.*') et t('import.*').
 // La garde d'app.js (SOUS_ROUTES_ADMIN) ne liste pas toutes ces sous-routes : elle est donc refaite ici.
 // =============================================================================
+import { tl } from './organisation-textes.js'; // lots 9, 10, planning
 import * as C from './composants.js';
 import { t, aCle, formatDate } from '../i18n/index.js';
 import { EXECUTANTS, TAUX_PLAUSIBLE, CATEGORIES, CATEGORIES_PAIE, ROLES_COMPTES, ROLES_SANS_MEMBRE } from '../core/constants.js';
@@ -620,6 +621,10 @@ async function modifierMembre(e, employes, salaireActuel, aContrat, d, ctx, rech
   if (ok) { ctx.toast(t('reglages.enregistre'), 'succes'); await recharger(); }
 }
 
+// Lots 9, 10 et planning : leurs libellés sont dans organisation-textes.js.
+const COLLECTIONS_LOTS = ['planningSemaines', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour'];
+const libelleCollection = (n) => (COLLECTIONS_LOTS.includes(n) ? tl(`coll.${n}`) : t(`import.coll.${n}`));
+
 // =============================================================================
 // Sauvegarde (export JSON)
 // =============================================================================
@@ -635,8 +640,9 @@ async function ecranSauvegarde(conteneur, ctx) {
             const tout = await d.sauvegarde.exporterTout();
             const nom = `hichem-crm-sauvegarde-${ctx.today()}.json`;
             telecharger(nom, JSON.stringify(tout, null, 1), 'application/json');
-            const lignes = Object.entries(tout.collections).filter(([, l]) => l.length).map(([n, l]) => kv(t(`import.coll.${n}`), String(l.length)));
-            C.vider(zone).append(C.carte({ ton: undefined, titre: t('reglages.sauvegarde.fait', { nom }), enfants: [liste_kv(...lignes)] }));
+            const lignes = Object.entries(tout.collections).filter(([, l]) => l.length).map(([n, l]) => kv(libelleCollection(n), String(l.length)));
+            C.vider(zone).append(C.carte({ ton: tout.nonLues.length ? 'alerte' : undefined, titre: t('reglages.sauvegarde.fait', { nom }), enfants: [liste_kv(...lignes),
+              tout.nonLues.length ? C.el('p', { id: 'sauvegarde-non-lues', text: tl('sauvegarde.non_lues', { liste: tout.nonLues.map(libelleCollection).join(', ') }) }) : null] }));
           } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
         },
       });

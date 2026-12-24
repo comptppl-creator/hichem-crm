@@ -12,6 +12,7 @@ export const COLLECTIONS_SAUVEGARDE = [
   'propositionsAssistant', 'compteursAssistant', 'auditAssistant', 'paieAssistant',
   'activiteJour',
   'cloturesMois', 'cloturesMoisPrive',
+  'planningSemaines', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour',   // lots 9, 10 et planning
 ];
 
 // Valeur Firestore → valeur JSON. Les Timestamps deviennent des millisecondes ; leur valeur exacte est notée dans `ts`.
