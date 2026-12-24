@@ -211,13 +211,14 @@ img, svg { flex-shrink: 0; }
 }
 
 /* ---- En-tête d'écran ------------------------------------------------------- */
-.ecran-entete { display: flex; align-items: flex-start; gap: 12px; }
+.ecran-entete { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
 .ecran-entete-textes { flex: 1; min-width: 0; }
 .ecran-titre { font-size: 1.625rem; line-height: 1.2; font-weight: 800; letter-spacing: -.015em; }
 .ecran-sous-titre { margin-top: 4px; color: var(--texte-doux); font-size: 1rem; }
-.ecran-entete-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.ecran-entete-actions { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
 @media (max-width: 599px) {
-  .ecran-entete-actions .btn-libelle {
+  /* seulement quand une icône reste visible : un bouton sans icône garde son texte */
+  .ecran-entete-actions .btn:has(.icone) .btn-libelle {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
 }
