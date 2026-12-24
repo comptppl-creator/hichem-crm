@@ -70,13 +70,17 @@ describe('D61 — remboursements par l\'équipe (navigateur + émulateurs)', { s
     await d.locator('#cloture-enregistrer').click();
     await page.locator('#cloture-resultat').waitFor();
     const res = net(await page.locator('#cloture-resultat').textContent());
-    assert.match(res, /attendu 112 000 DA/);
-    assert.doesNotMatch(res, /115 000/);
-    assert.match(res, /écart de 0 DA|aucun écart|0 DA/);
+    assert.match(res, /Compté 112 000 DA/);
+    assert.doesNotMatch(res, /attendu 1|écart/i);
     const c = await adminGet(`comptagesCaisse/${S.today}_16h`);
-    assert.deepEqual([c.montantDzd, c.theoriqueDzd, c.ecartDzd], [112000, 112000, 0]);
+    assert.deepEqual([c.montantDzd, c.theoriqueDzd, c.ecartDzd], [112000, null, null]);
     assert.deepEqual(o.erreurs, []);
     await o.contexte.close();
+    // Le dirigeant, lui, voit l'attendu calculé à l'affichage : remboursement déjà retiré
+    const a = await ouvrirHeure(navigateur, 'admin@test.dz', F);
+    await a.page.locator('#cloture-16h-fait').waitFor();
+    assert.match(net(await a.page.locator('#cloture-16h-fait').textContent()), /Compté 112 000 DA.*attendu 112 000 DA.*écart 0 DA/);
+    await a.contexte.close();
   });
 
   it('équipe : « Rendre l\'avance » — motif obligatoire, plafond, aucun solde de caisse montré ; écriture + solde + journal', async () => {
@@ -201,8 +205,8 @@ describe('D61 — remboursements par l\'équipe (navigateur + émulateurs)', { s
     await page.locator('.toast', { hasText: 'Rapport envoyé' }).waitFor();
     const s = await adminGet(`services/${S.today}_douaa`);
     assert.deepEqual(s.rendusClients, { nb: 1, totalDzd: 4000, liquideDzd: 4000, baridimobDzd: 0 });
-    assert.equal(s.caisseTheorique.liquideDzd, 110000, 'le remboursement est déjà retiré de la caisse attendue');
-    assert.equal(s.ecart.liquideDzd, 0);
+    assert.equal(s.caisseTheorique.liquideDzd, null, 'à l\'aveugle : aucun solde dans le rapport');
+    assert.equal(s.ecart.liquideDzd, null);
     await page.locator('#rapport-' + `${S.today}_douaa`).waitFor();
     assert.match(net(await page.locator(`#rapport-${S.today}_douaa`).textContent()), /Rendu aux clients : 4 000 DA \(1\)/);
     await controlesMiseEnPage(page);

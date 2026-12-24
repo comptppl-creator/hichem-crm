@@ -325,3 +325,19 @@ test('indicateurs : l\'opération récapitulative ope_so_* est exclue du délai 
   assert.equal(r.delai.n, 1);
   assert.equal(r.delai.moyenneMin, 10);
 });
+
+test('dernierTauxClient : dernier taux du client, fusions comprises, annulés ignorés', () => {
+  const so = (id, clientId, paliers, statut = 'actif') => ({ id, clientId, statut, paliers });
+  const p = (du, taux, le = 1) => ({ du, budgetUsdCents: 1000, tauxVente: taux, le });
+  const liste = [
+    so('a', 'c1', [p('2026-11-01', 300), p('2026-12-01', 310)]),
+    so('b', 'c2', [p('2026-12-10', 320)]),            // client fusionné dans c1
+    so('c', 'c1', [p('2026-12-20', 399)], 'annule'),  // annulé : ignoré
+    so('d', 'c3', [p('2026-12-25', 500)]),            // autre client
+  ];
+  assert.deepEqual(SO.dernierTauxClient(liste, ['c1', 'c2']), { tauxVente: 320, du: '2026-12-10', sponsorId: 'b' });
+  assert.deepEqual(SO.dernierTauxClient(liste, ['c1']), { tauxVente: 310, du: '2026-12-01', sponsorId: 'a' });
+  assert.equal(SO.dernierTauxClient(liste, ['c9']), null);
+  assert.equal(SO.dernierTauxClient([], ['c1']), null);
+  assert.equal(SO.dernierTauxClient([so('x', 'c1', [p('2026-12-01', 0)])], ['c1']), null);
+});

@@ -4,7 +4,8 @@
 import { db } from './firebase.js';
 import * as S from './sdk.js';
 import { nouvelId } from '../core/ids.js';
-import { sessionRequise } from './session.js';
+import { sessionRequise, sessionCourante } from './session.js';
+import { CATEGORIES, CATEGORIES_PAIE } from '../core/constants.js';
 import { traduireErreur, versDoc, versFirestore } from './outils.js';
 // >>> LOT 5 : journal des modifications
 import { ecritureSuivie } from './journal-modifs.js';
@@ -35,7 +36,11 @@ function contraintes(opts = {}) {
 export function creerRepo(nomCollection) {
   const col = () => S.collection(db, nomCollection);
   const ref = (id) => S.doc(db, nomCollection, id);
-  const requete = (opts) => S.query(col(), ...contraintes(opts));
+  // Paie privée : l'équipe ne peut lire que les dépenses hors paie, et la requête doit le dire (exigé par les règles).
+  const horsPaie = (opts = {}) => (nomCollection === 'depenses' && sessionCourante()?.role === 'equipe'
+    ? { ...opts, where: [...(opts.where ?? []), ['categorie', 'in', CATEGORIES.filter((c) => !CATEGORIES_PAIE.includes(c))]] }
+    : opts);
+  const requete = (opts) => S.query(col(), ...contraintes(horsPaie(opts)));
 
   return {
     nom: nomCollection,

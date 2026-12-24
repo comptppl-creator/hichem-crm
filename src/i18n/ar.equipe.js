@@ -29,7 +29,7 @@ export default {
   'equipe.service.compte_rendu_aide': 'السبونسور المطلقة، الزبائن المتصل بهم، وما بقي للقيام به…',
   'equipe.service.problemes': 'المشاكل التي واجهتك',
   'equipe.service.liquide': 'النقد المعدود في الصندوق (دج)',
-  'equipe.service.caisse_aide': 'اختياري. يُحسب الفرق مع المبلغ المنتظر تلقائيا.',
+  'equipe.service.caisse_aide': 'اختياري. المسؤول يقارنه بالمبلغ المنتظر.',
   'equipe.service.baridimob': 'بريدي موب / CCP المعدود (دج)',
   'equipe.service.vers': 'تسليم المهام إلى',
   'equipe.service.vers_aide': 'اختياري. على الشخص المختار أن يؤكد التسليم.',

@@ -782,8 +782,8 @@ describe('scénario caisses et fin de service', () => {
     assert.equal(s.nbLances, 1);
     assert.deepEqual(s.enAttenteFin, [opAttente]);
     assert.equal(s.nbEnAttenteFin, 1);
-    assert.deepEqual(s.caisseTheorique, { liquideDzd: 40000, baridimobDzd: 77000 });
-    assert.deepEqual(s.ecart, { liquideDzd: 0, baridimobDzd: 100 });
+    assert.deepEqual(s.caisseTheorique, { liquideDzd: null, baridimobDzd: null }, 'à l\'aveugle : rien d\'enregistré');
+    assert.deepEqual(s.ecart, { liquideDzd: null, baridimobDzd: null });
     assert.equal(s.ecartTraite, false);
     assert.equal(s.passation.versMembre, 'ryma');
     assert.equal(s.passation.confirmeeLe, null);
@@ -797,7 +797,8 @@ describe('scénario caisses et fin de service', () => {
     await M.enregistrerRapportService({ jour: today, membre: 'douaa', compteRendu: 'Mis à jour', caisseComptee: { liquideDzd: 40000, baridimobDzd: 77000 } });
     const s = await lire('services', `${today}_douaa`);
     assert.equal(s.compteRendu, 'Mis à jour');
-    assert.deepEqual(s.ecart, { liquideDzd: 0, baridimobDzd: 0 });
+    assert.deepEqual(s.ecart, { liquideDzd: null, baridimobDzd: null });
+    assert.deepEqual(s.caisseComptee, { liquideDzd: 40000, baridimobDzd: 77000 });
     assert.equal(s.createdBy, UIDS.douaa);
     assert.equal(s.ecartTraite, false);
     await rejette(M.enregistrerRapportService({ jour: today, membre: 'inconnu' }), 'valeur_inconnue');

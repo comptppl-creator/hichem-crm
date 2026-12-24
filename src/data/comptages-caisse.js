@@ -6,8 +6,8 @@
 //
 // lireComptagesDuJour(jour)                  → [doc | {id, date, creneau, autre:true}] (les créneaux déjà pris) ; ne lève JAMAIS
 //   `autre: true` = comptage d'un collègue : l'employé n'a pas le droit de lire ses chiffres (théorique caché).
-// theoriqueLiquide({reglages, jour, instant}) → solde calculé de la caisse LIQUIDE (lecture du livre de caisse, une fois)
-// enregistrerComptage({jour, creneau, montant, note, reglages, now}) → document écrit (théorique calculé AU MOMENT de l'enregistrement)
+// enregistrerComptage({jour, creneau, montant, note, reglages, now}) → document écrit, À L'AVEUGLE (ni théorique ni écart) ;
+//   pour le dirigeant seul, les lectures ci-dessous les complètent à l'affichage (data/caisse-aveugle.js)
 // corrigerComptage({comptage, montant, note, now}) → champs corrigés (une fois, 10 minutes, auteur)
 // chargerComptages({du, au})                 → historique (admin), au plus 400, récents d'abord ; ne lève jamais
 // =============================================================================
@@ -18,12 +18,11 @@ import * as S from './sdk.js';
 import { db } from './firebase.js';
 import { sessionRequise } from './session.js';
 import { traduireErreur } from './outils.js';
-import { chargerCaisses } from './chargements.js';
+import { completerComptages } from './caisse-aveugle.js';
 import { ErreurMetier } from '../core/erreurs.js';
-import { lignesCaisse, ouvertureDepuisReglages } from '../core/ledger.js';
 import { estJour } from '../core/dates.js';
 import {
-  CRENEAUX, idComptage, heureFermeture, etatCreneaux, theorique, validerSaisie, construireComptage, corrigerComptage as corrigerCore,
+  CRENEAUX, idComptage, heureFermeture, etatCreneaux, validerSaisie, construireComptage, corrigerComptage as corrigerCore,
 } from '../core/cloture-caisse.js';
 
 export const COL_COMPTAGES = 'comptagesCaisse';
@@ -43,16 +42,7 @@ export async function lireComptagesDuJour(jour) {
       return e?.code === 'permission-denied' ? { id, date: jour, creneau, autre: true } : null;
     }
   };
-  return (await Promise.all(CRENEAUX.map(lire))).filter(Boolean);
-}
-
-export async function theoriqueLiquide({ reglages, jour, instant }) {
-  const depuis = reglages?.caisses?.depuis ?? null;
-  if (!estJour(depuis) || jour < depuis) throw new ErreurMetier('refuse', { raison: 'avant_depuis' });
-  // D61 : si une source d'argent (encaissements, dépenses, remboursements…) ne se lit pas, PAS de théorique : un écart faux est pire qu'aucun
-  const caisses = await chargerCaisses(reglages).catch((e) => { throw new ErreurMetier('refuse', { raison: 'lecture_caisses', cause: String(e?.code ?? e?.message ?? '').slice(0, 60) }); });
-  const lignes = lignesCaisse(caisses, { depuis });
-  return theorique({ lignes, ouvertureLiquide: ouvertureDepuisReglages(reglages.caisses).liquide, jour, instant });
+  return completerComptages((await Promise.all(CRENEAUX.map(lire))).filter(Boolean));
 }
 
 export async function enregistrerComptage({ jour, creneau, montant, note = '', reglages, now }) {
@@ -63,12 +53,12 @@ export async function enregistrerComptage({ jour, creneau, montant, note = '', r
   if (!etat || etat.jour !== jour || !etat.ouvert) throw new ErreurMetier('refuse', { raison: 'creneau_pas_ouvert' });
   const depuis = reglages?.caisses?.depuis ?? null;
   if (!estJour(depuis) || jour < depuis) throw new ErreurMetier('refuse', { raison: 'avant_depuis' });
-  const theoriqueDzd = await theoriqueLiquide({ reglages, jour, instant: now });
-  const { id, doc } = construireComptage({ jour, creneau, uid: s.uid, nom: s.nom, montant: v.valeurs.montantDzd, note: v.valeurs.note, theoriqueDzd });
+  const { id, doc } = construireComptage({ jour, creneau, uid: s.uid, nom: s.nom, montant: v.valeurs.montantDzd, note: v.valeurs.note });
   try {
     await ecritureSuivie(COL_COMPTAGES, id, doc, () => S.setDoc(S.doc(db, COL_COMPTAGES, id), { ...doc, creeLe: S.serverTimestamp() }), { creation: true });   // LOT 5
   } catch (e) { throw traduireErreur(e); }
-  return { id, ...doc, creeLe: now };
+  const [complet] = await completerComptages([{ id, ...doc, creeLe: now }]);
+  return complet;
 }
 
 export async function corrigerComptage({ comptage, montant, note = '', now }) {
@@ -84,6 +74,6 @@ export async function chargerComptages({ du, au }) {
   try {
     const snap = await S.getDocs(S.query(S.collection(db, COL_COMPTAGES), S.where('date', '>=', du), S.where('date', '<=', au),
       S.orderBy('date', 'desc'), S.limit(MAX_COMPTAGES)));
-    return snap.docs.map((d) => normaliser(d.id, d.data()));
+    return await completerComptages(snap.docs.map((d) => normaliser(d.id, d.data())));
   } catch { return []; }
 }

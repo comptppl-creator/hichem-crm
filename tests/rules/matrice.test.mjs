@@ -136,7 +136,7 @@ for (const [col, rolesBruts] of [['operations', E], ['clients', E], ['contratsPa
   ['propositionsAssistant', A], ['auditAssistant', A], ['paieAssistant', ['admin', 'assistant']], ['compteursAssistant', AUCUN],
   ['evaluationsPrimes', A], ['avancesSalaire', A], ['imports', A], ['dossiersRh', A], ['conges', A], ['trackingLiens', A],
   ['sponsorsOuverts', E], ['lignesSponsorOuvert', E], ['rdvStudio', E], ['rdvStudioJours', E], ['shootingsStudio', E],
-  ['studioReglages', E], ['offres', E], ['pixels', E], ['pubPaiements', E], ['depenses', E], ['ventes', E], ['achatsUsd', E],
+  ['studioReglages', E], ['offres', E], ['pixels', E], ['pubPaiements', E], ['depenses', A], ['ventes', E], ['achatsUsd', E],
   ['mouvementsCaisse', E], ['comptesPub', E], ['services', E], ['reclamations', E], ['tachesPerf', E], ['absences', E],
   ['demandesActualisation', EA], ['bilansJour', A], ['relances', E], ['trackingPublic', AUCUN]]) {
   const roles = avecAssistant(rolesBruts);

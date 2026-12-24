@@ -2,7 +2,7 @@
 // tests/e2e/ui-cloture-caisse.test.mjs — « Clôture de caisse » (D55, §48) : navigateur 390 px + émulateurs.
 //   Horloge SIMULÉE (context.clock.setFixedTime) : l'heure d'Alger du test ne dépend pas de l'heure réelle ; le jour reste le jour
 //   réel (les règles comparent le jour au temps du serveur). Employé : bandeau, comptage À L'AVEUGLE (théorique caché avant la
-//   saisie, montré après), jamais les autres caisses ; admin : écart en alerte + historique filtrable ; correction 10 min ;
+//   saisie comme après), jamais les autres caisses ; admin : écart en alerte + historique filtrable ; correction 10 min ;
 //   avant 16:00 et avant `caisses.depuis` : rien ; réglage de l'heure de fermeture.
 //   npx firebase emulators:exec --only firestore,auth --project demo-crm "node --test tests/e2e/ui-cloture-caisse.test.mjs"
 // =============================================================================
@@ -77,7 +77,7 @@ describe('Clôture de caisse (navigateur + émulateurs)', { skip: SAUTER, timeou
     await o.contexte.close();
   });
 
-  it('employé : comptage à l\'aveugle — théorique caché avant la saisie, montré après ; écart écrit ; jamais les autres caisses', async () => {
+  it('employé : comptage à l\'aveugle — ni théorique ni écart, avant comme après la saisie ; jamais les autres caisses', async () => {
     const { uids } = S;
     const o = await ouvrir(navigateur, 'douaa@test.dz', F);
     const { page } = o;
@@ -99,19 +99,19 @@ describe('Clôture de caisse (navigateur + émulateurs)', { skip: SAUTER, timeou
     await dlg.getByLabel('Liquide compté (DA)').fill('107 000');
     await dlg.getByLabel(/Note/).fill('billet de 500 manquant');
     await dlg.locator('#cloture-enregistrer').click();
-    // Seulement maintenant : le théorique et l'écart
+    // Jamais le théorique ni l'écart pour l'employé (la paie, qui y entre, lui est cachée)
     await page.locator('#cloture-resultat').waitFor();
     const res = net(await page.locator('#cloture-resultat').textContent());
     assert.match(res, /Compté 107\s?000\s?DA/);
-    assert.match(res, /attendu 107\s?500\s?DA/);
-    assert.match(res, /écart de −500\s?DA \(en moins\)/);
-    assert.match(res, /Rien n’a été corrigé dans la caisse/);
+    assert.doesNotMatch(res, /107\s?500|écart/i);
     await page.locator('#cloture-resultat-ok').click();
     await page.locator('#cloture-16h-fait').waitFor();
-    assert.match(net(await page.locator('#cloture-16h-fait').textContent()), /Comptage de 16 h fait\..*Compté 107\s?000\s?DA.*attendu 107\s?500\s?DA.*écart −500/);
+    const fait = net(await page.locator('#cloture-16h-fait').textContent());
+    assert.match(fait, /Comptage de 16 h fait\..*Compté 107\s?000\s?DA/);
+    assert.doesNotMatch(fait, /attendu|écart/i);
     const d = await adminGet(`comptagesCaisse/${aujourdhui}_16h`);
     assert.deepEqual([d.date, d.creneau, d.uid, d.nom, d.montantDzd, d.theoriqueDzd, d.ecartDzd, d.note, d.corrige, d.montantInitialDzd],
-      [aujourdhui, '16h', uids.douaa, 'Douaa', 107000, 107500, -500, 'billet de 500 manquant', false, null]);
+      [aujourdhui, '16h', uids.douaa, 'Douaa', 107000, null, null, 'billet de 500 manquant', false, null]);
     const brut = await (await fetch(`http://${FS}/v1/projects/${PROJET}/databases/(default)/documents/comptagesCaisse/${aujourdhui}_16h`, { headers: { authorization: 'Bearer owner' } })).json();
     assert.ok(brut.fields.creeLe.timestampValue, 'creeLe = horodatage serveur');
     // Aucune autre caisse montrée à l'employé (BaridiMob : 50 000 encaissés et 200 000 d'ouverture ; USDT : 200 $)

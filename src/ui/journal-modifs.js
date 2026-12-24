@@ -36,7 +36,10 @@ function carteEntree(e, noms) {
   return C.el('div', { class: 'carte journal-entree' },
     C.el('p', { class: 'carte-titre', text: [nomCol(e.col), e.details?.nom].filter(Boolean).join(' · ') }),
     C.el('p', { class: 'texte-discret', text: [`${formatDate(jour)} ${formatHeure(e.ts)}`, noms.get(e.uid) ?? t('journal.inconnu'),
-      t(`journal.op.${e.details?.op ?? 'modification'}`)].join(' · ') }),
+      t(`journal.op.${e.details?.op ?? 'modification'}`),
+      // écart entre l'heure du poste et celle du serveur : saisie hors ligne ou horloge déréglée
+      Number.isFinite(e.recuLe) && Math.abs(e.recuLe - e.ts) > 600_000
+        ? t('journal.recu', { quand: `${formatDate(jourDe(e.recuLe))} ${formatHeure(e.recuLe)}` }) : null].filter(Boolean).join(' · ') }),
     ...(e.changements ?? []).map((c) => C.el('p', { text: `${nomChamp(c.champ)} : ${valeur(c.champ, c.avant)} ${t('journal.fleche')} ${valeur(c.champ, c.apres)}` })));
 }
 

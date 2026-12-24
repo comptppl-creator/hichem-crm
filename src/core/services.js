@@ -32,17 +32,18 @@ export function preparerRapport({ jour, membre, uid, now, operations = [], solde
   const enAttenteFin = ops.filter((o) => o.statut === 'en_attente' && typeof o.id === 'string')
     .map((o) => o.id).sort();
 
+  // à l'aveugle : sans soldes fournis, ni théorique ni écart ne sont enregistrés
   const theorique = {
-    liquideDzd: entier(soldesTheoriques?.liquide),
-    baridimobDzd: entier(soldesTheoriques?.baridimob),
+    liquideDzd: soldesTheoriques ? entier(soldesTheoriques.liquide) : null,
+    baridimobDzd: soldesTheoriques ? entier(soldesTheoriques.baridimob) : null,
   };
   const comptee = {
     liquideDzd: compte(caisseComptee?.liquideDzd),
     baridimobDzd: compte(caisseComptee?.baridimobDzd),
   };
   const ecart = {
-    liquideDzd: ecartComptage(theorique.liquideDzd, comptee.liquideDzd).ecart,
-    baridimobDzd: ecartComptage(theorique.baridimobDzd, comptee.baridimobDzd).ecart,
+    liquideDzd: soldesTheoriques ? ecartComptage(theorique.liquideDzd, comptee.liquideDzd).ecart : null,
+    baridimobDzd: soldesTheoriques ? ecartComptage(theorique.baridimobDzd, comptee.baridimobDzd).ecart : null,
   };
   const versMembre = passation?.versMembre ?? null;
   return {
@@ -60,6 +61,7 @@ export function preparerRapport({ jour, membre, uid, now, operations = [], solde
     caisseTheorique: theorique,
     ecart,
     ecartTraite: false,
+    compteLe: now,
     // D61 : argent rendu aux clients par CE compte ce jour-là (déjà déduit du théorique des caisses) ; champ facultatif
     ...(rendusClients && rendusClients.nb > 0 ? { rendusClients: {
       nb: entier(rendusClients.nb), totalDzd: entier(rendusClients.totalDzd),

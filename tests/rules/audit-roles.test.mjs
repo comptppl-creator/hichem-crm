@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { writeBatch } from 'firebase/firestore';
 import {
   env, U, NOW, TODAY, jourDe, nid, seed, meta, maj, ok, ko, creer, modifier, db, doc,
-  collection, getDocs, lire,
+  collection, getDocs, lire, query, where, deleteDoc,
+  sans,
 } from './helpers.mjs';
+import { serverTimestamp } from 'firebase/firestore';
 import * as F from './fabriques.mjs';
 
 await env();
@@ -179,4 +181,53 @@ test('OK montants : l’équipe n’écrit ni valeur négative, décimale ou dé
   await seed(`encaissements/${enc}`, F.encaissement(U.douaa));
   await ko(modifier(U.douaa, `encaissements/${enc}`, { montantDzd: 1, ...maj(U.douaa) }));
   await ok(lire(U.douaa, `encaissements/${enc}`));
+});
+
+// ---------------------------------------------------------------- paie privée et comptage à l'aveugle
+test('paie : l’équipe ne lit ni un salaire ni la liste complète des dépenses, seulement les catégories hors paie', async () => {
+  const sal = nid('dep'); const loyer = nid('dep');
+  await seed(`depenses/${sal}`, { ...F.depense(U.admin), categorie: 'salaire', employeId: 'emp_1', periode: TODAY.slice(0, 7) });
+  await seed(`depenses/${loyer}`, { ...F.depense(U.admin), categorie: 'loyer' });
+  await ko(lire(U.douaa, `depenses/${sal}`));
+  await ok(lire(U.douaa, `depenses/${loyer}`));
+  await ok(lire(U.douaa, 'depenses/dep_absente'));
+  await ok(lire(U.admin, `depenses/${sal}`));
+  const col = async (uid) => collection(await db(uid), 'depenses');
+  await ko(getDocs(await col(U.douaa)));
+  await ko(getDocs(query(await col(U.douaa), where('date', '>=', TODAY))));
+  await ko(getDocs(query(await col(U.douaa), where('categorie', 'in', ['salaire', 'loyer']))));
+  await ok(getDocs(query(await col(U.douaa), where('categorie', 'in',
+    ['loyer', 'internet_telephone', 'transport', 'materiel', 'pub_interne', 'autre']), where('date', '>=', TODAY))));
+  await ok(getDocs(await col(U.admin)));
+});
+
+test('rapport de service à l’aveugle : l’équipe n’écrit ni solde théorique ni écart', async () => {
+  const id = `services/${TODAY}_douaa`;
+  const e = await env();
+  await e.withSecurityRulesDisabled(async (c) => { await deleteDoc(doc(c.firestore(), id)); });
+  await ko(creer(U.douaa, id, F.service(U.douaa, 'douaa', { caisseTheorique: { liquideDzd: 1000, baridimobDzd: null } })));
+  await ko(creer(U.douaa, id, F.service(U.douaa, 'douaa', { ecart: { liquideDzd: 0, baridimobDzd: null } })));
+  await ok(creer(U.douaa, id, F.service(U.douaa, 'douaa')));
+  await ko(modifier(U.douaa, id, { ecart: { liquideDzd: 5, baridimobDzd: null }, ...maj(U.douaa) }));
+});
+
+test('journal : l’équipe écrit avec l’heure du serveur, jamais une heure de poste dans le futur', async () => {
+  await ko(creer(U.douaa, `journal/${nid('jrn')}`, sans(F.journal(U.douaa), 'recuLe')));
+  await ko(creer(U.douaa, `journal/${nid('jrn')}`, F.journal(U.douaa, { recuLe: new Date(0) })));
+  await ko(creer(U.douaa, `journal/${nid('jrn')}`, F.journal(U.douaa, { ts: NOW + 2 * 86400000 })));
+  await ok(creer(U.douaa, `journal/${nid('jrn')}`, F.journal(U.douaa)));
+});
+
+test('fiche du jour : une heure cochée n’est pas réécrite et ne peut pas être dans le futur', async () => {
+  const id = `fichesJour/${TODAY}_${U.douaa}`;
+  const e = await env();
+  await e.withSecurityRulesDisabled(async (c) => { await deleteDoc(doc(c.firestore(), id)); });
+  const t = Date.now();
+  const f = (faits) => ({ jour: TODAY, uid: U.douaa, faits, note: '', majLe: serverTimestamp() });
+  await ko(creer(U.douaa, id, f({ messages: t + 2 * 3600000 })));
+  await ko(creer(U.douaa, id, f({ messages: t - 3 * 86400000 })));
+  await ok(creer(U.douaa, id, f({ messages: t })));
+  await ko(creer(U.douaa, id, f({ messages: t - 1000 })));
+  await ok(creer(U.douaa, id, f({ messages: t, story: t })));
+  await ok(creer(U.douaa, id, f({ story: t })));
 });

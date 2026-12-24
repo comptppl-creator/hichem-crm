@@ -57,6 +57,29 @@ describe('Sponsor ouvert (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
+  it('taux proposé = dernier taux du client (modifiable), taux du réglage sans historique', async () => {
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase,
+      { email: 'admin@test.dz', hash: '#/nouveau-sponsoring', titre: 'Nouveau sponsoring', viewport: { width: 360, height: 800 } });
+    await page.locator('#btn-type-ouvert').click();
+    const f = page.locator('#form-sponsor-ouvert');
+    await f.waitFor();
+    const taux = f.locator('input[name="taux"]');
+    const defaut = await taux.inputValue();
+    await f.locator('[data-champ="client"] [role="combobox"]').fill('beta');
+    await f.getByRole('option', { name: 'Client Beta', exact: true }).click();
+    await attendre(async () => (await taux.inputValue()) === '360', { quoi: 'taux 360 proposé pour Beta' });
+    await f.getByText('Dernier taux utilisé pour ce client').waitFor();
+    assert.equal(await taux.evaluate((n) => n.readOnly), false, 'admin : taux modifiable');
+    // L'admin le change : un nouveau choix de client ne l'écrase plus
+    await taux.fill('365');
+    await f.locator('[data-champ="client"] [role="combobox"]').fill('alpha');
+    await f.getByRole('option', { name: 'Client Alpha', exact: true }).click();
+    await new Promise((r) => setTimeout(r, 800));
+    assert.ok(['365', defaut].includes(await taux.inputValue()), 'jamais écrasé après modification, ni 360 d\'un autre client');
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
   it('admin 360 px : créer un sponsor ouvert, confirmer un jour, le voir sur la fiche', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase,
       { email: 'admin@test.dz', hash: '#/nouveau-sponsoring', titre: 'Nouveau sponsoring', viewport: { width: 360, height: 800 } });
@@ -153,11 +176,37 @@ describe('Sponsor ouvert (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     assert.equal(await page.locator('#sponsors-ouverts .carte-res').count(), 2, 'lot 22 : une carte résultat par sponsor ouvert');
     await controlesMiseEnPage(page);
 
-    // Formulaire « Ouvert » côté équipe : taux en lecture seule
+    // Formulaire « Ouvert » côté équipe : taux proposé MODIFIABLE, changement tracé dans le journal (jamais le taux d'achat)
     await page.evaluate(() => { location.hash = '#/nouveau-sponsoring?type=ouvert'; });
-    await page.locator('#form-sponsor-ouvert').waitFor();
-    assert.equal(await page.locator('#form-sponsor-ouvert input[name="taux"]').evaluate((x) => x.readOnly), true);
+    const fo = page.locator('#form-sponsor-ouvert');
+    await fo.waitFor();
+    const tauxEq = fo.locator('input[name="taux"]');
+    assert.equal(await tauxEq.evaluate((x) => x.readOnly), false, 'équipe : taux modifiable');
     await controlesMiseEnPage(page);
+    await fo.locator('[data-champ="client"] [role="combobox"]').fill('alpha');
+    await fo.getByRole('option', { name: 'Client Alpha', exact: true }).click();
+    await fo.locator('input[name="debut"]').fill(S.today);
+    await fo.locator('input[name="budget"]').fill('10');
+    await attendre(async () => (await tauxEq.inputValue()) === '357', { quoi: 'taux proposé 357 pour Alpha' });
+    await tauxEq.fill('370');
+    await fo.locator('label.choix', { hasText: 'Douaa' }).click();
+    await fo.getByRole('button', { name: 'Démarrer le sponsor ouvert' }).click();
+    const quandMeme = dlg(page).getByRole('button', { name: 'Enregistrer quand même' });
+    const texteErreurs = async () => (await page.evaluate(() => [...document.querySelectorAll('.champ-erreur, dialog.modale')].map((n) => n.innerText).join(' | ')));
+    await Promise.race([
+      page.getByRole('heading', { level: 1, name: 'Sponsor ouvert' }).waitFor(),
+      quandMeme.waitFor().then(() => quandMeme.click()),
+    ]).catch(async (e) => { throw new Error(`${e.message} :: ${await texteErreurs()}`); });
+    await page.getByRole('heading', { level: 1, name: 'Sponsor ouvert' }).waitFor();
+    const nouveau = (await adminList('sponsorsOuverts')).filter((x) => x.clientId === 'cli_a').sort((a, b) => b.createdAt - a.createdAt)[0];
+    assert.equal(nouveau.paliers[0].tauxVente, 370, 'taux saisi par l\'équipe enregistré');
+    const trace = (await adminList('journal')).find((j) => j.action === 'sponsor_ouvert.creer' && j.refId === nouveau.id);
+    assert.ok(trace, 'trace dans le journal');
+    assert.equal(trace.uid, S.uids.douaa, 'qui a changé le taux');
+    assert.equal(trace.details.tauxPropose, 357, 'ancienne valeur proposée');
+    assert.equal(trace.details.taux, 370);
+    assert.equal(trace.details.tauxModifie, true);
+    assert.ok(!('tauxAchat' in trace.details), 'aucun taux d\'achat dans la trace');
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

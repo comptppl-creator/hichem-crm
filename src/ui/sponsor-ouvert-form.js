@@ -17,7 +17,8 @@ import { PLATEFORMES } from '../core/constants.js';
 import { validerSponsorOuvert } from '../core/validation.js';
 import { MAX_CAMPAGNE, normaliserCampagne } from '../core/campagne-nom.js';
 import { blocCiblageForm } from './ciblage.js';
-import { avertissementsSponsorOuvert, parametres } from '../core/sponsors-ouverts.js';
+import { avertissementsSponsorOuvert, parametres, dernierTauxClient } from '../core/sponsors-ouverts.js';
+import { sourcesDe } from '../core/fusion-clients.js';
 import { joursEntre } from '../core/dates.js';
 import { champPageSponsor } from './par-page.js';
 import { saisieUsd, saisieTaux, lienFiche, lienSponsoring, lienSponsorOuvert } from './clients-commun.js';
@@ -91,18 +92,42 @@ export async function afficher(conteneur, ctx) {
     valeur: dernierPalier ? String(dernierPalier.budgetUsdCents / 100).replace('.', ',') : '', aide: t('so.budget_jour_aide') });
   const taux = C.champ({ nom: 'taux', libelle: t('so.taux_client'), requis: true, inputmode: 'decimal',
     valeur: formatTaux(dernierPalier?.tauxVente ?? tauxDefaut), aide: ctx.estAdmin ? t('so.taux_client_aide_admin') : t('so.taux_client_aide') });
-  if (!ctx.estAdmin) taux.input.readOnly = true;
+  let tauxPropose = dernierPalier?.tauxVente ?? tauxDefaut;   // valeur proposée (trace si l'équipe la change)
+  // Taux proposé = dernier taux de vente d'un sponsor ouvert de CE client (fiches fusionnées comprises), modifiable (admin) ;
+  // sans historique : comportement habituel (réglage). Ne recalcule aucun sponsor existant.
+  const aideTaux = taux.el?.querySelector?.('.champ-aide') ?? null;
+  const aideBase = aideTaux?.textContent ?? '';
+  let tauxTouche = false;
+  taux.input.addEventListener('input', () => { tauxTouche = true; });
+  let numeroTaux = 0;
+  const proposerTaux = async (idClientChoisi) => {
+    const n = ++numeroTaux;
+    if (aideTaux) aideTaux.textContent = aideBase;
+    if (!idClientChoisi || precedent) return;
+    try {
+      const ids = [idClientChoisi, ...sourcesDe(idClientChoisi, clients)];
+      const { repos } = await import('../data/repo.js');
+      const sponsors = await repos.sponsorsOuverts.list({ where: [['clientId', 'in', ids.slice(0, 30)]] });
+      const d = dernierTauxClient(sponsors, ids);
+      if (n !== numeroTaux || !d) return;
+      tauxPropose = d.tauxVente;
+      if (!tauxTouche) { taux.input.value = formatTaux(d.tauxVente); taux.input.dispatchEvent(new Event('input')); tauxTouche = false; }
+      if (aideTaux) aideTaux.textContent = `${aideBase} ${t('so.taux_dernier', { date: d.du.split('-').reverse().join('/') })}`.trim();
+    } catch { /* jamais bloquant : le taux du réglage reste proposé */ }
+  };
   const apercu = C.el('p', { class: 'carte ton-info', id: 'apercu-ouvert', attrs: { role: 'status' } });
   const executePar = C.selecteurExecutant();
   const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
   const ciblage = blocCiblageForm({ client: clientDe(client.lire()), precedent });   // D56 : suggestion modifiable, posée après la création
   client.input.addEventListener('change', () => ciblage.maj(clientDe(client.lire())));
+  client.input.addEventListener('change', () => proposerTaux(client.lire()));
+  proposerTaux(client.lire());
   const champs = [client, page, debut, plateforme, comptePub, campagne, ciblage.champ, budget, taux,
     { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} }, executePar, note].filter(Boolean);
 
   const saisie = (v) => ({
     clientId: v.client, plateforme: v.plateforme, comptePubId: comptes.some((c) => c.id === v.comptePub) ? v.comptePub : null,
-    executePar: v.executePar, debut: v.debut, budgetUsdCents: saisieUsd(v.budget), tauxVente: saisieTaux(v.taux), note: v.note ?? '',
+    executePar: v.executePar, debut: v.debut, budgetUsdCents: saisieUsd(v.budget), tauxVente: saisieTaux(v.taux), tauxPropose, note: v.note ?? '',
     campagne: normaliserCampagne(v.campagne),
     pageId: v.page ?? '',
   });

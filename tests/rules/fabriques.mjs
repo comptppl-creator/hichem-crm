@@ -1,3 +1,4 @@
+import { serverTimestamp } from 'firebase/firestore';
 // Documents valides par collection (schéma ARCHITECTURE.md §3), construits pour un uid.
 import { NOW, TODAY, jourDe, meta } from './helpers.mjs';
 
@@ -79,8 +80,8 @@ export const service = (uid, membre, over = {}) => ({
   jour: TODAY, membre, uid, debut: '09:00', fin: '16:00', compteRendu: 'RAS', nbLances: 2,
   enAttenteFin: [], nbEnAttenteFin: 0, problemes: '',
   caisseComptee: { liquideDzd: 1000, baridimobDzd: null },
-  caisseTheorique: { liquideDzd: 1000, baridimobDzd: 0 },
-  ecart: { liquideDzd: 0, baridimobDzd: null }, ecartTraite: false,
+  caisseTheorique: { liquideDzd: null, baridimobDzd: null },   // à l'aveugle : l'équipe n'écrit ni théorique ni écart
+  ecart: { liquideDzd: null, baridimobDzd: null }, ecartTraite: false,
   passation: { versMembre: 'ryma', faiteLe: NOW, notes: 'À relancer : X', confirmeeLe: null, confirmeeParUid: null },
   ...meta(uid), ...over,
 });
@@ -102,7 +103,7 @@ export const avanceSalaire = (uid, over = {}) => ({
 export const paieMois = (uid, over = {}) => ({ figeLe: NOW, figePar: uid, lignes: {}, ...over });
 
 export const journal = (uid, over = {}) => ({
-  ts: NOW, uid, action: 'operation.creer', col: 'operations', refId: 'ope_1', details: {}, ...over,
+  ts: NOW, uid, action: 'operation.creer', col: 'operations', refId: 'ope_1', details: {}, recuLe: serverTimestamp(), ...over,
 });
 
 export const importRapport = (uid, over = {}) => ({
