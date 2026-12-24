@@ -6,6 +6,9 @@ import * as S from './sdk.js';
 import { nouvelId } from '../core/ids.js';
 import { sessionRequise } from './session.js';
 import { traduireErreur, versDoc, versFirestore } from './outils.js';
+// >>> LOT 5 : journal des modifications
+import { ecritureSuivie } from './journal-modifs.js';
+// <<< LOT 5
 
 export const PREFIXES = {
   clients: 'cli', offres: 'off', operations: 'ope', encaissements: 'enc', ventes: 'ven',
@@ -60,7 +63,7 @@ export function creerRepo(nomCollection) {
       const meta = { createdAt: now, createdBy: s.uid, updatedAt: now, updatedBy: s.uid };
       if (!SANS_SOURCE.has(nomCollection)) meta.source = champs.source ?? 'app';
       try {
-        await S.setDoc(ref(nid), versFirestore({ ...champs, ...meta }));
+        await ecritureSuivie(nomCollection, nid, champs, () => S.setDoc(ref(nid), versFirestore({ ...champs, ...meta })), { creation: true });   // LOT 5
       } catch (e) { throw traduireErreur(e); }
       return nid;
     },
@@ -68,11 +71,11 @@ export function creerRepo(nomCollection) {
       const s = sessionRequise();
       const { id: _ignore, ...champs } = patch ?? {};
       try {
-        await S.updateDoc(ref(id), versFirestore({ ...champs, updatedAt: Date.now(), updatedBy: s.uid }));
+        await ecritureSuivie(nomCollection, id, champs, () => S.updateDoc(ref(id), versFirestore({ ...champs, updatedAt: Date.now(), updatedBy: s.uid })));   // LOT 5
       } catch (e) { throw traduireErreur(e); }
     },
     async remove(id) {
-      try { await S.deleteDoc(ref(id)); } catch (e) { throw traduireErreur(e); }
+      try { await ecritureSuivie(nomCollection, id, null, () => S.deleteDoc(ref(id))); } catch (e) { throw traduireErreur(e); }
     },
   };
 }

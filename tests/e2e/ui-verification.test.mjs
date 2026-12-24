@@ -282,6 +282,81 @@ describe('Ciblage attendu + demande de vérification (navigateur + émulateurs)'
     await contexte.close();
   });
 
+  describe('BUG G : demande précédente d\'un COLLÈGUE (illisible pour l\'employé)', () => {
+    let uidAli;
+    const opColl = async (id) => {
+      const { now, today, uids, meta } = S;
+      await adminSet(`operations/${id}`, {
+        clientId: 'cli_a', clientNom: '3amo Lahcen', offreId: null, libelle: `Pack ${id}`, plateforme: 'meta', comptePubId: null, prixDzd: 10000, budgetUsdCents: 10000,
+        tauxAchat: 255, dureeJours: 7, date: today, commandeLe: now - 3_600_000, statut: 'lance', executePar: 'douaa', enregistrePar: uids.admin, dateExecution: now - 3_600_000,
+        jourExecution: today, verifiePar: null, verifieParUid: null, verifieLe: null, erreur: null, nbErreurs: 0, termineLe: null, stockUsd: true, note: '',
+        source: 'app', createdAt: now - 10 * Number(id.slice(-1)), createdBy: uids.admin, updatedAt: now, updatedBy: uids.admin,
+      });
+      void meta;
+    };
+    const demande = (id, sponsorId, par, etat, extra = {}) => adminSet(`demandesVerification/${id}`, {
+      sponsorId, type: 'operation', clientId: 'cli_a', clientNom: '3amo Lahcen', plateforme: 'meta', dateDebut: S.today, dateFin: ajouterJours(S.today, 6),
+      ciblageAttendu: CIB, etat, demandePar: par, demandeLe: S.now - 600_000, source: 'crm', budgetCrmUsdCents: 10000, ...extra,
+    });
+    const juge = { verifieLe: Date.now() - 300_000, verifiePar: 'x', criteres: CRIT_OK, verdict: 'ok' };
+    const envoyer = async (page, op) => {
+      await ouvrirDetail(page, op);
+      await dlg(page).locator('#btn-verification').click();
+      await dlg(page).getByRole('button', { name: 'Envoyer la demande' }).click();
+    };
+
+    before(async () => {
+      uidAli = await creerCompte('ali@test.dz');
+      await adminSet(`users/${uidAli}`, { nom: 'Ali', email: 'ali@test.dz', role: 'equipe', membre: 'ali', actif: true, langue: 'fr', ...S.meta });
+      for (const id of ['ope_g1', 'ope_g2', 'ope_g3']) await opColl(id);
+    });
+
+    it('demande du collègue DÉJÀ JUGÉE : l\'employé peut en refaire une → ver_…_2 (rien d\'écrasé), toast de succès', async () => {
+      await demande('ver_ope_g1', 'ope_g1', uidAli, 'verifie', juge);
+      const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/clients/cli_a', titre: 'Fiche client' });
+      await envoyer(page, 'ope_g1');
+      await page.locator('.toast', { hasText: 'Demande envoyée à l’assistante.' }).waitFor();
+      await fermee(page);
+      const d2 = await adminGet('demandesVerification/ver_ope_g1_2');
+      assert.ok(d2, 'ver_ope_g1_2 créée');
+      assert.equal(d2.demandePar, S.uids.douaa);
+      assert.equal(d2.etat, 'en_attente');
+      assert.equal((await adminGet('demandesVerification/ver_ope_g1')).demandePar, uidAli, 'la demande du collègue est intacte');
+      assert.deepEqual(erreurs, []);
+      await contexte.close();
+    });
+
+    it('demande du collègue ACTIVE : « déjà demandée », rien d\'écrit', async () => {
+      await demande('ver_ope_g2', 'ope_g2', uidAli, 'en_attente');
+      const { page, contexte } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/clients/cli_a', titre: 'Fiche client' });
+      await envoyer(page, 'ope_g2');
+      await page.locator('.toast', { hasText: 'Une demande de vérification est déjà en cours pour ce sponsor.' }).waitFor();
+      assert.equal(await adminGet('demandesVerification/ver_ope_g2_2'), null);
+      assert.equal((await adminGet('demandesVerification/ver_ope_g2')).demandePar, uidAli);
+      await contexte.close();
+    });
+
+    it('alerte « À corriger » de l\'employé : « Redemander » alors qu\'un collègue a déjà pris ver_…_2 → ver_…_3, l\'alerte disparaît', async () => {
+      await demande('ver_ope_g3', 'ope_g3', S.uids.douaa, 'ecart', { ...juge, verdict: 'a_corriger', criteres: CRIT_KO });
+      await demande('ver_ope_g3_2', 'ope_g3', uidAli, 'verifie', juge);       // le collègue a déjà relancé et été jugé
+      let o = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/alertes', titre: 'Alertes et suivi' });
+      await o.page.locator('#filtre-source').selectOption('auto');
+      await o.page.getByText('À corriger : 3amo Lahcen (Meta)').first().waitFor();
+      await o.contexte.close();
+      o = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/clients/cli_a', titre: 'Fiche client' });
+      await envoyer(o.page, 'ope_g3');
+      await o.page.locator('.toast', { hasText: 'Demande envoyée à l’assistante.' }).waitFor();
+      await fermee(o.page);
+      assert.equal((await adminGet('demandesVerification/ver_ope_g3_3')).demandePar, S.uids.douaa);
+      await o.contexte.close();
+      o = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/alertes', titre: 'Alertes et suivi' });
+      await o.page.locator('#filtre-source').selectOption('auto');
+      await o.page.getByText('Ciblage attendu manquant : Client Beta').first().waitFor();
+      assert.equal(await o.page.getByText('À corriger : 3amo Lahcen (Meta)').count(), 0, 'nouvelle demande : plus d\'alerte à corriger');
+      await o.contexte.close();
+    });
+  });
+
   it('arabe : libellés de la vérification traduits, RTL, 390 px', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/clients/cli_a', titre: 'Fiche client' });
     await page.locator('#btn-langue').click();

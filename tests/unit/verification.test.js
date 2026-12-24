@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ETATS, TRANSITIONS, transitionPermise, idVerification, numeroDe, derniereDemande, etatDemande, creerDemandeVerification,
+  ETATS, TRANSITIONS, transitionPermise, idVerification, numeroDe, derniereDemande, etatDemande, idVerificationSuivant, creerDemandeVerification,
+  preparerVerificationAuto, sponsorDeOperation, sponsorDeSponsorOuvert, controleurExecutantOk, CIBLAGE_VIDE,
   validerDemandeVerification, validerReponse, evaluerVerification, verdictDe, badgeDemande, alertesVerification, criteresTousOk,
 } from '../../src/core/verification.js';
 import { alertesAutomatiques } from '../../src/core/alertes.js';
@@ -163,4 +164,82 @@ test('alertes « À corriger » : dernière demande en écart seulement ; employ
   assert.equal(auto[0].niveau, 'urgent');
   assert.equal(auto[0].vars.criteres, 'budget');
   assert.equal(derniereDemande([e1, e1bis], 's1').id, 'ver_s1_2');
+});
+
+// -- Création automatique au lancement (D58) ---------------------------------------------------------------------------
+const opLancee = { id: 'ope_a1', statut: 'lance', plateforme: 'meta', jourExecution: '2026-12-24', dureeJours: 7, budgetUsdCents: 5000, pageId: 'facebook:p1', comptePubId: 'act_1' };
+test('auto : sponsoring lancé Meta/TikTok → infos (fin = début + durée − 1) ; non lancé, autre plateforme → null', () => {
+  const s = sponsorDeOperation(opLancee);
+  assert.deepEqual([s.type, s.dateDebut, s.dateFin, s.budgetCrmUsdCents, s.compteId], ['operation', '2026-12-24', '2026-12-30', 5000, 'act_1']);
+  assert.equal(sponsorDeOperation({ ...opLancee, statut: 'en_attente' }), null);
+  assert.equal(sponsorDeOperation({ ...opLancee, plateforme: 'google' }), null);
+  assert.equal(sponsorDeOperation({ ...opLancee, jourExecution: null }), null);
+  assert.equal(sponsorDeOperation({ ...opLancee, plateforme: 'tiktok' }).plateforme, 'tiktok');
+});
+test('auto : sponsor ouvert actif → budget du dernier palier ; arrêté / autre plateforme → null', () => {
+  const so = { id: 'so_1', statut: 'actif', plateforme: 'tiktok', debut: '2026-12-24', fin: null, paliers: [{ budgetUsdCents: 500 }, { budgetUsdCents: 800 }] };
+  const s = sponsorDeSponsorOuvert(so);
+  assert.deepEqual([s.type, s.budgetCrmUsdCents, s.dateFin], ['sponsorOuvert', 800, null]);
+  assert.equal(sponsorDeSponsorOuvert({ ...so, statut: 'arrete' }), null);
+  assert.equal(sponsorDeSponsorOuvert({ ...so, plateforme: 'google' }), null);
+});
+test('auto : demande en_attente, source crm, controleur assistant, executant = auteur ; ciblage de la fiche sinon vide ; valide', () => {
+  const sp = sponsorDeOperation(opLancee);
+  const p = preparerVerificationAuto({ sponsor: sp, client, uid: 'u_douaa', now: NOW });
+  assert.equal(p.id, 'ver_ope_a1');
+  assert.deepEqual([p.doc.etat, p.doc.source, p.doc.demandePar, p.doc.controleur, p.doc.executant], ['en_attente', 'crm', 'u_douaa', 'assistant', 'u_douaa']);
+  assert.deepEqual(p.doc.ciblageAttendu, CIBLAGE_VIDE);
+  assert.ok(validerDemandeVerification(p.doc, p.id, { now: NOW }).ok);
+  const avecFiche = preparerVerificationAuto({ sponsor: sp, client: { ...client, ciblageAttendu: { ...cib, note: 'x' } }, uid: 'u_douaa', now: NOW });
+  assert.deepEqual(avecFiche.doc.ciblageAttendu, cib);
+  assert.ok(validerDemandeVerification(avecFiche.doc, avecFiche.id, { now: NOW }).ok);
+});
+test('auto : anti-doublon (active → null) ; après verdict → numéro suivant ; entrées invalides → null sans lever', () => {
+  const sp = sponsorDeOperation(opLancee);
+  const active = { id: 'ver_ope_a1', sponsorId: 'ope_a1', etat: 'en_cours', demandeLe: 1 };
+  assert.equal(preparerVerificationAuto({ sponsor: sp, client, uid: 'u', now: NOW, existantes: [active] }), null);
+  const jugee = { ...active, etat: 'ecart' };
+  assert.equal(preparerVerificationAuto({ sponsor: sp, client, uid: 'u', now: NOW, existantes: [jugee] }).id, 'ver_ope_a1_2');
+  assert.equal(preparerVerificationAuto({ sponsor: null, client, uid: 'u', now: NOW }), null);
+  assert.equal(preparerVerificationAuto({ sponsor: sp, client: null, uid: 'u', now: NOW }), null);
+  assert.equal(preparerVerificationAuto({ sponsor: sp, client, uid: '', now: NOW }), null);
+  assert.equal(preparerVerificationAuto({ sponsor: { ...sp, id: 'a/b' }, client, uid: 'u', now: NOW }), null);
+});
+test('contrôleur ≠ exécutant : assistant toujours permis, uid humain ≠ exécutant ; champs optionnels (demande manuelle intacte)', () => {
+  assert.ok(controleurExecutantOk(undefined, 'u1'));
+  assert.ok(controleurExecutantOk('assistant', 'u1'));
+  assert.ok(controleurExecutantOk('u2', 'u1'));
+  assert.equal(controleurExecutantOk('u1', 'u1'), false);
+  const base = creer().doc;
+  assert.ok(validerDemandeVerification(base, 'ver_ope_x1', { now: NOW }).ok);                       // sans controleur/executant : valide
+  const ok = { ...base, controleur: 'u_assistante', executant: 'u_douaa' };
+  assert.ok(validerDemandeVerification(ok, 'ver_ope_x1', { now: NOW }).ok);
+  assert.equal(validerDemandeVerification({ ...ok, controleur: 'u_douaa' }, 'ver_ope_x1', { now: NOW }).erreurs[0].code, 'controleur_egal_executant');
+  assert.equal(validerDemandeVerification({ ...base, controleur: '' }, 'ver_ope_x1', { now: NOW }).ok, false);
+});
+
+test('evaluerVerification : un critère non renseigné côté CRM (âge sans limite, aucun placement) n\'est pas un écart', () => {
+  const doc = (att) => ({ ...creer().doc, ciblageAttendu: att });
+  const reel = { budgetUsdCents: 5000, dateDebut: '2026-12-20', dateFin: '2026-12-26', ageMin: 18, ageMax: 45, genre: 'femmes', placements: ['facebook', 'instagram'] };
+  // rien d'attendu sauf le genre : l'âge et les placements réels ne sont pas des écarts
+  const libre = evaluerVerification(doc({ ageMin: null, ageMax: null, genre: 'femmes', placements: [] }), reel);
+  assert.equal(libre.criteres.ciblage.ok, true);
+  assert.deepEqual(libre.criteres.ciblage.ecarts, []);
+  assert.equal(libre.etat, 'verifie');
+  // une borne d'âge non renseignée ne se compare pas, l'autre oui
+  assert.equal(evaluerVerification(doc({ ageMin: 18, ageMax: null, genre: 'femmes', placements: [] }), reel).criteres.ciblage.ok, true);
+  assert.equal(evaluerVerification(doc({ ageMin: 20, ageMax: null, genre: 'femmes', placements: [] }), reel).criteres.ciblage.ok, false);
+  // attendu renseigné mais réel absent / différent : écart
+  assert.equal(evaluerVerification(doc(cib), { ...reel, ageMin: null, ageMax: null }).criteres.ciblage.ok, false);
+  assert.equal(evaluerVerification(doc(cib), { ...reel, placements: ['facebook'] }).criteres.ciblage.ok, false);
+  assert.equal(evaluerVerification(doc(cib), reel).criteres.ciblage.ok, true);
+  // genre inchangé : attendu « femmes » ≠ réel « tous »
+  assert.equal(evaluerVerification(doc({ ageMin: null, ageMax: null, genre: 'femmes', placements: [] }), { ...reel, genre: 'tous' }).criteres.ciblage.ok, false);
+});
+
+test('idVerificationSuivant : id suivant consécutif d\'un id refusé', () => {
+  assert.equal(idVerificationSuivant('ver_ope_x1', 'ope_x1'), 'ver_ope_x1_2');
+  assert.equal(idVerificationSuivant('ver_ope_x1_2', 'ope_x1'), 'ver_ope_x1_3');
+  assert.equal(idVerificationSuivant('ver_ope_x1_999', 'ope_x1'), null);
+  assert.equal(idVerificationSuivant('ver_autre', 'ope_x1'), null);
 });

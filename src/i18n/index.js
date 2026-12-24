@@ -73,13 +73,19 @@ import frRembours from './fr.rembours.js';
 import arRembours from './ar.rembours.js';
 import frVerif from './fr.verif.js';
 import arVerif from './ar.verif.js';
+import frFusion from './fr.fusion.js';
+import arFusion from './ar.fusion.js';
+// >>> LOT 5 : journal des modifications
+import frJournal from './fr.journal.js';
+import arJournal from './ar.journal.js';
+// <<< LOT 5
 
 import frCompta from './fr.compta.js';   // LOT4
 import arCompta from './ar.compta.js';   // LOT4
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes, ...frSupervision, ...frCampagnes, ...frAValider, ...frPages, ...frFin, ...frRelances, ...frParPage, ...frTuto, ...frObjectifs, ...frCloture, ...frRembours, ...frVerif, ...frCompta };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes, ...arSupervision, ...arCampagnes, ...arAValider, ...arPages, ...arFin, ...arRelances, ...arParPage, ...arTuto, ...arObjectifs, ...arCloture, ...arRembours, ...arVerif, ...arCompta };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes, ...frSupervision, ...frCampagnes, ...frAValider, ...frPages, ...frFin, ...frRelances, ...frParPage, ...frTuto, ...frObjectifs, ...frCloture, ...frRembours, ...frVerif, ...frFusion, ...frJournal /* LOT 5 */, ...frCompta /* LOT4 */ };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes, ...arSupervision, ...arCampagnes, ...arAValider, ...arPages, ...arFin, ...arRelances, ...arParPage, ...arTuto, ...arObjectifs, ...arCloture, ...arRembours, ...arVerif, ...arFusion, ...arJournal /* LOT 5 */, ...arCompta /* LOT4 */ };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

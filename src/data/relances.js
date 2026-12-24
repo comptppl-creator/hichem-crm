@@ -30,10 +30,11 @@ export async function tracerRelance({ type, client, today }) {
   return { id: ref.id };
 }
 
-export async function chargerRelancesClient(clientId) {
+/** Relances d'un client ET (D59) de ses clients fusionnés (`sourcesIds`) : une lecture bornée par client, jamais réécrites. */
+export async function chargerRelancesClient(clientId, sourcesIds = []) {
   try {
-    const snap = await S.getDocs(S.query(S.collection(db, COL_RELANCES), S.where('clientId', '==', clientId), S.limit(MAX_RELANCES_CLIENT)));
-    return trierRelances(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    const lots = await Promise.all([clientId, ...sourcesIds].map((id) => S.getDocs(S.query(S.collection(db, COL_RELANCES), S.where('clientId', '==', id), S.limit(MAX_RELANCES_CLIENT)))));
+    return trierRelances(lots.flatMap((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }))).slice(0, MAX_RELANCES_CLIENT * (1 + sourcesIds.length)));
   } catch (e) { throw traduireErreur(e); }
 }
 

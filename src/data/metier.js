@@ -25,6 +25,9 @@
 //    ou lot), pour ne rien garder en état global.
 // =============================================================================
 import { db } from './firebase.js';
+// >>> LOT 5 : journal des modifications
+import { transactionSuivie, consignerEcritures } from './journal-modifs.js';
+// <<< LOT 5
 import * as S from './sdk.js';
 import { sessionRequise } from './session.js';
 import { repos } from './repo.js';
@@ -42,11 +45,13 @@ import {
 } from '../core/validation.js';
 import { nouveauSolde, soldesClients } from '../core/debts.js';
 import {
-  validerRemboursement, validerAnnulation, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde,
+  validerRemboursement, validerAnnulation, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde, rendusParCompte,
 } from '../core/remboursements.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
 import { construireLien } from '../core/campagnes.js';
 import { normaliserCiblage, validerCiblage } from '../core/ciblage.js';
+import { verificationAutoOperation } from './verifications.js';
+import { patchFusion, patchDefusion, validerFusion } from '../core/fusion-clients.js';
 import { normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
 import { champPageId, normaliserPageId, pageChoisissable, pageParDefaut, validerPageSponsor } from '../core/par-page.js';
 import { appliquerPage, archiverPage, normaliserPages, normaliserVoulues } from '../core/client-pages.js';
@@ -77,7 +82,7 @@ export function exiger(res) {
 
 export async function transaction(corps) {
   try {
-    return await S.runTransaction(db, corps, { maxAttempts: 30 });
+    return await transactionSuivie(corps, { maxAttempts: 30 });   // LOT 5 : + journal des montants / statuts
   } catch (e) {
     throw traduireErreur(e);
   }
@@ -240,6 +245,36 @@ export async function modifierClient(id, patch) {
 }
 
 // ---------------------------------------------------------------------------
+// D59 — Fusion de doublons clients (ADMIN SEUL, non destructive) : A est archivé avec `fusionneDans: B` ; AUCUNE opération,
+// aucun encaissement, aucune vente, aucune relance n'est réécrit, aucun solde stocké ne change. Réversible (défusionner).
+// ---------------------------------------------------------------------------
+export async function fusionnerClients(idA, idB) {
+  const ctx = contexte();
+  exigerAdmin(ctx.s);
+  return transaction(async (tx) => {
+    const a = await lireClient(tx, idA);
+    const b = await lireClient(tx, idB);
+    const v = validerFusion(a, b, [a, b]);
+    if (!v.ok) throw new ErreurMetier('transition_interdite', { champ: 'clientId', raison: v.code });
+    const patch = patchFusion(a, b, [a, b], { now: ctx.now });
+    tx.update(ref('clients', idA), versFirestore({ ...patch, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'client.fusionner', 'clients', idA, { dans: idB, nomA: a.nom, nomB: b.nom, soldeA: a.soldeDzd ?? 0, soldeB: b.soldeDzd ?? 0 });
+  });
+}
+
+export async function defusionnerClient(idA) {
+  const ctx = contexte();
+  exigerAdmin(ctx.s);
+  return transaction(async (tx) => {
+    const a = await lireClient(tx, idA);
+    let patch;
+    try { patch = patchDefusion(a); } catch { throw new ErreurMetier('transition_interdite', { champ: 'clientId', raison: 'non_fusionne' }); }
+    tx.update(ref('clients', idA), versFirestore({ ...patch, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'client.defusionner', 'clients', idA, { ancienneCible: a.fusionneDans ?? null });
+  });
+}
+
+// ---------------------------------------------------------------------------
 // D38 — pages du client (Facebook / Instagram / TikTok) : ajout, mise à jour, retrait de la LIGNE (jamais du client).
 // Appliqué sur le client LU dans la transaction (deux téléphones ne s'écrasent pas), liste validée avant l'écriture.
 // ---------------------------------------------------------------------------
@@ -314,7 +349,7 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
   const ctx = contexte();
   const id = idChoisi(saisie?.id, 'ope');
   const idEnc = paiement ? nouvelId('enc') : null;
-  return transaction(async (tx) => {
+  const opId = await transaction(async (tx) => {
     const opRef = ref('operations', id);
     if ((await tx.get(opRef)).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
@@ -343,11 +378,14 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
     });
     return id;
   });
+  // D58 : entrée de contrôle créée AUTOMATIQUEMENT si le sponsoring est lancé tout de suite (après coup, non bloquant : jamais d'exception).
+  if (saisie?.lanceMaintenant === true) await verificationAutoOperation(opId);
+  return opId;
 }
 
 export async function changerStatut(opId, vers, params = {}) {
   const ctx = contexte();
-  return transaction(async (tx) => {
+  await transaction(async (tx) => {
     const op = await lireOperation(tx, opId);
     const patch = transitionOperation(op, vers, {
       ...params, uid: ctx.uid, now: ctx.now, membreConnecte: ctx.s.membre ?? null,
@@ -364,6 +402,7 @@ export async function changerStatut(opId, vers, params = {}) {
     if (client) appliquerSolde(tx, client, delta, ctx);
     journaliser(tx, `operation.${vers}`, 'operations', opId, { de: op.statut, delta });
   });
+  if (vers === 'lance') await verificationAutoOperation(opId);       // D58 : après coup, non bloquant
 }
 
 /**
@@ -602,10 +641,21 @@ export async function enregistrerDepense(saisie) {
 }
 
 export async function supprimerDepense(id) {
-  contexte();
+  const ctx = contexte();
   return transaction(async (tx) => {
     const d = await lireDoc(tx, 'depenses', id);
+    // Dépense d'une avance sur salaire : l'avance liée est DÉSACTIVÉE (jamais supprimée) dans la même transaction,
+    // sinon la retenue continuerait sur la paie d'une avance jamais versée. Écriture tracée au journal.
+    let avanceDesactivee = null;
+    if (d.categorie === 'avance_salaire' && typeof d.avanceId === 'string' && d.avanceId) {
+      const snap = await tx.get(ref('avancesSalaire', d.avanceId));
+      if (snap.exists() && versDoc(snap).actif === true) avanceDesactivee = d.avanceId;
+    }
     tx.delete(ref('depenses', id));
+    if (avanceDesactivee) {
+      tx.update(ref('avancesSalaire', avanceDesactivee), { actif: false, ...metaMaj(ctx.uid, ctx.now) });
+      journaliser(tx, 'paie.avance_annulee', 'avancesSalaire', avanceDesactivee, { depenseId: id, montantDzd: d.montantDzd, employeId: d.employeId ?? null });
+    }
     journaliser(tx, 'depense.supprimer', 'depenses', id, { categorie: d.categorie, montant: d.montantDzd });
   });
 }
@@ -682,23 +732,22 @@ export async function enregistrerMouvementCaisse(saisie) {
 }
 
 // ---------------------------------------------------------------------------
-// Remboursement d'une avance client (admin, D51 / §44) : écriture APPEND-ONLY, jamais supprimée ni modifiée.
+// Remboursement d'une avance client (admin et équipe, D51 / §44 / D61) : écriture APPEND-ONLY, jamais supprimée ni modifiée.
 // ---------------------------------------------------------------------------
 /**
- * « Rendre l'avance » : écrit `remboursements/{id}`, fait REMONTER le solde du client (son avance diminue) et journalise,
+ * « Rendre l'avance » (admin ou équipe) : écrit `remboursements/{id}`, fait REMONTER le solde du client (son avance diminue) et journalise,
  * dans UNE transaction. Refuse un montant supérieur à l'avance relue DANS la transaction. L'avertissement « la caisse
  * deviendrait négative » est affiché par l'écran avant l'appel (core/remboursements.controleRemboursement).
  */
 export async function enregistrerRemboursement(saisie) {
-  const ctx = contexte();
-  exigerAdmin(ctx.s);
+  const ctx = contexte();   // D61 : admin ET équipe (l'annulation, elle, reste admin seul) ; l'équipe doit écrire un motif
   const id = idChoisi(saisie?.id, 'rmb');
   return transaction(async (tx) => {
     if ((await tx.get(ref('remboursements', id))).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie?.date ?? ctx.today };
-    exiger(validerRemboursement(r, { client, depuis }));
+    exiger(validerRemboursement(r, { client, depuis, motifRequis: !ctx.s.estAdmin }));
     const doc = documentRemboursement({ client, saisie: r });
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);
@@ -956,6 +1005,7 @@ export async function enregistrerRapportService(saisie) {
     jour: s.jour, membre: s.membre, uid: ctx.uid, now: ctx.now, operations, soldesTheoriques,
     caisseComptee: s.caisseComptee, compteRendu: s.compteRendu, problemes: s.problemes, passation: s.passation,
     debut: s.debut ?? null, fin: s.fin ?? null,
+    rendusClients: rendusParCompte(caisses.remboursements, { uid: ctx.uid, jour: s.jour }),   // D61 : l'argent rendu aux clients par ce compte
   });
 
   return transaction(async (tx) => {
@@ -1063,6 +1113,10 @@ export async function recalculerSoldesClients() {
       }
       await lot.commit();
     }
+    // >>> LOT 5 : « Réparer » change des soldes hors transaction
+    const avant = new Map(clients.map((c) => [c.id, c]));
+    await consignerEcritures(corrections.map((c) => ({ col: 'clients', id: c.id, avant: avant.get(c.id), apres: { ...avant.get(c.id), ...c } })));
+    // <<< LOT 5
     const lotJournal = S.writeBatch(db);
     journaliser(lotJournal, 'client.recalcul', 'clients', 'tous', { corriges: corrections.length, total: clients.length });
     await lotJournal.commit();

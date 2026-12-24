@@ -41,7 +41,7 @@ describe('opération conforme', () => {
   test('aucune fausse alerte', () => assert.deepEqual(ctrl(op()), []));
   test('niveaux et codes fermés', () => {
     assert.deepEqual(NIVEAUX_CONTROLE, ['certain', 'a_verifier', 'inhabituel', 'donnees_insuffisantes']);
-    assert.equal(Object.values(CODES_CONTROLE).flat().length, 19);
+    assert.equal(Object.values(CODES_CONTROLE).flat().length, 20);
   });
 });
 
