@@ -11,10 +11,11 @@ const donnees = () => import('../data/organisation.js');
 const texte = (s, attrs = {}) => C.el('p', { class: 'texte-discret', text: s, ...attrs });
 const signaler = (e) => C.toast(`${tl('commun.erreur')} ${C.messageErreur(e)}`, 'erreur');
 
-export const liensOrganisation = () => C.el('div', { class: 'pile' },
-  C.lienBouton({ libelle: tl('liens.probleme'), lien: '#/problemes', variante: 'secondaire', plein: true, id: 'lien-problemes' }),
-  C.lienBouton({ libelle: tl('liens.journee'), lien: '#/journee', variante: 'secondaire', plein: true, id: 'lien-journee' }),
-  C.lienBouton({ libelle: tl('liens.planning'), lien: '#/planning', variante: 'discret', plein: true, id: 'lien-planning' }));
+/** Liens vers les écrans d'organisation ; `ici` = écran affiché (pas de lien vers soi-même). */
+export const liensOrganisation = ({ admin = false, ici = null } = {}) => C.el('div', { class: 'pile' },
+  [['problemes', 'liens.probleme'], ['journee', admin ? 'journee.equipe' : 'liens.journee'], ['planning', 'liens.planning']]
+    .filter(([route]) => route !== ici)
+    .map(([route, cle]) => C.lienBouton({ libelle: tl(cle), lien: `#/${route}`, variante: 'secondaire', plein: true, id: `lien-${route}` })));
 
 function dessinerFiche(zone, ctx, initiale, D) {
   let fiche = initiale;
@@ -63,7 +64,7 @@ export function blocFicheDuJour(ctx) {
     const moi = await D.monPoste(today);
     const profil = moi?.poste ?? null;
     let fiche = moi ? ficheDuJour({ jour: today, uid: ctx.session.uid, profil, equipe: moi.equipe }) : null;
-    if (!fiche) return;
+    if (!fiche) { zone.append(texte(tl(moi ? 'fiche.sans' : 'fiche.hors_planning'), { id: 'fiche-absente' })); return; }
     const sauve = await D.lireFiche(today).catch(() => null);
     for (const l of fiche.lignes) {
       if (sauve?.faits?.[l.cle]) Object.assign(l, { fait: true, le: sauve.faits[l.cle] });
@@ -123,7 +124,7 @@ function cartesAdmin(equipe, rapports, passations, fiches, nom) {
     const p = passations.find((x) => x.deUid === u.id);
     const f = fiches.find((x) => x.uid === u.id);
     return C.carte({ titre: u.nom, enfants: [
-      C.el('p', { text: `${tl('fiche.equipe')} : ${Object.keys(f?.faits ?? {}).map((c) => tl(`ligne.${c}`)).join(', ') || '—'}` }),
+      C.el('p', { text: `${tl('fiche.equipe')} : ${Object.keys(f?.faits ?? {}).map((c) => tl(`ligne.${c}`)).join(tl('commun.virgule')) || '—'}` }),
       f?.note ? texte(`${tl('fiche.qui')} ${f.note}`) : null,
       texte(`${tl('midi.titre')} : ${r ? [r.fait, r.reste].filter(Boolean).join(' · ') : '—'}`),
       texte(`${tl('passation.titre')} : ${p ? `${nom(p.versUid)} · ${p.confirmeeLe ? tl('passation.confirmee', { nom: nom(p.versUid) }) : tl('passation.attente')}` : '—'}`),
@@ -147,7 +148,7 @@ export async function afficher(conteneur, ctx) {
         corps = [blocFicheDuJour(ctx), carteMidi(ctx, D, await D.lireMonRapport(today), charger),
           cartePassation(ctx, D, equipe, passations, nom, charger)];
       }
-      C.vider(conteneur).append(titre, ...corps, liensOrganisation());
+      C.vider(conteneur).append(titre, ...corps, liensOrganisation({ admin: ctx.estAdmin, ici: 'journee' }));
     } catch (e) {
       C.vider(conteneur).append(titre, C.erreurLisible(e, { reessayer: charger }));
     }

@@ -3,7 +3,7 @@
 // UNE correction de l'auteur dans les 10 minutes ; jamais de suppression ; lecture : soi (get), admin et assistant (get + liste).
 import { test } from 'node:test';
 import { serverTimestamp, getDocs, collection, query, where } from 'firebase/firestore';
-import { env, U, ok, ko, seed, creer, modifier, lire, supprimer, db, sans, TODAY, NOW, jourDe, deleteDoc, doc, SETTINGS } from './helpers.mjs';
+import { PROFILS, env, U, ok, ko, seed, creer, modifier, lire, supprimer, db, sans, TODAY, NOW, jourDe, deleteDoc, doc, SETTINGS } from './helpers.mjs';
 
 await env();
 const H24 = 86_400_000;
@@ -11,7 +11,7 @@ const H24 = 86_400_000;
 async function efface(path) { const e = await env(); await e.withSecurityRulesDisabled(async (ctx) => { await deleteDoc(doc(ctx.firestore(), path)); }); }
 const ch = (jour, cre = '16h') => `comptagesCaisse/${jour}_${cre}`;
 const comptage = (uid, over = {}) => ({
-  date: TODAY, creneau: '16h', uid, nom: 'Douaa', montantDzd: 112000, theoriqueDzd: 112500, ecartDzd: -500, note: '',
+  date: TODAY, creneau: '16h', uid, nom: PROFILS[uid]?.nom ?? 'Douaa', montantDzd: 112000, theoriqueDzd: 112500, ecartDzd: -500, note: '',
   creeLe: serverTimestamp(), corrige: false, corrigeLe: null, montantInitialDzd: null, ...over,
 });
 // Document déjà là (préparé sans règles), créé il y a `ageMs` ; chaque test utilise son propre créneau/jour pour rester indépendant.

@@ -1581,9 +1581,19 @@ service cloud.firestore {
     }
     // D58 : `controleur` ('assistant' par défaut, ou l'uid d'un contrôleur humain) et `executant` (uid de l'auteur du lancement) sont
     // FACULTATIFS (la demande manuelle d'avant reste valide) ; un contrôleur humain ne peut jamais être l'exécutant.
+    // Lot 7 : `executant` = le compte qui écrit. Un contrôleur humain est un compte actif, ni l'exécutant, ni celui qui a saisi
+    // ou lancé le sponsor (sinon un complice créait l'entrée à son nom et le lanceur approuvait son propre lancement).
+    function verControleurHumain(c, d) {
+      let u = get(/databases/$(database)/documents/users/$(c)).data;
+      let sp = get(d.type == 'operation' ? cheminOp(d.sponsorId) : cheminSo(d.sponsorId)).data;
+      return u.get('actif', false) == true && u.get('role', '') in ['admin', 'equipe']
+          && c != sp.get('enregistrePar', '') && c != sp.get('createdBy', '')
+          && (sp.get('executePar', null) == null || u.get('membre', '') != sp.executePar);
+    }
     function verControle(d) {
-      return (!d.keys().hasAny(['controleur']) || (texteRequis(d.controleur, 128) && (d.controleur == 'assistant' || d.controleur != d.get('executant', ''))))
-          && (!d.keys().hasAny(['executant']) || texteRequis(d.executant, 128));
+      return (!d.keys().hasAny(['executant']) || d.executant == request.auth.uid)
+          && (!d.keys().hasAny(['controleur']) || (texteRequis(d.controleur, 128)
+              && (d.controleur == 'assistant' || (d.controleur != d.get('executant', '') && verControleurHumain(d.controleur, d)))));
     }
     function verCreation(id, d) {
       return d.keys().hasOnly(CHAMPS_VER_OBLIG().concat(['compteId', 'pageId', 'budgetCrmUsdCents', 'controleur', 'executant']))
@@ -1719,7 +1729,7 @@ service cloud.firestore {
       return d.keys().hasOnly(CHAMPS_BILAN()) && d.keys().hasAll(CHAMPS_BILAN())
           && d.uid == request.auth.uid && estJour(d.jour) && id == d.uid + '_' + d.jour
           && jourDe(request.time.toMillis(), d.jour)
-          && texte(d.nom, 60)
+          && texte(d.nom, 60) && d.nom.trim() == profil().get('nom', '').trim()   // nom affiché = celui du compte
           && d.lignes is string && d.lignes.size() <= 24000
           && d.lignes.matches('([a-z]{3,12}:[A-Za-z0-9_.:-]{1,120}~(fait|reporte|non_traite)~[^~\n]{0,80}~[^~\n]{0,140}\n)*')
           && d.lignes.split('\n').size() <= 60
@@ -1787,7 +1797,7 @@ service cloud.firestore {
           && estJour(d.date) && d.creneau in ['16h', 'fin'] && id == d.date + '_' + d.creneau
           && jourDe(request.time.toMillis(), d.date)
           && dateOuverte(d.date)
-          && d.uid == request.auth.uid && texte(d.nom, 60)
+          && d.uid == request.auth.uid && texte(d.nom, 60) && d.nom.trim() == profil().get('nom', '').trim()
           && entierPos(d.montantDzd) && d.theoriqueDzd is int && d.theoriqueDzd >= -1000000000 && d.theoriqueDzd <= 1000000000
           && d.ecartDzd == d.montantDzd - d.theoriqueDzd
           && texte(d.note, 140)
@@ -1824,7 +1834,7 @@ service cloud.firestore {
     }
     function relanceValide(d) {
       return d.keys().hasOnly(CHAMPS_RELANCE()) && d.keys().hasAll(CHAMPS_RELANCE())
-          && d.uid == request.auth.uid && texte(d.nom, 60)
+          && d.uid == request.auth.uid && texte(d.nom, 60) && d.nom.trim() == profil().get('nom', '').trim()
           && d.clientId is string && d.clientId.size() > 0 && d.clientId.size() <= 128 && texte(d.clientNom, 120)
           && d.type in ['paiement', 'resultats']
           && d.montantDzd is int && d.montantDzd >= 0 && d.montantDzd <= 100000000

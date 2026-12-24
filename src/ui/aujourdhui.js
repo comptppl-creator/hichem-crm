@@ -105,7 +105,7 @@ export async function afficher(conteneur, ctx) {
           bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
         // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée ») et liens.
         ctx.estAdmin ? null : blocFicheDuJour(ctx),
-        liensOrganisation(),
+        liensOrganisation({ admin: ctx.estAdmin }),
         // FIN lots 9, 10
         ctx.estAdmin ? carteFinDeJournee(ctx) : null,
         carteEcartsCaisse(ctx, cloture),
