@@ -1627,6 +1627,35 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // activiteJour/{uid}_{AAAA-MM-JJ} — compteurs d'activité LÉGERS par employé (ARCHITECTURE §52). Contrat : core/activite.js.
+    //  - Un employé crée / augmente SEULEMENT ses compteurs du JOUR ; ils ne redescendent jamais et montent par pas bornés
+    //    (6 minutes, 200 saisies). Heures = horodatage serveur. Aucun nom, aucun montant. Jamais de suppression.
+    //  - Lecture : soi (get), l'admin et l'assistant.
+    // =====================================================================
+    function CHAMPS_ACTIVITE() { return ['uid', 'jour', 'premiereLe', 'derniereLe', 'actifMin', 'saisies']; }
+    function activiteCreation(id, d) {
+      return d.keys().hasOnly(CHAMPS_ACTIVITE()) && d.keys().hasAll(CHAMPS_ACTIVITE())
+          && d.uid == request.auth.uid && estJour(d.jour) && id == d.uid + '_' + d.jour
+          && jourDe(request.time.toMillis(), d.jour)
+          && d.premiereLe == request.time && d.derniereLe == request.time
+          && d.actifMin == 0 && d.saisies is int && d.saisies >= 0 && d.saisies <= 200;
+    }
+    function activiteMaj(n, a) {
+      return a.uid == request.auth.uid && changes().hasOnly(['derniereLe', 'actifMin', 'saisies'])
+          && jourDe(request.time.toMillis(), a.jour) && n.derniereLe == request.time
+          && n.actifMin is int && n.actifMin >= a.actifMin && n.actifMin <= a.actifMin + 6 && n.actifMin <= 1440
+          && n.saisies is int && n.saisies >= a.saisies && n.saisies <= a.saisies + 200;
+    }
+    match /activiteJour/{id} {
+      allow get: if estAdmin() || estAssistant()
+                 || (roleActif() == 'equipe' && id.matches(request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}'));
+      allow list: if estAdmin() || estAssistant();
+      allow create: if roleActif() == 'equipe' && activiteCreation(id, nouv());
+      allow update: if roleActif() == 'equipe' && activiteMaj(nouv(), anc());
+      allow delete: if false;
+    }
+
+    // =====================================================================
     // bilansJour/{uid}_{AAAA-MM-JJ} — « Fin de journée » (ARCHITECTURE §34, décision D41). Contrat : src/core/bilan-jour.js.
     //  - Un employé (rôle « equipe ») crée / remet à jour SEULEMENT son document du JOUR (id = son uid + le jour d'Alger de
     //    request.time ; un jour passé ne se modifie plus), jamais celui d'un autre, jamais de suppression, pour personne.
