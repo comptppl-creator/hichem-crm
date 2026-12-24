@@ -56,6 +56,12 @@ export function numeroDe(id, sponsorId) {
   return /^([2-9]|[1-9][0-9]{1,2})$/.test(reste) ? Number(reste) : null;
 }
 
+/** Id suivant (`ver_{sponsorId}_{n+1}`) d'un id refusé par les règles (une demande d'un collègue, non lisible, l'occupe). null au-delà de 999. */
+export function idVerificationSuivant(id, sponsorId) {
+  const n = numeroDe(id, sponsorId);
+  return n === null || n >= 999 ? null : idVerification(sponsorId, n + 1);
+}
+
 /** La demande la plus récente d'un sponsor (numéro d'id le plus haut, puis `demandeLe`). Les autres sponsors sont ignorés. */
 export function derniereDemande(demandes, sponsorId) {
   let meilleure = null;
@@ -231,10 +237,11 @@ export function evaluerVerification(demande, reel) {
   const att = demande?.ciblageAttendu ?? {};
   const rel = { ageMin: reel?.ageMin ?? null, ageMax: reel?.ageMax ?? null, genre: reel?.genre ?? 'tous', placements: PLACEMENTS.filter((p) => (reel?.placements ?? []).includes(p)) };
   const ecarts = [];
-  if ((att.ageMin ?? null) !== rel.ageMin || (att.ageMax ?? null) !== rel.ageMax) ecarts.push(`âge ${att.ageMin ?? '—'}–${att.ageMax ?? '—'} attendu, ${rel.ageMin ?? '—'}–${rel.ageMax ?? '—'} réel`);
+  // Un critère NON RENSEIGNÉ côté CRM (âge sans limite, aucun placement coché) n'est pas un écart : on ne compare que ce qui est attendu.
+  if (((att.ageMin ?? null) !== null && att.ageMin !== rel.ageMin) || ((att.ageMax ?? null) !== null && att.ageMax !== rel.ageMax)) ecarts.push(`âge ${att.ageMin ?? '—'}–${att.ageMax ?? '—'} attendu, ${rel.ageMin ?? '—'}–${rel.ageMax ?? '—'} réel`);
   if ((att.genre ?? 'tous') !== rel.genre) ecarts.push(`genre ${att.genre ?? 'tous'} attendu, ${rel.genre} réel`);
   const attP = PLACEMENTS.filter((p) => (att.placements ?? []).includes(p));
-  if (attP.join(',') !== rel.placements.join(',')) ecarts.push(`placements ${attP.join('/') || '—'} attendus, ${rel.placements.join('/') || '—'} réels`);
+  if (attP.length > 0 && attP.join(',') !== rel.placements.join(',')) ecarts.push(`placements ${attP.join('/')} attendus, ${rel.placements.join('/') || '—'} réels`);
   const ciblage = { ok: ecarts.length === 0, attendu: { ageMin: att.ageMin ?? null, ageMax: att.ageMax ?? null, genre: att.genre ?? 'tous', placements: attP }, reel: rel, ecarts: ecarts.slice(0, MAX_ECARTS) };
   const criteres = { budget, dates, ciblage };
   const verdict = verdictDe(criteres);

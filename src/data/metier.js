@@ -42,7 +42,7 @@ import {
 } from '../core/validation.js';
 import { nouveauSolde, soldesClients } from '../core/debts.js';
 import {
-  validerRemboursement, validerAnnulation, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde,
+  validerRemboursement, validerAnnulation, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde, rendusParCompte,
 } from '../core/remboursements.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
 import { construireLien } from '../core/campagnes.js';
@@ -727,23 +727,22 @@ export async function enregistrerMouvementCaisse(saisie) {
 }
 
 // ---------------------------------------------------------------------------
-// Remboursement d'une avance client (admin, D51 / §44) : écriture APPEND-ONLY, jamais supprimée ni modifiée.
+// Remboursement d'une avance client (admin et équipe, D51 / §44 / D61) : écriture APPEND-ONLY, jamais supprimée ni modifiée.
 // ---------------------------------------------------------------------------
 /**
- * « Rendre l'avance » : écrit `remboursements/{id}`, fait REMONTER le solde du client (son avance diminue) et journalise,
+ * « Rendre l'avance » (admin ou équipe) : écrit `remboursements/{id}`, fait REMONTER le solde du client (son avance diminue) et journalise,
  * dans UNE transaction. Refuse un montant supérieur à l'avance relue DANS la transaction. L'avertissement « la caisse
  * deviendrait négative » est affiché par l'écran avant l'appel (core/remboursements.controleRemboursement).
  */
 export async function enregistrerRemboursement(saisie) {
-  const ctx = contexte();
-  exigerAdmin(ctx.s);
+  const ctx = contexte();   // D61 : admin ET équipe (l'annulation, elle, reste admin seul) ; l'équipe doit écrire un motif
   const id = idChoisi(saisie?.id, 'rmb');
   return transaction(async (tx) => {
     if ((await tx.get(ref('remboursements', id))).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const depuis = depuisDe(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie?.date ?? ctx.today };
-    exiger(validerRemboursement(r, { client, depuis }));
+    exiger(validerRemboursement(r, { client, depuis, motifRequis: !ctx.s.estAdmin }));
     const doc = documentRemboursement({ client, saisie: r });
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);
@@ -1001,6 +1000,7 @@ export async function enregistrerRapportService(saisie) {
     jour: s.jour, membre: s.membre, uid: ctx.uid, now: ctx.now, operations, soldesTheoriques,
     caisseComptee: s.caisseComptee, compteRendu: s.compteRendu, problemes: s.problemes, passation: s.passation,
     debut: s.debut ?? null, fin: s.fin ?? null,
+    rendusClients: rendusParCompte(caisses.remboursements, { uid: ctx.uid, jour: s.jour }),   // D61 : l'argent rendu aux clients par ce compte
   });
 
   return transaction(async (tx) => {

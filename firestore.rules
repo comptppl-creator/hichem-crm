@@ -567,12 +567,14 @@ service cloud.firestore {
     }
 
     // =====================================================================
-    // remboursements/{id} — avances rendues aux clients (admin, APPEND-ONLY) — §44, décision D51
+    // remboursements/{id} — avances rendues aux clients (équipe : création ; admin : annulation ; APPEND-ONLY) — §44, D51 / D61
     // =====================================================================
     // Un remboursement SORT de la caisse qui paie (liquide ou baridimob) et fait remonter le solde du client (son avance
     // diminue) ; l'écran écrit les deux dans la même transaction. Jamais modifié ni supprimé : une erreur se corrige par
     // une écriture inverse `annulation` (id imposé `ann_<id du remboursement>` : une seule par remboursement, motif obligatoire).
-    // Lecture : admin et assistante (lot 29) ; l'équipe ne voit et ne fait rien. Plafond : le montant ne peut pas dépasser
+    // Lecture : équipe (admin compris) et assistante. Création d'un REMBOURSEMENT : admin, ou équipe (décision du dirigeant,
+    // D61) avec motif OBLIGATOIRE et auteur = compte connecté (createdBy imposé par metaCreation). L'ANNULATION (écriture inverse)
+    // reste ADMIN SEUL, ainsi que toute modification (aucune) et suppression (aucune). Plafond : le montant ne peut pas dépasser
     // l'avance du client (solde en cache, relu par la règle : un seul get).
     function remboursementCommun(d) {
       return d.keys().hasOnly(['clientId', 'clientNom', 'type', 'date', 'caisse', 'montantDzd', 'motif', 'annuleId', 'source',
@@ -594,10 +596,11 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/remboursements/$(d.annuleId)).data.montantDzd == d.montantDzd;
     }
     match /remboursements/{id} {
-      allow read: if estAdmin() || estAssistant();
-      allow create: if estAdmin() && metaCreation() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
-                    && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv()))
-                     || (nouv().type == 'annulation' && nouv().annuleId is string && annulationCoherente(nouv(), id)));
+      allow read: if estEquipe() || estAssistant();
+      allow create: if estEquipe() && metaCreation() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
+                    && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv())
+                         && (estAdmin() || texteRequis(nouv().motif, 200)))
+                     || (estAdmin() && nouv().type == 'annulation' && nouv().annuleId is string && annulationCoherente(nouv(), id)));
       allow update, delete: if false;
     }
 

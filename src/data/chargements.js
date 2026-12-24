@@ -244,16 +244,13 @@ export async function chargerEnteteFiche(clientId) {
 }
 
 /**
- * D51 : avances rendues à un client (admin et assistante ; refusé aux autres rôles → liste vide). Lecture `clientId ==`
- * seule, sans index composé. Chaque document porte `__col: 'remboursements'` (forme des lignes de l'historique).
+ * D51/D61 : avances rendues à un client (équipe, admin et assistante lisent). Lecture `clientId ==` seule, sans index composé.
+ * Chaque document porte `__col: 'remboursements'` (forme des lignes de l'historique). Un échec de lecture N'EST PAS avalé (D61) :
+ * l'écran affiche un avertissement plutôt qu'un solde ou un relevé faux.
  */
 export async function chargerRemboursementsClient(clientId) {
-  try {
-    const l = await repos.remboursements.list({ where: [['clientId', '==', clientId]] });
-    return l.map((x) => ({ ...x, __col: 'remboursements' }));
-  } catch {
-    return [];
-  }
+  const l = await repos.remboursements.list({ where: [['clientId', '==', clientId]] });
+  return l.map((x) => ({ ...x, __col: 'remboursements' }));
 }
 
 /**
@@ -303,8 +300,8 @@ export async function chargerCaisses(reglages) {
   const [encaissements, depenses, achatsUsd, mouvementsCaisse, operations, remboursements] = await Promise.all([
     repos.encaissements.list(parDate), repos.depenses.list(parDate), repos.achatsUsd.list(parDate),
     repos.mouvementsCaisse.list(parDate), repos.operations.list(parJour),
-    // D51 : avances rendues (admin et assistante seulement : refusé pour l'équipe, qui ne calcule pas les caisses)
-    repos.remboursements.list(parDate).catch(() => []),
+    // D51/D61 : avances rendues (lues par l'équipe aussi) ; un échec de lecture n'est PAS avalé (calcul de caisse faux sinon)
+    repos.remboursements.list(parDate),
   ]);
   return { encaissements, depenses, achatsUsd, mouvementsCaisse, operations, remboursements };
 }
@@ -320,17 +317,17 @@ export async function chargerPeriode(du, au) {
 
 /**
  * Lot 35 : de quoi calculer les créances clients à la FIN d'une période (`core/resultat.creancesFinPeriode`) : les clients
- * (solde en cache) et, si la période est passée, les mouvements POSTÉRIEURS à `au` (opérations, ventes, encaissements :
+ * (solde en cache) et, si la période est passée, les mouvements POSTÉRIEURS à `au` (opérations, ventes, encaissements, remboursements :
  * champ `date`, requête d'un seul champ, sans index composé). Mois en cours : aucun mouvement à lire.
  */
 export async function chargerCreancesFin(au, today) {
   const { clients } = await chargerClients();
-  if (au >= today) return { clients, operations: [], ventes: [], encaissements: [] };
+  if (au >= today) return { clients, operations: [], ventes: [], encaissements: [], remboursements: [] };
   const apres = { where: [['date', '>', au]] };
-  const [operations, ventes, encaissements] = await Promise.all([
-    repos.operations.list(apres), repos.ventes.list(apres), repos.encaissements.list(apres),
+  const [operations, ventes, encaissements, remboursements] = await Promise.all([
+    repos.operations.list(apres), repos.ventes.list(apres), repos.encaissements.list(apres), repos.remboursements.list(apres),
   ]);
-  return { clients, operations, ventes, encaissements };
+  return { clients, operations, ventes, encaissements, remboursements };
 }
 
 export async function chargerPub() {

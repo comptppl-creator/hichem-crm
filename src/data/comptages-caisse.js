@@ -46,7 +46,8 @@ export async function lireComptagesDuJour(jour) {
 export async function theoriqueLiquide({ reglages, jour, instant }) {
   const depuis = reglages?.caisses?.depuis ?? null;
   if (!estJour(depuis) || jour < depuis) throw new ErreurMetier('refuse', { raison: 'avant_depuis' });
-  const caisses = await chargerCaisses(reglages);
+  // D61 : si une source d'argent (encaissements, dépenses, remboursements…) ne se lit pas, PAS de théorique : un écart faux est pire qu'aucun
+  const caisses = await chargerCaisses(reglages).catch((e) => { throw new ErreurMetier('refuse', { raison: 'lecture_caisses', cause: String(e?.code ?? e?.message ?? '').slice(0, 60) }); });
   const lignes = lignesCaisse(caisses, { depuis });
   return theorique({ lignes, ouvertureLiquide: ouvertureDepuisReglages(reglages.caisses).liquide, jour, instant });
 }

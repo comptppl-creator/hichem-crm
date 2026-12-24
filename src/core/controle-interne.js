@@ -18,7 +18,7 @@ import { t as traduire } from '../i18n/index.js';
 export const NIVEAUX_CONTROLE = Object.freeze(['certain', 'a_verifier', 'inhabituel', 'donnees_insuffisantes']);
 export const CODES_CONTROLE = Object.freeze({
   certain: ['prix_invalide', 'dates_incoherentes', 'montant_offre', 'doublon', 'paiement_sup_dette', 'client_archive'],
-  a_verifier: ['prix_ecart_fort', 'budget_ecart_fort', 'duree_ecart_fort', 'plateforme_inedite', 'hors_horaires', 'sans_executant', 'budget_par_jour'],
+  a_verifier: ['prix_ecart_fort', 'budget_ecart_fort', 'duree_ecart_fort', 'plateforme_inedite', 'hors_horaires', 'sans_executant', 'budget_par_jour', 'remboursement_equipe'],
   inhabituel: ['prix_inhabituel', 'budget_inhabituel', 'duree_inhabituelle', 'frequence_inhabituelle', 'offre_inconnue'],
   donnees_insuffisantes: ['donnees_insuffisantes'],
 });
@@ -75,6 +75,7 @@ function constat(code, niveau, op, { saisi, attendu, periode, extra = {} }) {
     explication: traduire('controle.detail', { ...vars, regle }),
     operationId: op.operationId ?? null,
     encaissementId: op.encaissementId ?? null,
+    remboursementId: op.remboursementId ?? null,
     clientId: op.clientId ?? null,
     clientNom: op.clientNom ?? '',
     employe: op.employe ?? null,
@@ -198,10 +199,26 @@ export function controlerEncaissement(enc, { client, encaissementsClient, du, au
 }
 
 /**
+ * Constat d'un REMBOURSEMENT saisi par un employé (D61) : l'admin est prévenu à chaque fois (jamais bloquant, rien n'est modifié).
+ * `auteur` = { nom, role } du compte qui l'a saisi (rôle ≠ admin) ; une annulation ou un remboursement de l'admin ne donne rien.
+ */
+export function controlerRemboursement(r, { auteur = null, clientNom = '' } = {}) {
+  const x = r ?? {};
+  if (x.type !== 'remboursement' || !(Number.isSafeInteger(x.montantDzd) && x.montantDzd > 0) || typeof x.id !== 'string' || x.id === '') return [];
+  if (auteur && auteur.role === 'admin') return [];
+  const employe = String(auteur?.nom ?? '').trim() || traduire('controle.remboursement_equipe.inconnu');
+  const nom = x.clientNom ?? clientNom ?? '';
+  const base = { remboursementId: x.id, clientId: x.clientId, clientNom: nom, employe, date: x.date };
+  const c = constat('remboursement_equipe', 'a_verifier', base, { saisi: formatDzd(x.montantDzd), attendu: '—', periode: x.date ?? '—',
+    extra: { employe, caisse: traduire(`caisse.${x.caisse}`), motif: String(x.motif ?? '').trim() || '—', montant: formatDzd(x.montantDzd), date: x.date ?? '—' } });
+  return [{ ...c, explication: c.explication.replace(/ Saisi : .*$/, '') }];
+}
+
+/**
  * Contrôle d'un lot : `operations` = opérations de la période contrôlée ; `historiqueParClient` = Map ou objet clientId → opérations
  * (historique lu à part, borné) ; `clients`, `offres` (tableau), `encaissements` (de la période). → constats triés (gravité, date, id).
  */
-export function controlerPeriode({ today, operations, historiqueParClient, clients, offres, encaissements, seuils } = {}) {
+export function controlerPeriode({ today, operations, historiqueParClient, clients, offres, encaissements, seuils, remboursements, auteurs } = {}) {
   if (!estJour(today)) return [];
   const s = { ...SEUILS_CONTROLE, ...(seuils ?? {}) };
   const du = ajouterJours(today, -s.fenetreJours);
@@ -221,6 +238,12 @@ export function controlerPeriode({ today, operations, historiqueParClient, clien
     if (!estJour(e.date) || e.date < du || e.date > today) continue;
     out.push(...controlerEncaissement(e, { client: parClient.get(e.clientId), encaissementsClient: encs.filter((x) => x.clientId === e.clientId), du, au: today }));
   }
+  // D61 : chaque remboursement saisi par un employé (auteurs : Map ou objet uid → { nom, role }) ; un auteur inconnu compte comme employé
+  const aut = auteurs instanceof Map ? auteurs : new Map(Object.entries(auteurs ?? {}));
+  for (const r of liste(remboursements)) {
+    if (!estJour(r.date) || r.date < du || r.date > today) continue;
+    out.push(...controlerRemboursement(r, { auteur: aut.get(r.createdBy) ?? null }));
+  }
   const rang = (c) => NIVEAUX_CONTROLE.indexOf(c.niveau);
   return out.sort((a, b) => rang(a) - rang(b) || String(b.date).localeCompare(String(a.date)) || cleConstat(a).localeCompare(cleConstat(b)));
 }
@@ -230,7 +253,7 @@ export function controlerPeriode({ today, operations, historiqueParClient, clien
 // -----------------------------------------------------------------------------
 export const PREFIXE_ID_CONTROLE = 'ctl_';
 const nettoyer = (s) => String(s ?? '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 60);
-const cleConstat = (c) => `${c.code}_${nettoyer(c.operationId ?? c.encaissementId)}`;
+const cleConstat = (c) => `${c.code}_${nettoyer(c.operationId ?? c.encaissementId ?? c.remboursementId)}`;
 /** Identifiant de document stable : `ctl_{code}_{opération ou encaissement}`. */
 export const idAlerteControle = (c) => `${PREFIXE_ID_CONTROLE}${cleConstat(c)}`;
 /** Les constats « données insuffisantes » ne sont pas publiés (ils ne concluent rien) mais restent retournés. */
@@ -245,7 +268,7 @@ export function contenuAlerte(c) {
     titre: clip(`${traduire(`controle.niveau.${c.niveau}`)} · ${c.titre}${c.clientNom ? ` — ${c.clientNom}` : ''}`, 120),
     texte: clip(c.explication, 2000),
     niveau: NIVEAU_ALERTE[c.niveau],
-    categorie: c.code === 'paiement_sup_dette' ? 'paiement' : 'suivi',
+    categorie: c.code === 'paiement_sup_dette' || c.code === 'remboursement_equipe' ? 'paiement' : 'suivi',
     lien: c.clientId && RE_ID.test(c.clientId) ? { type: 'client', id: c.clientId, nom: clip(c.clientNom, 120) } : null,
     date: estJour(c.date) ? c.date : null,
     auteurNom: c.employe ? clip(c.employe, 60) : null,

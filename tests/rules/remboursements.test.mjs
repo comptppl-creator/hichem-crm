@@ -1,4 +1,5 @@
-// Remboursements d'avances clients (D51, §44) : admin seul, plafond = avance, append-only, annulation par écriture inverse.
+// Remboursements d'avances clients (D51, §44 ; D61) : admin et équipe créent (équipe : motif obligatoire), annulation ADMIN SEUL,
+// plafond = avance, append-only, annulation par écriture inverse, assistante en lecture seule.
 import { test } from 'node:test';
 import {
   env, ROLES, ROLE_UID, U, nid, seed, ok, ko, lire, creer, modifier, supprimer, sans, meta, maj, AVANT_VERROU, TODAY, db, getDocs, collection,
@@ -58,25 +59,68 @@ test('admin : remboursement refusé — champ manquant', async () => {
   await ko(creer(U.admin, P(), sans(rmb(U.admin, c), 'annuleId')));
 });
 
-test('l\'équipe, l\'assistante, un compte inactif ou anonyme ne créent JAMAIS un remboursement', async () => {
+test('l\'assistante, un compte inactif, sans profil ou anonyme ne créent JAMAIS un remboursement', async () => {
   const c = await clientEnAvance(10000);
-  for (const role of ROLES.filter((r) => r !== 'admin')) {
+  for (const role of ROLES.filter((r) => r !== 'admin' && r !== 'equipe')) {
     const uid = ROLE_UID[role];
     await ko(creer(uid, P(), rmb(uid === 'anonyme' ? U.admin : uid, c)));
   }
 });
 
-test('lecture : admin et assistante seulement (l\'équipe ne voit rien)', async () => {
+test('équipe : crée un remboursement (liquide, baridimob, toute l\'avance) avec motif ; uid = le sien', async () => {
+  const c = await clientEnAvance(10000);
+  await ok(creer(U.douaa, P(), rmb(U.douaa, c)));
+  await ok(creer(U.ryma, P(), rmb(U.ryma, c, { caisse: 'baridimob', montantDzd: 100 })));
+  await ok(creer(U.partage, P(), rmb(U.partage, c, { montantDzd: 10000 })));
+});
+
+for (const [nom, over] of [
+  ['motif vide', { motif: '' }], ['motif absent (texte non chaîne)', { motif: null }], ['montant > avance', { montantDzd: 10001 }],
+  ['usdt', { caisse: 'usdt' }], ['date avant le verrou', { date: AVANT_VERROU }], ['import', { source: 'import' }],
+  ['uid d\'un autre (createdBy)', { createdBy: U.ryma }], ['uid d\'un autre (updatedBy)', { updatedBy: U.ryma }],
+  ['champ en trop', { rembourse: true }], ['annuleId renseigné', { annuleId: 'rmb_x' }], ['type annulation sans original', { type: 'annulation', annuleId: 'rmb_absent' }],
+]) {
+  test(`équipe : remboursement refusé — ${nom}`, async () => {
+    const c = await clientEnAvance(10000);
+    await ko(creer(U.douaa, P(), rmb(U.douaa, c, over)));
+  });
+}
+test('équipe : refusé sans motif (clé absente), client qui doit de l\'argent, soldé ou inexistant ; compte inactif refusé', async () => {
+  const c = await clientEnAvance(10000);
+  await ko(creer(U.douaa, P(), sans(rmb(U.douaa, c), 'motif')));
+  await ko(creer(U.douaa, P(), rmb(U.douaa, await clientEnAvance(-2500), { montantDzd: 1 })));
+  await ko(creer(U.douaa, P(), rmb(U.douaa, await clientEnAvance(0), { montantDzd: 1 })));
+  await ko(creer(U.douaa, P(), rmb(U.douaa, 'cli_inexistant', { montantDzd: 1 })));
+  await ko(creer(U.inactif, P(), rmb(U.inactif, c)));
+});
+
+test('équipe : ne peut PAS annuler (écriture inverse), ni modifier, ni supprimer ; l\'admin peut annuler un remboursement de l\'équipe', async () => {
+  const c = await clientEnAvance(10000);
+  const id = nid('rmb');
+  await ok(creer(U.douaa, `remboursements/${id}`, rmb(U.douaa, c)));
+  await ko(creer(U.douaa, `remboursements/ann_${id}`, annul(U.douaa, c, id)));
+  await ko(creer(U.ryma, `remboursements/ann_${id}`, annul(U.ryma, c, id)));
+  await ko(modifier(U.douaa, `remboursements/${id}`, { montantDzd: 1, ...maj(U.douaa) }));
+  await ko(modifier(U.douaa, `remboursements/${id}`, { motif: 'autre', ...maj(U.douaa) }));
+  await ko(supprimer(U.douaa, `remboursements/${id}`));
+  await ko(modifier(U.admin, `remboursements/${id}`, { montantDzd: 1, ...maj(U.admin) }));
+  await ko(supprimer(U.admin, `remboursements/${id}`));
+  await ok(creer(U.admin, `remboursements/ann_${id}`, annul(U.admin, c, id)));
+});
+
+test('lecture : équipe, admin et assistante ; refusée à anonyme, sans profil, inactifs', async () => {
   const c = await clientEnAvance(10000);
   const chemin = P();
   await ok(creer(U.admin, chemin, rmb(U.admin, c)));
   await ok(lire(U.admin, chemin));
   await ok(lire(U.assistant, chemin));
-  for (const role of ['anonyme', 'sansProfil', 'inactif', 'adminInactif', 'equipe']) await ko(lire(ROLE_UID[role], chemin));
+  await ok(lire(U.douaa, chemin));
+  for (const role of ['anonyme', 'sansProfil', 'inactif', 'adminInactif']) await ko(lire(ROLE_UID[role], chemin));
   await ko(lire(U.assistantInactif, chemin));
-  // une liste est refusée à l'équipe
-  await ko(getDocs(collection(await db(U.douaa), 'remboursements')));
+  await ok(getDocs(collection(await db(U.douaa), 'remboursements')));
+  await ok(getDocs(collection(await db(U.assistant), 'remboursements')));
   await ok(getDocs(collection(await db(U.admin), 'remboursements')));
+  await ko(getDocs(collection(await db(U.inactif), 'remboursements')));
 });
 
 test('immuabilité : aucune modification ni suppression, admin compris', async () => {

@@ -102,8 +102,10 @@ export async function afficher(conteneur, ctx) {
         d.sourcesIds = d.sources.map((x) => x.id);
         if (d.sources.length) d.client = appliquerFusions([d.client, ...d.sources])[0];
         d.flux = { operations: fx('operations'), ventes: fx('ventes'), encaissements: fx('encaissements') };
-        // D51 : avances rendues (admin seulement : l'équipe ne les voit pas) ; petite liste, gardée en mémoire
-        d.remboursements = ctx.estAdmin ? await ch.chargerRemboursementsClient(id) : [];
+        // D51/D61 : avances rendues (lues par l'équipe aussi) ; petite liste, gardée en mémoire. Un échec de lecture n'est PAS
+        // avalé : solde, historique et relevé seraient faux → avertissement visible (d.avertLecture) au lieu d'un calcul silencieux.
+        d.avertLecture = false;
+        try { d.remboursements = await ch.chargerRemboursementsClient(id); } catch { d.remboursements = []; d.avertLecture = true; }
         d.paginateur = creerPaginateur({ flux: [d.flux.operations, d.flux.ventes, d.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(d)))], comparer: comparerRecentsDabord });
         await d.paginateur.suivante();
         if (d.paginateur.erreur) throw d.paginateur.erreur;
@@ -373,6 +375,7 @@ export async function afficher(conteneur, ctx) {
   // Documents imprimables : reçu / facture d'une ligne, relevé de compte
   // ---------------------------------------------------------------------------
   async function ouvrirDocumentRecu(type, docId) {
+    if (d.avertLecture) { ctx.toast(t('rb.avert_lecture'), 'erreur'); return; }   // D61 : pas de document imprimé avec un solde faux
     let x;
     try { x = await chargerTout(); } catch (e) { erreur(e); return; }
     const r = donneesRecu(type, docId, { client: x.client ?? d.client, operations: x.operations, ventes: x.ventes, encaissements: x.encaissements, reglages: ctx.reglages,
@@ -383,6 +386,7 @@ export async function afficher(conteneur, ctx) {
   }
 
   async function ouvrirDocumentReleve() {
+    if (d.avertLecture) { ctx.toast(t('rb.avert_lecture'), 'erreur'); return; }
     const du = C.champ({ nom: 'du', libelle: t('doc.releve_du'), type: 'date', valeur: '', aide: t('doc.releve_du_aide') });
     const au = C.champ({ nom: 'au', libelle: t('doc.releve_au'), type: 'date', valeur: ctx.today() });
     const ok = await modaleSaisie({
@@ -772,6 +776,7 @@ export async function afficher(conteneur, ctx) {
     const zoneEcart = C.el('div', {});
     const majEcart = () => {
       C.vider(zoneEcart);
+      if (d.avertLecture) { zoneEcart.append(C.el('p', { class: 'texte-erreur', id: 'fiche-avert-lecture', attrs: { role: 'alert' }, text: t('rb.avert_lecture') })); return; }
       if (!toutLu() || (d.sourcesIds ?? []).length) return;          // D59 : solde cumulé de plusieurs fiches : pas de comparaison avec un seul historique
       const calcul = soldeClient(client, lus('operations'), lus('ventes'), lus('encaissements'), d.lignesOuvertes ?? [], d.remboursements ?? []);
       if (calcul !== solde) zoneEcart.append(C.el('p', { class: 'texte-discret', id: 'fiche-ecart', text: t('fiche.ecart_solde', { stocke: montant(solde), calcule: montant(calcul) }) }));
@@ -790,8 +795,8 @@ export async function afficher(conteneur, ctx) {
         C.bouton({ libelle: t('fiche.promesse_bouton'), variante: 'secondaire', plein: true, id: 'btn-promesse', onClick: promesse }),
         C.bouton({ libelle: t('fiche.vente_bouton'), variante: 'secondaire', plein: true, id: 'btn-vente', onClick: vendre }),
         C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier }),
-        // D51 : « Rendre l'avance » — admin seulement, et seulement si le client est en avance (solde < 0)
-        ctx.estAdmin && avanceDisponibleDzd(client) > 0
+        // D51/D61 : « Rendre l'avance » — admin et équipe, seulement si le client est en avance (solde < 0)
+        avanceDisponibleDzd(client) > 0
           ? C.bouton({ libelle: t('rb.bouton'), variante: 'secondaire', plein: true, id: 'btn-rendre-avance', onClick: () => rendreAvance(ctx, { client, apres }) }) : null,
         suivi.bouton),
       suivi.zone,

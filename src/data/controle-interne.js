@@ -14,6 +14,7 @@ export const MAX_OPERATIONS = 300;     // opérations de la période
 export const MAX_HISTORIQUE = 30;      // opérations passées lues par client
 export const MAX_CLIENTS_HISTORIQUE = 40;
 export const MAX_ENCAISSEMENTS = 300;
+export const MAX_REMBOURSEMENTS = 200;
 export const MAX_ALERTES_CONTROLE = 500;
 export const MAX_ECRITURES = 60;       // écritures d'alertes par ouverture
 
@@ -29,17 +30,21 @@ export async function executerControle({ today, now, clients, seuils } = {}) {
   const s = sessionRequise();
   if (!s.estAdmin) return { constats: [], creations: 0, majs: 0, inchanges: 0 };
   const du = ajouterJours(today, -(seuils?.fenetreJours ?? SEUILS_CONTROLE.fenetreJours));
-  const [operations, encaissements, offres, existantes] = await Promise.all([
+  const [operations, encaissements, offres, existantes, remboursements, utilisateurs] = await Promise.all([
     repos.operations.list({ where: [['date', '>=', du]], limit: MAX_OPERATIONS }),
     repos.encaissements.list({ where: [['date', '>=', du]], limit: MAX_ENCAISSEMENTS }),
     repos.offres.list({ limit: 200 }),
     alertesControle(),
+    // D61 : remboursements saisis par l'équipe (une alerte admin chacun) ; un refus de lecture fait échouer le contrôle (compté en erreur, jamais silencieux)
+    repos.remboursements.list({ where: [['date', '>=', du]], limit: MAX_REMBOURSEMENTS }),
+    repos.users.list(),
   ]);
+  const auteurs = new Map(utilisateurs.map((u) => [u.id, { nom: u.nom ?? '', role: u.role ?? '' }]));
   const ids = [...new Set(operations.map((o) => o.clientId).filter(Boolean))].slice(0, MAX_CLIENTS_HISTORIQUE);
   const historiques = await Promise.all(ids.map((id) => repos.operations.list({
     where: [['clientId', '==', id]], orderBy: [['date', 'desc']], limit: MAX_HISTORIQUE })));
   const historiqueParClient = new Map(ids.map((id, i) => [id, historiques[i]]));
-  const constats = controlerPeriode({ today, operations, historiqueParClient, clients, offres, encaissements, seuils });
+  const constats = controlerPeriode({ today, operations, historiqueParClient, clients, offres, encaissements, seuils, remboursements, auteurs });
   const plan = planifierPublication(constats, existantes, { uid: s.uid, now, today });
   let ecrites = 0;
   for (const { id, doc } of plan.creations) {

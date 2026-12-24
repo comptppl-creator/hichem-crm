@@ -130,12 +130,14 @@ export function beneficesEncaisseEtAvecDettes({ operations = [], ventes = [], de
  * `debts.soldesClients`, donc avec ses règles : une opération `probleme` ne compte pas ; vente = dette ; encaissement
  * = moins de dette). Opérations : date de commande `date` ; ventes et encaissements : `date`. Pour le mois en cours
  * il n'y a aucun mouvement postérieur : c'est la somme des soldes positifs. Limite connue : les lignes de sponsors
- * ouverts (D20) postérieures à `au` ne sont pas retirées.
+ * ouverts (D20) postérieures à `au` ne sont pas retirées. D61 : `remboursements` (avances rendues) postérieurs à `au` sont retirés aussi.
  */
-export function creancesFinPeriode({ clients = [], operations = [], ventes = [], encaissements = [] } = {}, au) {
+export function creancesFinPeriode({ clients = [], operations = [], ventes = [], encaissements = [], remboursements = [] } = {}, au) {
   const apres = (x) => !!x && estJour(x.date) && x.date > au;
   const zeros = liste(clients).filter((c) => c && c.id !== undefined && c.id !== null).map((c) => ({ id: c.id, soldeOuvertureDzd: 0 }));
-  const delta = soldesClients(zeros, liste(operations).filter(apres), liste(ventes).filter(apres), liste(encaissements).filter(apres));
+  // D61 : les avances rendues après `au` font remonter le solde actuel ; on les retire aussi (remboursement +, annulation −)
+  const delta = soldesClients(zeros, liste(operations).filter(apres), liste(ventes).filter(apres), liste(encaissements).filter(apres), [],
+    liste(remboursements).filter(apres));
   let creancesDzd = 0;
   let nbClients = 0;
   for (const c of liste(clients)) {
