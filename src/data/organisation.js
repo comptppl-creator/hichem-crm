@@ -1,5 +1,5 @@
 // Planning, registre des problèmes, rapport de mi-journée, passation du soir et fiche du jour (lots 9, 10, planning).
-// Règles proposées : docs/regles-lots-9-10-planning.rules. La validation est dans core/ ; ici seulement lire et écrire.
+// Règles : bloc « lots 9, 10 et planning » de firestore.rules. La validation est dans core/ ; ici seulement lire et écrire.
 import * as S from './sdk.js';
 import { db } from './firebase.js';
 import { sessionRequise } from './session.js';

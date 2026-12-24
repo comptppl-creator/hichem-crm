@@ -1,10 +1,9 @@
-// Règles proposées (docs/regles-lots-9-10-planning.rules), composées avec firestore.rules sans le modifier.
+// Règles des lots 9, 10 et du planning (bloc délimité de firestore.rules).
 import { describe, it, before, after } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds as oui, assertFails as non } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { U, PROFILS, profil, TODAY, jourDe } from './helpers.mjs';
-import { composerRegles } from './composer.mjs';
 import { creerProbleme, changerEtat } from '../../src/core/problemes.js';
 import { documentSemaine } from '../../src/core/planning.js';
 
@@ -14,7 +13,7 @@ const db = (uid) => caches.get(uid) ?? caches.set(uid, env.authenticatedContext(
 const ref = (uid, ...p) => doc(db(uid), ...p);
 
 before(async () => {
-  env = await initializeTestEnvironment({ projectId: 'demo-crm-lot910', firestore: { rules: composerRegles(), host: '127.0.0.1', port: Number(process.env.PORT_FS ?? 8080) } });
+  env = await initializeTestEnvironment({ projectId: 'demo-crm-lot910', firestore: { rules: readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: Number(process.env.PORT_FS ?? 8080) } });
   await env.withSecurityRulesDisabled(async (c) => {
     const base = c.firestore();
     for (const uid of Object.keys(PROFILS)) await setDoc(doc(base, 'users', uid), profil(uid));

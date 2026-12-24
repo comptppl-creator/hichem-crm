@@ -1,24 +1,15 @@
 // =============================================================================
 // tests/e2e/ui-lots-9-10-planning.test.mjs — planning, registre des problèmes, fiche du jour, passation (390 px).
-// Les règles proposées (docs/regles-lots-9-10-planning.rules) sont chargées dans l'émulateur pour ce fichier, puis
-// firestore.rules est remis. Données inventées.
+// Données inventées.
 // =============================================================================
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  SAUTER, playwright, FS, PROJET, adminSet, adminGet, adminList, creerCompte, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran,
+  SAUTER, playwright, adminSet, adminGet, adminList, creerCompte, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran,
   controlesMiseEnPage, capture,
 } from './lot-ui-c-outils.mjs';
-import { composerRegles } from '../rules/composer.mjs';
 import { bornesSemaine, heureDe } from '../../src/core/dates.js';
-
-async function chargerRegles(contenu) {
-  const r = await fetch(`http://${FS}/emulator/v1/projects/${PROJET}:securityRules`, {
-    method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: contenu }] } }),
-  });
-  assert.ok(r.ok, `règles : ${r.status} ${await r.text()}`);
-}
 
 describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 }, () => {
   let navigateur, serveur, urlBase, S, ryma, du;
@@ -32,7 +23,6 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
 
   before(async () => {
     await viderEmulateurs();
-    await chargerRegles(composerRegles());
     S = await semerBase();
     du = bornesSemaine(S.today).du;
     const profil = (uid, nom, email) => adminSet(`users/${uid}`, { nom, email, role: 'equipe', membre: null, actif: true, langue: 'fr', ...S.meta });
@@ -46,7 +36,6 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
   after(async () => {
     await navigateur?.close();
     serveur?.close();
-    await chargerRegles(readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8'));
   });
 
   it('admin : remplit la semaine, réaffecte un jour, ajoute un férié', async () => {
