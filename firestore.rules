@@ -397,11 +397,13 @@ service cloud.firestore {
           && opEtatValide(d) && opJourCoherent(d)
           && texteRequis(d.enregistrePar, 128);
     }
-    function opCreation(role, d) {
+    function opCreation(role, d, id) {
       let admin = role == 'admin';
       let imp = d.get('source', '') == 'import';
       return role in ['admin', 'equipe']
           && d.get('source', '') in ['app', 'import'] && (!imp || admin)
+          // `ope_so_…` : opération récapitulative d'une clôture de sponsor ouvert, réservée à l'admin
+          && (admin || !id.matches('^ope_so_.*'))
           && operationValide(d)
           && (imp ? metaCreationImport() : metaCreation())
           // Enregistré par = la personne connectée (automatique)
@@ -472,8 +474,7 @@ service cloud.firestore {
     // LOT4 fin
     match /operations/{id} {
       allow read: if estEquipe() || estAssistant();
-      // `ope_so_…` : opération récapitulative d'une clôture de sponsor ouvert, réservée à l'admin
-      allow create: if opCreation(roleActif(), nouv()) && (!id.matches('^ope_so_.*') || estAdmin());
+      allow create: if opCreation(roleActif(), nouv(), id);
       // D44 — chemin léger « nom de la campagne » : modifiable À TOUT MOMENT (même terminé) par l'équipe et l'admin ; AUCUN autre
       // champ (ni montant, ni statut) ne peut changer avec lui. Placé avant le contrôle complet : il échoue vite pour les autres
       // modifications (le budget d'expressions du contrôle complet est déjà presque épuisé).
