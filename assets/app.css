@@ -117,12 +117,12 @@ img, svg { flex-shrink: 0; }
   background: var(--degrade);
   box-shadow: 0 2px 6px rgba(79, 70, 229, .35);
 }
-.marque-nom { font-size: 1.0625rem; line-height: 1.15; unicode-bidi: plaintext; } /* nom entier, coupé entre les mots seulement */
+.marque-nom { font-size: 1.0625rem; line-height: 1.15; overflow-wrap: break-word; unicode-bidi: plaintext; } /* nom entier, coupé entre les mots ; dans un mot seulement faute de place */
 .marque-grande .marque-logo { width: 48px; height: 48px; font-size: 1.25rem; border-radius: 14px; }
 .marque-grande .marque-nom { font-size: 1.3125rem; white-space: normal; line-height: 1.2; }
 .barre-outils { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 @media (max-width: 420px) {
-  .marque { gap: 6px; min-width: min-content; }
+  .marque { gap: 6px; }
   .barre-outils { gap: 0; }
   .barre-outils .btn { padding-inline: 6px; }
 }
