@@ -51,12 +51,13 @@ import {
 import { creerFlux, creerPaginateur, pagesMemoire, comparerRecentsDabord } from '../core/pagination-curseur.js';
 import { listeCurseur } from './pagination.js';
 import { sectionRelancesClient } from './relances.js';
+import { appliquerFusions } from '../core/fusion-clients.js';
 import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
 import { donneesRecu, releveClient } from '../core/documents.js';
 import { estAnnule, avanceDisponibleDzd } from '../core/remboursements.js';
 import { rendreAvance, annulerUnRemboursement } from './remboursement.js';
 import {
-  modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring, lienSponsorOuvert, lienNouveauOuvert,
+  lienFiche, modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring, lienSponsorOuvert, lienNouveauOuvert,
 } from './clients-commun.js';
 
 /**
@@ -96,9 +97,15 @@ export async function afficher(conteneur, ctx) {
       tout = null;
       d = await ch.chargerEnteteFiche(id);
       if (d.client) {
-        d.flux = { operations: ch.fluxClient('operations', id), ventes: ch.fluxClient('ventes', id), encaissements: ch.fluxClient('encaissements', id) };
-        // D51 : avances rendues (admin seulement : l'équipe ne les voit pas) ; petite liste, gardée en mémoire
-        d.remboursements = ctx.estAdmin ? await ch.chargerRemboursementsClient(id) : [];
+        // D59 : clients fusionnés DANS celui-ci : leur solde s'ajoute au sien et leur historique se mêle au sien (rien n'est réécrit)
+        d.sources = await ch.chargerSourcesFusion(id);
+        d.sourcesIds = d.sources.map((x) => x.id);
+        if (d.sources.length) d.client = appliquerFusions([d.client, ...d.sources])[0];
+        d.flux = { operations: fx('operations'), ventes: fx('ventes'), encaissements: fx('encaissements') };
+        // D51/D61 : avances rendues (lues par l'équipe aussi) ; petite liste, gardée en mémoire. Un échec de lecture n'est PAS
+        // avalé : solde, historique et relevé seraient faux → avertissement visible (d.avertLecture) au lieu d'un calcul silencieux.
+        d.avertLecture = false;
+        try { d.remboursements = await ch.chargerRemboursementsClient(id); } catch { d.remboursements = []; d.avertLecture = true; }
         d.paginateur = creerPaginateur({ flux: [d.flux.operations, d.flux.ventes, d.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(d)))], comparer: comparerRecentsDabord });
         await d.paginateur.suivante();
         if (d.paginateur.erreur) throw d.paginateur.erreur;
@@ -110,6 +117,9 @@ export async function afficher(conteneur, ctx) {
       C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.erreurLisible(e, { reessayer: charger }));
     }
   };
+
+  /** Flux d'une collection du client ET de ses clients fusionnés (D59) ; un seul flux s'il n'y a aucune fusion. */
+  const fx = (col, options = {}) => ch.fluxClientFusion(col, id, d?.sourcesIds ?? [], options);
 
   /** Tout l'historique du client (reçu, relevé, offres) : lu une seule fois, seulement sur une action explicite. */
   const chargerTout = async () => {
@@ -365,6 +375,7 @@ export async function afficher(conteneur, ctx) {
   // Documents imprimables : reçu / facture d'une ligne, relevé de compte
   // ---------------------------------------------------------------------------
   async function ouvrirDocumentRecu(type, docId) {
+    if (d.avertLecture) { ctx.toast(t('rb.avert_lecture'), 'erreur'); return; }   // D61 : pas de document imprimé avec un solde faux
     let x;
     try { x = await chargerTout(); } catch (e) { erreur(e); return; }
     const r = donneesRecu(type, docId, { client: x.client ?? d.client, operations: x.operations, ventes: x.ventes, encaissements: x.encaissements, reglages: ctx.reglages,
@@ -375,6 +386,7 @@ export async function afficher(conteneur, ctx) {
   }
 
   async function ouvrirDocumentReleve() {
+    if (d.avertLecture) { ctx.toast(t('rb.avert_lecture'), 'erreur'); return; }
     const du = C.champ({ nom: 'du', libelle: t('doc.releve_du'), type: 'date', valeur: '', aide: t('doc.releve_du_aide') });
     const au = C.champ({ nom: 'au', libelle: t('doc.releve_au'), type: 'date', valeur: ctx.today() });
     const ok = await modaleSaisie({
@@ -408,7 +420,7 @@ export async function afficher(conteneur, ctx) {
     const liste = listeCurseur({
       id: 'docs', etiquette: t('doc.bloc_titre'), vide: C.el('p', { class: 'texte-discret', text: t('doc.bloc_vide') }),
       paginateur: creerPaginateur({ comparer: comparerRecentsDabord, flux: [
-        ch.fluxClient('encaissements', id), ch.fluxClient('operations', id, { filtre: (o) => o.statut !== 'probleme' }), ch.fluxClient('ventes', id)] }),
+        fx('encaissements'), fx('operations', { filtre: (o) => o.statut !== 'probleme' }), fx('ventes')] }),
       rendreLigne: (x) => {
         const type = TYPE[x.__col];
         const titre = type === 'encaissement' ? t('fiche.h_recu', { caisse: t(`caisse.${x.caisse}`) })
@@ -626,7 +638,7 @@ export async function afficher(conteneur, ctx) {
         filtrePage({ client: d.client, etat, id: 'fsp-page', surChoix })],           // D45 : filtre « Page » (absent si le client n'a aucune page)
       creerListe: () => listeCurseur({
         id: 'fsp', etiquette: t('fsec.sponsors'), vide: C.el('p', { class: 'texte-discret', text: t('fsec.sponsors_vide') }),
-        paginateur: creerPaginateur({ flux: ch.fluxClient('operations', id, { du: debutPeriode(etat.periode, ctx.today()),
+        paginateur: creerPaginateur({ flux: fx('operations', { du: debutPeriode(etat.periode, ctx.today()),
           filtre: ensemble(etat.statut ? (o) => o.statut === etat.statut : null, predicatPage(d.client, etat.page)) }) }),
         rendreLigne: carteOperation,
       }),
@@ -639,14 +651,14 @@ export async function afficher(conteneur, ctx) {
     return section({
       filtres: (surChoix) => [filtrePeriode('fpa', etat, surChoix), filtrePage({ client: d.client, etat, id: 'fpa-page', surChoix, paiement: true })],
       avant: async () => {
-        const r = await ch.totalEncaisseClient(id, debutPeriode(etat.periode, ctx.today()));
+        const r = await ch.totalEncaisseClientFusion(id, d.sourcesIds ?? [], debutPeriode(etat.periode, ctx.today()));
         // Filtre « Page » : le total du serveur ne connaît pas les pages ; on ne l'affiche donc que pour « toutes les pages ».
         if (etat.page) return null;
         return C.grosChiffre({ id: 'fpa-total', libelle: t('fsec.paiements_total', { n: r.n }), valeur: formatDzd(r.montantDzd), ton: 'bon' });
       },
       creerListe: () => listeCurseur({
         id: 'fpa', etiquette: t('fsec.paiements'), vide: C.el('p', { class: 'texte-discret', text: t('fsec.paiements_vide') }),
-        paginateur: creerPaginateur({ flux: ch.fluxClient('encaissements', id, { du: debutPeriode(etat.periode, ctx.today()), filtre: predicatPage(d.client, etat.page) }) }),
+        paginateur: creerPaginateur({ flux: fx('encaissements', { du: debutPeriode(etat.periode, ctx.today()), filtre: predicatPage(d.client, etat.page) }) }),
         rendreLigne: (e) => C.ligneCliquable({
           id: `fpa-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
           // D45 : la page (ou « Non affecté ») est dans le détail ; toucher la ligne ouvre « Affecter à une page » (aucun montant ne bouge)
@@ -666,7 +678,7 @@ export async function afficher(conteneur, ctx) {
         filtreSelect('frc-statut', t('histo.statut'), ['ouverte', 'resolue'], (x) => t(`fiche.reclamation.${x}`), etat, 'statut', surChoix)],
       creerListe: () => listeCurseur({
         id: 'recl', etiquette: t('fiche.reclamations'), vide: C.el('p', { class: 'texte-discret', text: t('fiche.reclamations_aucune') }),
-        paginateur: creerPaginateur({ flux: ch.fluxClient('reclamations', id, { du: debutPeriode(etat.periode, ctx.today()),
+        paginateur: creerPaginateur({ flux: fx('reclamations', { du: debutPeriode(etat.periode, ctx.today()),
           filtre: etat.statut ? (r) => (r.statut ?? 'ouverte') === etat.statut : null }) }),
         rendreLigne: (r) => C.ligneCliquable({ id: `frc-${r.id}`, titre: r.motif,
           detail: [formatDate(r.date), t(`fiche.reclamation.${r.statut}`), r.resolution || null].filter(Boolean).join(' · '),
@@ -695,6 +707,10 @@ export async function afficher(conteneur, ctx) {
   // ---------------------------------------------------------------------------
   // Détails : solde d'ouverture, archivage
   // ---------------------------------------------------------------------------
+  async function defusionner() {
+    if (!(await ctx.confirmer(t('fusion.defusionner_confirmer', { nom: d.client.nom }), { titre: t('fusion.defusionner'), ok: t('fusion.defusionner') }))) return;
+    try { await metier.defusionnerClient(d.client.id); await apres(t('fusion.defusionne_ok')); } catch (e) { erreur(e); }
+  }
   async function corrigerOuverture() {
     const c = d.client;
     const m = C.champ({ nom: 'montant', libelle: t('fiche.ouverture_montant'), requis: true, inputmode: 'text', aide: t('fiche.ouverture_aide'),
@@ -760,7 +776,8 @@ export async function afficher(conteneur, ctx) {
     const zoneEcart = C.el('div', {});
     const majEcart = () => {
       C.vider(zoneEcart);
-      if (!toutLu()) return;
+      if (d.avertLecture) { zoneEcart.append(C.el('p', { class: 'texte-erreur', id: 'fiche-avert-lecture', attrs: { role: 'alert' }, text: t('rb.avert_lecture') })); return; }
+      if (!toutLu() || (d.sourcesIds ?? []).length) return;          // D59 : solde cumulé de plusieurs fiches : pas de comparaison avec un seul historique
       const calcul = soldeClient(client, lus('operations'), lus('ventes'), lus('encaissements'), d.lignesOuvertes ?? [], d.remboursements ?? []);
       if (calcul !== solde) zoneEcart.append(C.el('p', { class: 'texte-discret', id: 'fiche-ecart', text: t('fiche.ecart_solde', { stocke: montant(solde), calcule: montant(calcul) }) }));
     };
@@ -778,8 +795,8 @@ export async function afficher(conteneur, ctx) {
         C.bouton({ libelle: t('fiche.promesse_bouton'), variante: 'secondaire', plein: true, id: 'btn-promesse', onClick: promesse }),
         C.bouton({ libelle: t('fiche.vente_bouton'), variante: 'secondaire', plein: true, id: 'btn-vente', onClick: vendre }),
         C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier }),
-        // D51 : « Rendre l'avance » — admin seulement, et seulement si le client est en avance (solde < 0)
-        ctx.estAdmin && avanceDisponibleDzd(client) > 0
+        // D51/D61 : « Rendre l'avance » — admin et équipe, seulement si le client est en avance (solde < 0)
+        avanceDisponibleDzd(client) > 0
           ? C.bouton({ libelle: t('rb.bouton'), variante: 'secondaire', plein: true, id: 'btn-rendre-avance', onClick: () => rendreAvance(ctx, { client, apres }) }) : null,
         suivi.bouton),
       suivi.zone,
@@ -922,8 +939,19 @@ export async function afficher(conteneur, ctx) {
         ? C.bouton({ libelle: t('fiche.ouverture_bouton'), variante: 'secondaire', plein: true, id: 'btn-ouverture', onClick: corrigerOuverture })
         : C.el('p', { class: 'texte-discret', text: t('fiche.ouverture_admin') }),
       client.promesse ? C.bouton({ libelle: t('fiche.promesse_effacer'), variante: 'secondaire', plein: true, id: 'btn-promesse-effacer', onClick: effacerPromesse }) : null,
-      C.bouton({ libelle: client.archive ? t('fiche.reactiver') : t('fiche.archiver'), variante: client.archive ? 'secondaire' : 'danger', plein: true, id: 'btn-archiver', onClick: basculerArchive }),
+      client.fusionneDans ? null : C.bouton({ libelle: client.archive ? t('fiche.reactiver') : t('fiche.archiver'), variante: client.archive ? 'secondaire' : 'danger', plein: true, id: 'btn-archiver', onClick: basculerArchive }),
     ].filter(Boolean));
+
+    // -- D59 : fusion de doublons (rien n'est réécrit) : bandeau sur un client fusionné, ligne sur la cible --------------
+    const banniereFusion = client.fusionneDans
+      ? C.carte({ id: 'fiche-fusion', titre: t('fusion.fiche_titre'), enfants: [
+        C.el('p', { class: 'texte-discret', text: t('fusion.fiche_texte') }),
+        C.lienBouton({ libelle: t('fusion.fiche_ouvrir'), lien: lienFiche(client.fusionneDans), variante: 'secondaire', plein: true, id: 'btn-fusion-ouvrir' }),
+        ctx.estAdmin ? C.bouton({ libelle: t('fusion.defusionner'), variante: 'secondaire', plein: true, id: 'btn-defusionner', onClick: defusionner }) : null,
+      ].filter(Boolean) })
+      : ((d.sources ?? []).length
+        ? C.el('p', { class: 'texte-discret', id: 'fiche-fusionnes', text: t('fusion.fiche_regroupe', { noms: (d.sources ?? []).map((x) => x.nom).join(', ') }) })
+        : null);
     details.addEventListener('toggle', () => { if (details.open) docs.demarrer(); });
 
     // -- Onglets (lot 16) : Résumé | Sponsors | Paiements | Réclamations — une section n'est lue qu'à sa 1re ouverture --
@@ -934,7 +962,7 @@ export async function afficher(conteneur, ctx) {
       ...(pagesDe(client).length ? { parpage: sectionParPage({ ctx, charger: chargerParPage }) } : {}),
       reclamations: sectionReclamations(),
       // D43 : relances tracées (lues à la 1re ouverture de l'onglet, une seule lecture bornée à 100)
-      relances: sectionRelancesClient(ctx, { clientId: id, client }),
+      relances: sectionRelancesClient(ctx, { clientId: id, client, sourcesIds: d.sourcesIds ?? [] }),
     };
     const panneaux = {};
     const boutonsOnglets = {};
@@ -974,7 +1002,7 @@ export async function afficher(conteneur, ctx) {
         retour: '#/clients',
         sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
       }),
-      chiffre, blocStats(vivantsSo.length), ecart, ...actions, carteOuverts, onglets, ...ordre.map((k) => panneaux[k]), details,
+      banniereFusion, chiffre, blocStats(vivantsSo.length), ecart, ...actions, carteOuverts, onglets, ...ordre.map((k) => panneaux[k]), details,
     ].filter(Boolean));
     choisir(sections[ongletActif] ? ongletActif : 'resume');
     suivi.demarrerAuto();

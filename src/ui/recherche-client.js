@@ -176,5 +176,7 @@ export function champClient({ nom = 'clientId', libelle = t('clients.champ_clien
     erreur(texte) { base.erreur(texte ? (texte === t('erreur.requis') ? t('clients.combo_requis') : texte) : null); },
     focus() { saisie.focus(); },
     saisie,
+    /** D60 — « Nouveau client » en ligne : ajoute le client qui vient d'être créé à la liste ET le choisit (déclenche « change »). */
+    ajouter(client) { if (!client?.id) return; if (!tous.some((c) => c.id === client.id)) tous.push(client); fermer(); poser(client); },
   };
 }
