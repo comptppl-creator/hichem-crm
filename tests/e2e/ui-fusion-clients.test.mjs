@@ -79,7 +79,10 @@ describe('Fusion de doublons clients + Nouveau client en ligne (navigateur + ém
     await bouton.click();
     await dlg(page).getByText(/Rien n’est supprimé/).waitFor();
     assert.match(await dlg(page).textContent(), /3[\s\u00a0\u202f]?000.*1[\s\u00a0\u202f]?000.*4[\s\u00a0\u202f]?000/s, 'soldes avant / après annoncés');
-    await dlg(page).getByRole('button', { name: 'Doublons' }).click();
+    // 390 px : le bouton de confirmation dit « Fusionner » (pas « Doublons »), ≥ 48 px
+    assert.equal(await dlg(page).getByRole('button', { name: 'Doublons' }).count(), 0);
+    assert.ok((await dlg(page).getByRole('button', { name: 'Fusionner', exact: true }).boundingBox()).height >= 47.5);
+    await dlg(page).getByRole('button', { name: 'Fusionner', exact: true }).click();
     await page.locator('#fusion-faite-cli_a').waitFor();
     // Aucune suppression, aucune réécriture
     const a = await adminGet('clients/cli_a');
@@ -126,7 +129,7 @@ describe('Fusion de doublons clients + Nouveau client en ligne (navigateur + ém
   it('admin : fusion du groupe « même téléphone », « Fusions faites » et défusion depuis l\'écran Doublons ; arabe', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients?vue=doublons', titre: 'Doublons de clients' });
     await page.locator('#btn-fusionner-cli_e').click();                // cible proposée : Nadia Un (la plus ancienne)
-    await dlg(page).getByRole('button', { name: 'Doublons' }).click();
+    await dlg(page).getByRole('button', { name: 'Fusionner', exact: true }).click();
     await page.locator('#fusion-faite-cli_e').waitFor();
     assert.match(await page.locator('#fusion-faite-cli_e').textContent(), /fusionné dans Nadia Un/);
     await page.locator('#fusion-faite-cli_e').getByRole('button', { name: 'Défusionner' }).click();

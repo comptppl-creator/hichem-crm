@@ -237,6 +237,9 @@ describe('Remboursement d\'avance, montant en lettres, bulletin de paie (navigat
     await feuille.waitFor();
     assert.match(net(await page.locator('#document-numero').textContent()), new RegExp(`^N° B-${mois.replace('-', '')}-[0-9A-Z]{4}$`));
     assert.match(net(await page.locator('#bulletin-employe').textContent()), /Employé : Employé Test/);
+    // 390 px : le tableau du bulletin (2 colonnes) occupe toute la largeur de la feuille
+    const largeurs = await page.evaluate(() => ({ f: document.querySelector('#document-feuille').clientWidth - 40, t: document.querySelector('#document-feuille .document-table').getBoundingClientRect().width }));
+    assert.ok(largeurs.t >= largeurs.f - 2, `tableau du bulletin trop étroit : ${largeurs.t} < ${largeurs.f}`);
     const t = net(await feuille.textContent());
     for (const x of ['Salaire de base', '45 000 DA', 'Primes', 'Avances déduites', '− 2 000 DA', 'Net à payer', 'Signature de l’employé', 'Document confidentiel']) {
       assert.ok(t.includes(x), `le bulletin doit contenir « ${x} » : ${t}`);

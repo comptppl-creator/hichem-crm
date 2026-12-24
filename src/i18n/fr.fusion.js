@@ -14,6 +14,8 @@ export default {
   'fusion.cree_le': 'créé le {date}',
   'fusion.fusionner': 'Fusionner « {a} » dans « {b} »',
   'fusion.confirmer': 'Fusionner « {a} » dans « {b} » ? Rien n’est supprimé : « {a} » sera archivé et son historique (solde {soldeA}) s’ajoutera à la fiche « {b} » (solde {soldeB} → {apres}). Tu pourras défusionner.',
+  'fusion.confirmer_titre': 'Fusionner ces fiches ?',
+  'fusion.confirmer_ok': 'Fusionner',
   'fusion.fusionne_ok': 'Fusion faite : « {a} » est archivé, son historique apparaît dans « {b} ».',
   'fusion.faites_titre': 'Fusions faites',
   'fusion.faites_vide': 'Aucune fusion pour l’instant.',

@@ -49,6 +49,15 @@ describe('Contrôle des sponsors (navigateur + émulateurs)', { skip: SAUTER, ti
     await page.getByText('Correction demandée').first().waitFor();
     assert.equal((await adminGet(chemin)).etat, 'correction_demandee');
     await controlesMiseEnPage(page);
+    // Arabe (RTL) : la flèche de la période regarde dans le sens de lecture
+    await page.locator('#btn-langue').click();
+    await page.waitForFunction(() => document.documentElement.dir === 'rtl');
+    await page.locator('#ctl-ope_1').getByText('←').first().waitFor();
+    assert.equal(await page.locator('#ctl-ope_1').getByText('→').count(), 0);
+    await controlesMiseEnPage(page);
+    await page.locator('#btn-langue').click();      // retour au français pour la suite
+    await page.waitForFunction(() => document.documentElement.dir === 'ltr');
+    await page.waitForTimeout(500);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

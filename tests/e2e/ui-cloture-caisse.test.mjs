@@ -88,6 +88,8 @@ describe('Clôture de caisse (navigateur + émulateurs)', { skip: SAUTER, timeou
     const dlg = page.locator('dialog.modale');
     await dlg.waitFor();
     assert.ok(!/107\s?500/.test(await dlg.innerText()), 'ni dans la fenêtre de saisie');
+    // 390 px : le message d'erreur vide ne laisse pas de pastille « ! » seule
+    assert.equal(await dlg.locator('#cloture-msg').isVisible(), false, 'message d\'erreur vide masqué');
     // Saisie invalide : message, rien d'écrit
     await dlg.getByLabel('Liquide compté (DA)').fill('12,5');
     await dlg.locator('#cloture-enregistrer').click();

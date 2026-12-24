@@ -121,6 +121,12 @@ describe('journal des modifications', { skip: SAUTER, timeout: 600_000 }, () => 
       await page.waitForFunction((n) => document.querySelectorAll('#journal-liste .journal-entree').length < n, total);
       await controlesMiseEnPage(page);
       await capture(page, 'journal-modifications');
+      // Non-régression 390 px (arabe) : la flèche « avant → après » regarde dans le sens de lecture (← en RTL), sans débordement.
+      await page.locator('#btn-langue').click();
+      await page.waitForFunction(() => document.documentElement.dir === 'rtl');
+      await page.locator('#journal-liste .journal-entree p').filter({ hasText: '←' }).first().waitFor();
+      assert.equal(await page.locator('#journal-liste').getByText('→').count(), 0, 'pas de flèche → en arabe');
+      await controlesMiseEnPage(page);
       assert.deepEqual(erreurs, []);
       const equipe = await ouvrirEcran(navigateur, url, { email: 'douaa@test.dz', hash: '#/reglages/journal', titre: 'Réglages' });
       await equipe.page.getByText('Réservé au responsable').waitFor();

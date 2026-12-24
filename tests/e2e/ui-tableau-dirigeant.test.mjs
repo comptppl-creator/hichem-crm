@@ -51,6 +51,9 @@ describe('Tableau de bord du dirigeant et compteurs d\'activité', { skip: SAUTE
     assert.match(await page.locator('#dir-controle').innerText(), /Client ope_lance[\s\S]*pas encore vérifié/);
     assert.match(await page.locator('#dir-retard').innerText(), /Client ope_vieux[\s\S]*24 h/);
     assert.ok(await page.locator('#dir-caisse-16h').isVisible());
+    // 390 px : lignes de clôture de caisse sans puces, libellé et résultat sur des lignes distinctes
+    assert.equal(await page.locator('#dir-caisse ul').evaluate((u) => getComputedStyle(u).listStyleType), 'none');
+    assert.equal(await page.locator('#dir-caisse-16h').evaluate((li) => getComputedStyle(li).display), 'flex');
     assert.match(await page.locator(`#dir-emp-${uids.douaa}`).innerText(), /0 min actives/);
     assert.equal(await adminGet(`activiteJour/${uids.admin}_${today}`), null);
     await controlesMiseEnPage(page);

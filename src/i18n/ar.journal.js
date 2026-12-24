@@ -8,7 +8,7 @@ export default {
   'journal.nature.montant': 'المبالغ', 'journal.nature.statut': 'الحالات',
   'journal.op.creation': 'إنشاء', 'journal.op.modification': 'تعديل', 'journal.op.suppression': 'حذف',
   'journal.liste': 'التعديلات', 'journal.vide': 'لا يوجد تعديل بهذه التصفية.', 'journal.plus': 'عرض الأقدم',
-  'journal.lus': 'عدد التعديلات المعروضة: {n}', 'journal.oui': 'نعم', 'journal.non': 'لا', 'journal.inconnu': 'حساب غير معروف',
+  'journal.lus': 'عدد التعديلات المعروضة: {n}', 'journal.fleche': '←', 'journal.oui': 'نعم', 'journal.non': 'لا', 'journal.inconnu': 'حساب غير معروف',
   'journal.col.clients': 'زبون', 'journal.col.operations': 'سبونسورينغ', 'journal.col.encaissements': 'مبلغ مقبوض',
   'journal.col.ventes': 'بيع', 'journal.col.depenses': 'مصروف', 'journal.col.achatsUsd': 'شراء دولار',
   'journal.col.mouvementsCaisse': 'حركة صندوق', 'journal.col.remboursements': 'استرجاع',

@@ -11,7 +11,7 @@ const TONS = { en_attente: 'alerte', en_cours: 'info', verifie: 'succes', ecart:
 const attendu = (d) => ({
   statut: null,
   budget: Number.isSafeInteger(d.budgetCrmUsdCents) ? C.isoler(formatUsd(d.budgetCrmUsdCents)) : null,
-  dates: `${formatDate(d.dateDebut)} → ${d.dateFin ? formatDate(d.dateFin) : '—'}`,
+  dates: `${formatDate(d.dateDebut)} ${t('ctl.fleche')} ${d.dateFin ? formatDate(d.dateFin) : '—'}`,
   ciblage: ligneCiblage(d.ciblageAttendu) || null,
   plateforme: t(`plateforme.${d.plateforme}`),
 });
