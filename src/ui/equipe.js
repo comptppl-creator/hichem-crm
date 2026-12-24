@@ -210,7 +210,8 @@ async function ecranService(conteneur, ctx) {
       ]);
       const clientsTries = clients.filter((c) => c.archive !== true)
         .sort((a, b) => String(a.nomRecherche ?? a.nom).localeCompare(String(b.nomRecherche ?? b.nom)));
-      return { services: services.sort((a, b) => parDateDesc(a, b) || String(a.membre).localeCompare(String(b.membre))), enAttente, clients: clientsTries, comptesPub, rendusJour, rendusLecture };
+      const { completerServices } = await import('../data/caisse-aveugle.js');
+      return { services: (await completerServices(services)).sort((a, b) => parDateDesc(a, b) || String(a.membre).localeCompare(String(b.membre))), enAttente, clients: clientsTries, comptesPub, rendusJour, rendusLecture };
     },
     rendre: ({ services, enAttente, clients, comptesPub, rendusJour, rendusLecture }, d, recharger) => {
       const today = ctx.today();

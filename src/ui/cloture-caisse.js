@@ -35,6 +35,7 @@ export async function preparerCloture(ctx, { today, now } = {}) {
 }
 
 function detailChiffres(c) {
+  if (c.theoriqueDzd == null) return t('cloture.compte_seul', { compte: dzd(c.montantDzd) });
   return t('cloture.chiffres', { compte: dzd(c.montantDzd), theorique: dzd(c.theoriqueDzd), ecart: ecartTexte(c.ecartDzd) });
 }
 
@@ -112,13 +113,15 @@ async function saisir(ctx, e, modele, { corrige = null } = {}) {
   // Seulement MAINTENANT le théorique est montré (comptage à l'aveugle).
   await C.ouvrirModale({
     titre: t('cloture.resultat.titre'),
-    contenu: [C.el('p', { id: 'cloture-resultat', text: ecrit.ecartDzd === 0
+    contenu: [C.el('p', { id: 'cloture-resultat', text: ecrit.theoriqueDzd == null
+      ? t('cloture.resultat.aveugle', { compte: dzd(ecrit.montantDzd) })
+      : ecrit.ecartDzd === 0
       ? t('cloture.resultat.ok', { compte: dzd(ecrit.montantDzd), theorique: dzd(ecrit.theoriqueDzd) })
       : t('cloture.resultat.ecart', { compte: dzd(ecrit.montantDzd), theorique: dzd(ecrit.theoriqueDzd), ecart: ecartTexte(ecrit.ecartDzd),
         sens: t(ecrit.ecartDzd > 0 ? 'cloture.sens.plus' : 'cloture.sens.moins') }) })],
     boutons: [{ libelle: t('bouton.fermer'), variante: 'principal', valeur: true, id: 'cloture-resultat-ok' }],
   });
-  ctx.toast(t('cloture.enregistre'), ecrit.ecartDzd === 0 ? 'succes' : 'info');
+  ctx.toast(t('cloture.enregistre'), ecrit.ecartDzd ? 'info' : 'succes');
   return true;
 }
 

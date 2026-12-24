@@ -60,7 +60,7 @@ describe('preparerRapport', () => {
       caisseComptee: { liquideDzd: 27500, baridimobDzd: null },
       caisseTheorique: { liquideDzd: 28000, baridimobDzd: -110000 },
       ecart: { liquideDzd: -500, baridimobDzd: null },
-      ecartTraite: false,
+      ecartTraite: false, compteLe: NOW,
       passation: { versMembre: 'ryma', faiteLe: NOW, notes: 'Relancer Sami', confirmeeLe: null, confirmeeParUid: null },
       source: 'app', createdAt: NOW, createdBy: 'uidD', updatedAt: NOW, updatedBy: 'uidD',
     });
@@ -88,10 +88,10 @@ describe('preparerRapport', () => {
   test('comptage à 0 sur une caisse théorique positive : écart négatif', () => {
     assert.equal(preparerRapport({ ...base, caisseComptee: { liquideDzd: 0 } }).ecart.liquideDzd, -28000);
   });
-  test('soldes théoriques absents : 0', () => {
+  test('soldes théoriques absents (à l\'aveugle) : null', () => {
     const r = preparerRapport({ ...base, soldesTheoriques: undefined, caisseComptee: { liquideDzd: 100 } });
-    assert.deepEqual(r.caisseTheorique, { liquideDzd: 0, baridimobDzd: 0 });
-    assert.equal(r.ecart.liquideDzd, 100);
+    assert.deepEqual(r.caisseTheorique, { liquideDzd: null, baridimobDzd: null });
+    assert.equal(r.ecart.liquideDzd, null);
   });
   test('jour sans opération, sans passation', () => {
     const r = preparerRapport({ ...base, operations: [], passation: undefined, compteRendu: undefined, problemes: null });

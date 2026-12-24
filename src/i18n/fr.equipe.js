@@ -31,7 +31,7 @@ export default {
   'equipe.service.compte_rendu_aide': 'Sponsorings lancés, clients contactés, ce qui reste à faire…',
   'equipe.service.problemes': 'Problèmes rencontrés',
   'equipe.service.liquide': 'Liquide compté en caisse (DA)',
-  'equipe.service.caisse_aide': 'Facultatif. L’écart avec le montant attendu est calculé tout seul.',
+  'equipe.service.caisse_aide': 'Facultatif. Le responsable compare avec le montant attendu.',
   'equipe.service.baridimob': 'BaridiMob / CCP compté (DA)',
   'equipe.service.vers': 'Passer le relais à',
   'equipe.service.vers_aide': 'Facultatif. La personne choisie devra confirmer la passation.',

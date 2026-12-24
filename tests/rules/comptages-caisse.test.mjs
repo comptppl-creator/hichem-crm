@@ -11,7 +11,7 @@ const H24 = 86_400_000;
 async function efface(path) { const e = await env(); await e.withSecurityRulesDisabled(async (ctx) => { await deleteDoc(doc(ctx.firestore(), path)); }); }
 const ch = (jour, cre = '16h') => `comptagesCaisse/${jour}_${cre}`;
 const comptage = (uid, over = {}) => ({
-  date: TODAY, creneau: '16h', uid, nom: PROFILS[uid]?.nom ?? 'Douaa', montantDzd: 112000, theoriqueDzd: 112500, ecartDzd: -500, note: '',
+  date: TODAY, creneau: '16h', uid, nom: PROFILS[uid]?.nom ?? 'Douaa', montantDzd: 112000, theoriqueDzd: null, ecartDzd: null, note: '',
   creeLe: serverTimestamp(), corrige: false, corrigeLe: null, montantInitialDzd: null, ...over,
 });
 // Document déjà là (préparé sans règles), créé il y a `ageMs` ; chaque test utilise son propre créneau/jour pour rester indépendant.
@@ -21,12 +21,15 @@ const fige = (jour, cre, uid, ageMs = 60_000, over = {}) => seed(ch(jour, cre), 
 
 test('équipe et admin : créent le comptage « 16h » puis « fin » du jour (écart nul, négatif, positif ; note ; théorique négatif)', async () => {
   await efface(ch(TODAY)); await efface(ch(TODAY, 'fin'));
-  await ok(creer(U.ryma, ch(TODAY), comptage(U.ryma, { nom: 'Ryma', montantDzd: 500, theoriqueDzd: 500, ecartDzd: 0 })));
+  // à l'aveugle : un compte équipe n'enregistre ni théorique ni écart
+  await ko(creer(U.ryma, ch(TODAY), comptage(U.ryma, { montantDzd: 500, theoriqueDzd: 500, ecartDzd: 0 })));
+  await ko(creer(U.ryma, ch(TODAY), comptage(U.ryma, { theoriqueDzd: 500 })));
+  await ok(creer(U.ryma, ch(TODAY), comptage(U.ryma, { montantDzd: 500 })));
   await ok(creer(U.admin, ch(TODAY, 'fin'), comptage(U.admin, { creneau: 'fin', montantDzd: 900, theoriqueDzd: 500, ecartDzd: 400, note: 'billets en plus' })));
   // Le créneau est déjà pris : un 2e comptage est une modification, pas une création → refusé (hors correction de l'auteur)
   await ko(creer(U.douaa, ch(TODAY, 'fin'), comptage(U.douaa, { creneau: 'fin' })));
   await efface(ch(TODAY)); await efface(ch(TODAY, 'fin'));
-  await ok(creer(U.partage, ch(TODAY, 'fin'), comptage(U.partage, { creneau: 'fin', montantDzd: 0, theoriqueDzd: -50, ecartDzd: 50 })));
+  await ok(creer(U.partage, ch(TODAY, 'fin'), comptage(U.partage, { creneau: 'fin', montantDzd: 0 })));
   await efface(ch(TODAY, 'fin'));
 });
 
@@ -34,9 +37,10 @@ test('refusé : montant décimal, négatif, texte, trop grand ; écart incohére
   for (const [k, v] of [['montantDzd', 1.5], ['montantDzd', -1], ['montantDzd', '100'], ['montantDzd', 1_000_000_001], ['montantDzd', null]]) {
     await ko(creer(U.douaa, ch(TODAY), comptage(U.douaa, { [k]: v })));
   }
-  await ko(creer(U.douaa, ch(TODAY), comptage(U.douaa, { ecartDzd: 0 })));              // compté − théorique ≠ 0
-  await ko(creer(U.douaa, ch(TODAY), comptage(U.douaa, { theoriqueDzd: 112500.5, ecartDzd: -500.5 })));
-  await ko(creer(U.douaa, ch(TODAY), comptage(U.douaa, { theoriqueDzd: 2_000_000_000, ecartDzd: 112000 - 2_000_000_000 })));
+  await ko(creer(U.douaa, ch(TODAY), comptage(U.douaa, { ecartDzd: 0 })));              // écart sans théorique
+  await ko(creer(U.admin, ch(TODAY), comptage(U.admin, { theoriqueDzd: 112500, ecartDzd: 0 })));   // compté − théorique ≠ 0
+  await ko(creer(U.admin, ch(TODAY), comptage(U.admin, { theoriqueDzd: 112500.5, ecartDzd: -500.5 })));
+  await ko(creer(U.admin, ch(TODAY), comptage(U.admin, { theoriqueDzd: 2_000_000_000, ecartDzd: 112000 - 2_000_000_000 })));
 });
 
 test('refusé : uid d\'un autre, créneau inconnu, id qui ne correspond pas, jour passé ou futur, jour absurde', async () => {
@@ -80,7 +84,7 @@ test('avant `caisses.depuis` : refus (verrou de caisse) — même un jour d\'auj
 test('correction : l\'auteur, une fois, dans les 10 minutes ; montant et écart seulement ; le théorique ne bouge jamais', async () => {
   const j = jourDe(NOW);
   await fige(j, '16h', U.douaa, 60_000);
-  const maj = (over = {}) => ({ montantDzd: 112500, ecartDzd: 0, note: 'faute de frappe', corrige: true, corrigeLe: serverTimestamp(), montantInitialDzd: 112000, ...over });
+  const maj = (over = {}) => ({ montantDzd: 112500, ecartDzd: null, note: 'faute de frappe', corrige: true, corrigeLe: serverTimestamp(), montantInitialDzd: 112000, ...over });
   await ko(modifier(U.ryma, ch(j), maj()));                                                  // pas l'auteur
   await ko(modifier(U.douaa, ch(j), maj({ ecartDzd: 7 })));                                  // écart incohérent
   await ko(modifier(U.douaa, ch(j), maj({ montantInitialDzd: 5 })));                         // ancien montant falsifié
@@ -88,20 +92,20 @@ test('correction : l\'auteur, une fois, dans les 10 minutes ; montant et écart 
   await ko(modifier(U.douaa, ch(j), maj({ theoriqueDzd: 1, ecartDzd: 112499 })));            // théorique modifié
   await ko(modifier(U.douaa, ch(j), maj({ date: '2026-01-02' })));
   await ko(modifier(U.douaa, ch(j), maj({ uid: U.ryma })));
-  await ko(modifier(U.douaa, ch(j), maj({ montantDzd: -1, ecartDzd: -112501 })));
+  await ko(modifier(U.douaa, ch(j), maj({ montantDzd: -1 })));
   await ko(modifier(U.douaa, ch(j), { montantDzd: 5 }));                                      // sans marquer la correction
   await ok(modifier(U.douaa, ch(j), maj()));
-  await ko(modifier(U.douaa, ch(j), maj({ montantDzd: 111000, ecartDzd: -1500, montantInitialDzd: 112500 })));   // une SEULE correction
+  await ko(modifier(U.douaa, ch(j), maj({ montantDzd: 111000, montantInitialDzd: 112500 })));   // une SEULE correction
 });
 
 test('correction : refusée après 10 minutes, refusée à l\'admin sur le comptage d\'un autre ; l\'admin corrige le sien', async () => {
   const j = jourDe(NOW);
   await fige(j, 'fin', U.douaa, 11 * 60_000, { creneau: 'fin' });
-  const maj = { montantDzd: 100, ecartDzd: -112400, note: '', corrige: true, corrigeLe: serverTimestamp(), montantInitialDzd: 112000 };
+  const maj = { montantDzd: 100, ecartDzd: null, note: '', corrige: true, corrigeLe: serverTimestamp(), montantInitialDzd: 112000 };
   await ko(modifier(U.douaa, ch(j, 'fin'), maj));
   await ko(modifier(U.admin, ch(j, 'fin'), maj));
   const j2 = jourDe(NOW - H24);
-  await fige(j2, '16h', U.admin, 120_000);
+  await fige(j2, '16h', U.admin, 120_000, { theoriqueDzd: 112500, ecartDzd: -500 });
   await ok(modifier(U.admin, ch(j2, '16h'), { ...maj, montantDzd: 112500, ecartDzd: 0 }));
 });
 

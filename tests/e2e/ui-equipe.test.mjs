@@ -240,15 +240,15 @@ describe('Équipe (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 
     assert.equal(svc.uid, UIDS.douaa);
     assert.equal(svc.nbEnAttenteFin, 1, 'le sponsoring en attente est noté dans le rapport');
     assert.deepEqual(svc.enAttenteFin, ['ope_attente']);
-    assert.equal(svc.caisseTheorique.liquideDzd, 50000);
+    assert.equal(svc.caisseTheorique.liquideDzd, null, 'à l\'aveugle');
     assert.equal(svc.caisseComptee.liquideDzd, 49000);
-    assert.equal(svc.ecart.liquideDzd, -1000);
+    assert.equal(svc.ecart.liquideDzd, null);
     assert.equal(svc.passation.versMembre, 'ryma');
     assert.equal(svc.passation.confirmeeLe, null);
     const ligne = norm(await page.locator(`#rapport-${today}_douaa`).textContent());
     assert.match(ligne, /Douaa/);
     assert.match(ligne, /En attente à la fin : 1/);
-    assert.match(ligne, /Écart : liquide -1 000 DA/);
+    assert.doesNotMatch(ligne, /Écart|50 000/);
     assert.match(ligne, /Passation vers Ryma : à confirmer/);
     assert.equal(await page.locator(`#rapport-${today}_douaa`).getByRole('button', { name: 'Confirmer la passation' }).count(), 0, 'on ne confirme pas sa propre passation');
     await controlesMiseEnPage(page);

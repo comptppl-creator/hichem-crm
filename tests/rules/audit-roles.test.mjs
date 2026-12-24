@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { writeBatch } from 'firebase/firestore';
 import {
   env, U, NOW, TODAY, jourDe, nid, seed, meta, maj, ok, ko, creer, modifier, db, doc,
-  collection, getDocs, lire,
+  collection, getDocs, lire, query, where, deleteDoc,
 } from './helpers.mjs';
 import * as F from './fabriques.mjs';
 
@@ -179,4 +179,32 @@ test('OK montants : l’équipe n’écrit ni valeur négative, décimale ou dé
   await seed(`encaissements/${enc}`, F.encaissement(U.douaa));
   await ko(modifier(U.douaa, `encaissements/${enc}`, { montantDzd: 1, ...maj(U.douaa) }));
   await ok(lire(U.douaa, `encaissements/${enc}`));
+});
+
+// ---------------------------------------------------------------- paie privée et comptage à l'aveugle
+test('paie : l’équipe ne lit ni un salaire ni la liste complète des dépenses, seulement les catégories hors paie', async () => {
+  const sal = nid('dep'); const loyer = nid('dep');
+  await seed(`depenses/${sal}`, { ...F.depense(U.admin), categorie: 'salaire', employeId: 'emp_1', periode: TODAY.slice(0, 7) });
+  await seed(`depenses/${loyer}`, { ...F.depense(U.admin), categorie: 'loyer' });
+  await ko(lire(U.douaa, `depenses/${sal}`));
+  await ok(lire(U.douaa, `depenses/${loyer}`));
+  await ok(lire(U.douaa, 'depenses/dep_absente'));
+  await ok(lire(U.admin, `depenses/${sal}`));
+  const col = async (uid) => collection(await db(uid), 'depenses');
+  await ko(getDocs(await col(U.douaa)));
+  await ko(getDocs(query(await col(U.douaa), where('date', '>=', TODAY))));
+  await ko(getDocs(query(await col(U.douaa), where('categorie', 'in', ['salaire', 'loyer']))));
+  await ok(getDocs(query(await col(U.douaa), where('categorie', 'in',
+    ['loyer', 'internet_telephone', 'transport', 'materiel', 'pub_interne', 'autre']), where('date', '>=', TODAY))));
+  await ok(getDocs(await col(U.admin)));
+});
+
+test('rapport de service à l’aveugle : l’équipe n’écrit ni solde théorique ni écart', async () => {
+  const id = `services/${TODAY}_douaa`;
+  const e = await env();
+  await e.withSecurityRulesDisabled(async (c) => { await deleteDoc(doc(c.firestore(), id)); });
+  await ko(creer(U.douaa, id, F.service(U.douaa, 'douaa', { caisseTheorique: { liquideDzd: 1000, baridimobDzd: null } })));
+  await ko(creer(U.douaa, id, F.service(U.douaa, 'douaa', { ecart: { liquideDzd: 0, baridimobDzd: null } })));
+  await ok(creer(U.douaa, id, F.service(U.douaa, 'douaa')));
+  await ko(modifier(U.douaa, id, { ecart: { liquideDzd: 5, baridimobDzd: null }, ...maj(U.douaa) }));
 });

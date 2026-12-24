@@ -1,6 +1,7 @@
 // Lectures prêtes à l'emploi pour chaque écran (§8.8).
 import { repos } from './repo.js';
 import { sessionCourante } from './session.js';
+import { completerServices } from './caisse-aveugle.js';
 import * as S from './sdk.js';
 import { db } from './firebase.js';
 import { CATEGORIES_PAIE } from '../core/constants.js';
@@ -92,7 +93,8 @@ export async function chargerAccueil(today, membre = null) {
     clients: appliquerFusions(clients),        // D59 : la dette d'un client fusionné (archivé) compte chez sa cible
     operations: sansDoublons(opsActives, opsDuJour),
     encaissements, comptesPub, reclamations, servicesDuJour,
-    services: sansDoublons(servicesDuJour, servicesEcarts),
+    // dirigeant : écarts calculés ici pour les 14 derniers jours (comptage à l'aveugle)
+    services: await completerServices(sansDoublons(servicesDuJour, servicesEcarts), { depuisJour: ajouterJours(today, -13) }),
     aRapport: membre ? servicesDuJour.some((x) => x.membre === membre) : false,
   };
 }
@@ -345,7 +347,7 @@ export async function chargerEquipe(mois) {
     repos.operations.list(entre('jourExecution')), repos.services.list(entre('jour')),
     repos.reclamations.list(entre('date')), repos.tachesPerf.list(entre('date')), repos.employes.list(),
   ]);
-  const res = { operations, services, reclamations, tachesPerf, employes };
+  const res = { operations, services: await completerServices(services), reclamations, tachesPerf, employes };
   if (sessionCourante()?.estAdmin) {
     const [contratsPaie, avancesSalaire, absences, depensesMois] = await Promise.all([
       repos.contratsPaie.list(), repos.avancesSalaire.list(), repos.absences.list(entre('date')),

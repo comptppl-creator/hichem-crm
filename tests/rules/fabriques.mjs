@@ -79,8 +79,8 @@ export const service = (uid, membre, over = {}) => ({
   jour: TODAY, membre, uid, debut: '09:00', fin: '16:00', compteRendu: 'RAS', nbLances: 2,
   enAttenteFin: [], nbEnAttenteFin: 0, problemes: '',
   caisseComptee: { liquideDzd: 1000, baridimobDzd: null },
-  caisseTheorique: { liquideDzd: 1000, baridimobDzd: 0 },
-  ecart: { liquideDzd: 0, baridimobDzd: null }, ecartTraite: false,
+  caisseTheorique: { liquideDzd: null, baridimobDzd: null },   // à l'aveugle : l'équipe n'écrit ni théorique ni écart
+  ecart: { liquideDzd: null, baridimobDzd: null }, ecartTraite: false,
   passation: { versMembre: 'ryma', faiteLe: NOW, notes: 'À relancer : X', confirmeeLe: null, confirmeeParUid: null },
   ...meta(uid), ...over,
 });

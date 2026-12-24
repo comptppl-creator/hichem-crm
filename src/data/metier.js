@@ -32,7 +32,7 @@ import { transactionSuivie, consignerEcritures } from './journal-modifs.js';
 import * as S from './sdk.js';
 import { sessionRequise } from './session.js';
 import { repos } from './repo.js';
-import { chargerCaisses, chargerLignesOuvertes } from './chargements.js';
+import { chargerLignesOuvertes } from './chargements.js';
 import { lireReglages } from './reglages.js';
 import { depuisFirestore, traduireErreur, versDoc, versFirestore } from './outils.js';
 import { CATEGORIES_PAIE, fusionnerReglages } from '../core/constants.js';
@@ -61,7 +61,6 @@ import { depensesChargesFixes } from '../core/expenses.js';
 import { apresPaiement } from '../core/ad-accounts.js';
 import { erreursValidation, normaliserSaisies, validerSaisiesEvaluation } from '../core/evaluation-primes.js';
 import { preparerRapport, idService } from '../core/services.js';
-import { lignesCaisse, ouvertureDepuisReglages, soldes as soldesCaisses } from '../core/ledger.js';
 
 // ---------------------------------------------------------------------------
 // Aides internes (exportées SANS changement de comportement pour data/sponsors-ouverts.js, D20)
@@ -1053,20 +1052,18 @@ export async function enregistrerRapportService(saisie) {
   if (!estJour(s.jour)) throw new ErreurMetier('date_invalide', { champ: 'jour' });
   const id = idService(s.jour, s.membre);
 
-  // Instantané lu avant la transaction (les requêtes ne sont pas possibles dedans).
-  const reglages = (await lireReglages()) ?? fusionnerReglages(null);
-  const [caisses, enAttente] = await Promise.all([
-    chargerCaisses(reglages), repos.operations.list({ where: [['statut', '==', 'en_attente']] }),
+  // Instantané lu avant la transaction (les requêtes ne sont pas possibles dedans). Aucun solde de caisse : comptage à l'aveugle.
+  const [duJour, enAttente, remboursements] = await Promise.all([
+    repos.operations.list({ where: [['jourExecution', '==', s.jour]] }), repos.operations.list({ where: [['statut', '==', 'en_attente']] }),
+    repos.remboursements.list({ where: [['date', '==', s.jour]] }),
   ]);
-  const lignes = lignesCaisse(caisses, { depuis: depuisDe(reglages) });
-  const soldesTheoriques = soldesCaisses(ouvertureDepuisReglages(reglages.caisses), lignes);
-  const operations = [...new Map([...caisses.operations, ...enAttente].map((o) => [o.id, o])).values()];
+  const operations = [...new Map([...duJour, ...enAttente].map((o) => [o.id, o])).values()];
 
   const doc = preparerRapport({
-    jour: s.jour, membre: s.membre, uid: ctx.uid, now: ctx.now, operations, soldesTheoriques,
+    jour: s.jour, membre: s.membre, uid: ctx.uid, now: ctx.now, operations,
     caisseComptee: s.caisseComptee, compteRendu: s.compteRendu, problemes: s.problemes, passation: s.passation,
     debut: s.debut ?? null, fin: s.fin ?? null,
-    rendusClients: rendusParCompte(caisses.remboursements, { uid: ctx.uid, jour: s.jour }),   // D61 : l'argent rendu aux clients par ce compte
+    rendusClients: rendusParCompte(remboursements, { uid: ctx.uid, jour: s.jour }),   // D61 : l'argent rendu aux clients par ce compte
   });
 
   return transaction(async (tx) => {

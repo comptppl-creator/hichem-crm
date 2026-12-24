@@ -570,7 +570,9 @@ service cloud.firestore {
           && (!(d.categorie in CATEGORIES_PAIE()) || (d.employeId != null && d.periode != null));
     }
     match /depenses/{id} {
-      allow read: if estEquipe() || estAssistant();
+      // Paie privée : l'équipe ne lit que les catégories hors paie (ses requêtes portent ce filtre) ; `resource == null` = test d'existence.
+      allow read: if estAdmin() || estAssistant()
+                  || (estEquipe() && (resource == null || resource.data.categorie in CATEGORIES_HORS_PAIE()));
       allow create: if estEquipe() && sourceValide() && depenseValide(nouv()) && metaCreationSelonSource()
                     && dateOuverte(nouv().date) && sansInverse(nouv())
                     // Identifiants `cf_…` réservés aux charges fixes générées par l'admin
@@ -726,6 +728,11 @@ service cloud.firestore {
            : [d.passation.get('confirmeeLe', null), d.passation.get('confirmeeParUid', null)];
     }
     function confirmationInchangee() { return confirmationDe(nouv()) == confirmationDe(anc()); }
+    // Rapport de service à l'aveugle : aucun solde théorique ni écart écrit par l'équipe (elle lit tous les rapports).
+    function rapportAveugle(d) {
+      return d.get('caisseTheorique', {}).get('liquideDzd', null) == null && d.get('caisseTheorique', {}).get('baridimobDzd', null) == null
+          && d.get('ecart', {}).get('liquideDzd', null) == null && d.get('ecart', {}).get('baridimobDzd', null) == null;
+    }
     match /services/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && metaCreation()
@@ -737,7 +744,8 @@ service cloud.firestore {
                     && nouv().nbEnAttenteFin is int && nouv().ecartTraite == false
                     && nouv().keys().size() <= 25
                     // Une passation ne naît jamais confirmée
-                    && passationNonConfirmee(nouv());
+                    && passationNonConfirmee(nouv())
+                    && (estAdmin() || rapportAveugle(nouv()));
       // L'auteur complète son rapport (sans jamais confirmer lui-même sa passation) ;
       // un AUTRE compte ne peut que confirmer la passation ; l'admin peut tout (ex. ecartTraite).
       allow update: if estEquipe() && metaMaj()
@@ -747,6 +755,7 @@ service cloud.firestore {
                             // Écart déjà traité par l'admin : la caisse comptée n'est plus réécrite
                             && (anc().get('ecartTraite', false) != true || inchanges(['caisseComptee', 'caisseTheorique', 'ecart']))
                             && texte(nouv().compteRendu, 2000) && nouv().keys().size() <= 25
+                            && (rapportAveugle(nouv()) || inchanges(['caisseTheorique', 'ecart']))
                             && confirmationInchangee())
                         || (anc().uid != request.auth.uid
                             && changes().hasOnly(['passation', 'updatedAt', 'updatedBy'])
@@ -1798,8 +1807,11 @@ service cloud.firestore {
           && jourDe(request.time.toMillis(), d.date)
           && dateOuverte(d.date)
           && d.uid == request.auth.uid && texte(d.nom, 60) && d.nom.trim() == profil().get('nom', '').trim()
-          && entierPos(d.montantDzd) && d.theoriqueDzd is int && d.theoriqueDzd >= -1000000000 && d.theoriqueDzd <= 1000000000
-          && d.ecartDzd == d.montantDzd - d.theoriqueDzd
+          && entierPos(d.montantDzd)
+          // Comptage à l'aveugle : l'équipe n'enregistre ni théorique ni écart (le dirigeant les calcule à l'affichage)
+          && ((d.theoriqueDzd == null && d.ecartDzd == null)
+              || (estAdmin() && d.theoriqueDzd is int && d.theoriqueDzd >= -1000000000 && d.theoriqueDzd <= 1000000000
+                  && d.ecartDzd == d.montantDzd - d.theoriqueDzd))
           && texte(d.note, 140)
           && d.creeLe == request.time && d.corrige == false && d.corrigeLe == null && d.montantInitialDzd == null;
     }
@@ -1807,7 +1819,8 @@ service cloud.firestore {
       return anc().uid == request.auth.uid && anc().corrige == false
           && request.time.toMillis() <= anc().creeLe.toMillis() + 600000
           && changes().hasOnly(['montantDzd', 'ecartDzd', 'note', 'corrige', 'corrigeLe', 'montantInitialDzd'])
-          && entierPos(nouv().montantDzd) && nouv().ecartDzd == nouv().montantDzd - anc().theoriqueDzd
+          && entierPos(nouv().montantDzd)
+          && (anc().theoriqueDzd == null ? nouv().ecartDzd == null : nouv().ecartDzd == nouv().montantDzd - anc().theoriqueDzd)
           && texte(nouv().note, 140)
           && nouv().corrige == true && nouv().corrigeLe == request.time && nouv().montantInitialDzd == anc().montantDzd;
     }

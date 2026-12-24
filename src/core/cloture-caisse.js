@@ -82,12 +82,12 @@ export function rappel(args) {
  * déjà privées des lignes importées et antérieures au verrou) dont la date est ≤ `jour` ET créées au plus tard à `instant`
  * (une ligne sans heure de création `ts` est comptée). Les autres caisses sont ignorées.
  */
-export function theorique({ lignes = [], ouvertureLiquide = 0, jour, instant } = {}) {
+export function theorique({ lignes = [], ouvertureLiquide = 0, jour, instant, caisse = 'liquide' } = {}) {
   if (!estJour(jour)) throw new ErreurMetier('date_invalide', { jour });
   if (!Number.isFinite(instant)) throw new ErreurMetier('date_invalide', { instant });
   let solde = entier(ouvertureLiquide);
   for (const l of liste(lignes)) {
-    if (!l || l.caisse !== 'liquide' || typeof l.date !== 'string' || l.date > jour) continue;
+    if (!l || l.caisse !== caisse || typeof l.date !== 'string' || l.date > jour) continue;
     const ts = entier(l.ts);
     if (ts > 0 && ts > instant) continue;
     solde += entier(l.entree) - entier(l.sortie);
@@ -132,7 +132,9 @@ export function construireComptage({ jour, creneau, uid, nom, montant, note = ''
   return {
     id,
     doc: {
-      date: jour, creneau, uid, nom: nettoyerNote(nom).slice(0, 60), montantDzd, theoriqueDzd, ecartDzd: ecartDe(montantDzd, theoriqueDzd),
+      date: jour, creneau, uid, nom: nettoyerNote(nom).slice(0, 60), montantDzd,
+      // à l'aveugle : sans théorique fourni, ni théorique ni écart ne sont enregistrés
+      theoriqueDzd: theoriqueDzd ?? null, ecartDzd: theoriqueDzd == null ? null : ecartDe(montantDzd, theoriqueDzd),
       note: v.valeurs.note, corrige: false, corrigeLe: null, montantInitialDzd: null,
     },
   };
@@ -152,7 +154,7 @@ export function corrigerComptage(comptage, { montant, note = '', uid, now } = {}
   const v = validerSaisie({ montant, note });
   if (!v.ok) throw new ErreurMetier(v.erreurs[0].code, { champ: v.erreurs[0].champ });
   return {
-    montantDzd: v.valeurs.montantDzd, ecartDzd: ecartDe(v.valeurs.montantDzd, comptage.theoriqueDzd), note: v.valeurs.note,
+    montantDzd: v.valeurs.montantDzd, ecartDzd: comptage.theoriqueDzd == null ? null : ecartDe(v.valeurs.montantDzd, comptage.theoriqueDzd), note: v.valeurs.note,
     corrige: true, montantInitialDzd: comptage.montantDzd,
   };
 }

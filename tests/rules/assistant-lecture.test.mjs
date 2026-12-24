@@ -27,7 +27,8 @@ const COLLECTIONS = [
   ['users', 'u_cible', E],
   ['settings', 'general', { equipeGet: true, equipeList: false, adminGet: true, adminList: true }],
   ['clients', 'c1', E], ['offres', 'o1', E], ['operations', 'op1', E], ['encaissements', 'en1', E], ['ventes', 've1', E],
-  ['depenses', 'de1', E], ['achatsUsd', 'ac1', E], ['mouvementsCaisse', 'mo1', E], ['chargesFixes', 'ch1', A],
+  // paie privée : sans catégorie hors paie l'équipe ne lit aucune dépense (détail : audit-roles.test.mjs)
+  ['depenses', 'de1', A], ['achatsUsd', 'ac1', E], ['mouvementsCaisse', 'mo1', E], ['chargesFixes', 'ch1', A],
   ['comptesPub', 'cp1', E], ['pubPaiements', 'pp1', E], ['pixels', 'px1', E], ['services', '2027-01-01_douaa', E],
   ['reclamations', 're1', E], ['employes', 'em1', E], ['tachesPerf', 'ta1', E], ['absences', 'ab1', E],
   ['contratsPaie', 'co1', A], ['avancesSalaire', 'av1', A], ['paieMois', '2099-11', A], ['evaluationsPrimes', '2099-11', A],
