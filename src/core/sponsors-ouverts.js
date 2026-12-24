@@ -46,6 +46,24 @@ function palierValide(p) {
   return !!p && estJour(p.du) && budgetOk(p.budgetUsdCents) && tauxOk(p.tauxVente);
 }
 
+/**
+ * Dernier taux de vente utilisé sur un sponsor ouvert d'un client (fiches fusionnées comprises : `clientIds` = le client et
+ * ses sources). Sponsors annulés ignorés. Le plus récent = dernier palier valide (`du`, puis `le`). Ne modifie rien.
+ * @returns {{tauxVente: number, du: string, sponsorId: string}|null}
+ */
+export function dernierTauxClient(sponsors, clientIds) {
+  const ids = new Set(liste(clientIds));
+  let best = null;
+  for (const s of liste(sponsors)) {
+    if (!s || !ids.has(s.clientId) || s.statut === 'annule') continue;
+    for (const p of liste(s.paliers)) {
+      if (!palierValide(p)) continue;
+      if (best === null || p.du > best.du || (p.du === best.du && entier(p.le) > entier(best.le))) best = { tauxVente: p.tauxVente, du: p.du, le: p.le, sponsorId: s.id };
+    }
+  }
+  return best ? { tauxVente: best.tauxVente, du: best.du, sponsorId: best.sponsorId } : null;
+}
+
 /** Palier en vigueur le jour `jour` : plus grand `du ≤ jour`, à `du` égal le plus grand `le`. À défaut : paliers[0] s'il est valide. */
 export function palierAu(sponsor, jour) {
   const ps = liste(sponsor?.paliers).filter(palierValide);

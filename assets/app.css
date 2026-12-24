@@ -289,6 +289,8 @@ img, svg { flex-shrink: 0; }
 .carte.ton-alerte { border-top: 4px solid var(--alerte-bord); }
 .carte-titre { font-size: 1.1875rem; font-weight: 800; margin-bottom: 10px; }
 .carte-sous-titre { color: var(--texte-doux); margin: -6px 0 10px; }
+/* Boutons et blocs empilés directement dans une carte : ne pas les coller */
+.carte > * + .btn, .carte > .pile + .pile { margin-top: 10px; }
 
 .grille-chiffres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .grille-chiffres > .chiffre-large, .grille-chiffres > :last-child:nth-child(odd) { grid-column: 1 / -1; }

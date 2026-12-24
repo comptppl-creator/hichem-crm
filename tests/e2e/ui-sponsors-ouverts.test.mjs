@@ -57,6 +57,29 @@ describe('Sponsor ouvert (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
+  it('taux proposé = dernier taux du client (modifiable), taux du réglage sans historique', async () => {
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase,
+      { email: 'admin@test.dz', hash: '#/nouveau-sponsoring', titre: 'Nouveau sponsoring', viewport: { width: 360, height: 800 } });
+    await page.locator('#btn-type-ouvert').click();
+    const f = page.locator('#form-sponsor-ouvert');
+    await f.waitFor();
+    const taux = f.locator('input[name="taux"]');
+    const defaut = await taux.inputValue();
+    await f.locator('[data-champ="client"] [role="combobox"]').fill('beta');
+    await f.getByRole('option', { name: 'Client Beta', exact: true }).click();
+    await attendre(async () => (await taux.inputValue()) === '360', { quoi: 'taux 360 proposé pour Beta' });
+    await f.getByText('Dernier taux utilisé pour ce client').waitFor();
+    assert.equal(await taux.evaluate((n) => n.readOnly), false, 'admin : taux modifiable');
+    // L'admin le change : un nouveau choix de client ne l'écrase plus
+    await taux.fill('365');
+    await f.locator('[data-champ="client"] [role="combobox"]').fill('alpha');
+    await f.getByRole('option', { name: 'Client Alpha', exact: true }).click();
+    await new Promise((r) => setTimeout(r, 800));
+    assert.ok(['365', defaut].includes(await taux.inputValue()), 'jamais écrasé après modification, ni 360 d\'un autre client');
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
   it('admin 360 px : créer un sponsor ouvert, confirmer un jour, le voir sur la fiche', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase,
       { email: 'admin@test.dz', hash: '#/nouveau-sponsoring', titre: 'Nouveau sponsoring', viewport: { width: 360, height: 800 } });

@@ -24,7 +24,7 @@ export default {
   'ctl.point.dates': 'المدة',
   'ctl.point.ciblage': 'الاستهداف',
   'ctl.point.plateforme': 'المنصة',
-  'ctl.point_attendu': '{point} المنتظر: {valeur}',
+  'ctl.point_attendu': '{point} — القيمة المنتظرة: {valeur}',
   'ctl.conforme': 'مطابق',
   'ctl.faux': 'غير مطابق',
   'ctl.note': 'ملاحظة',
