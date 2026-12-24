@@ -2,7 +2,7 @@
 // champs exacts et bornés, horodatage serveur, jamais de suppression ; lecture : soi (get), admin et assistant (get + liste).
 import { test } from 'node:test';
 import { serverTimestamp, getDocs, collection, query, where } from 'firebase/firestore';
-import { env, U, ok, ko, seed, creer, modifier, lire, supprimer, nid, db, doc, getDoc, setDoc, updateDoc, TODAY, NOW, jourDe, sans } from './helpers.mjs';
+import { PROFILS, env, U, ok, ko, seed, creer, modifier, lire, supprimer, nid, db, doc, getDoc, setDoc, updateDoc, TODAY, NOW, jourDe, sans } from './helpers.mjs';
 import { encoderLignes, MAX_ENTREES } from '../../src/core/bilan-jour.js';
 
 await env();
@@ -10,8 +10,8 @@ const H24 = 86_400_000;
 const entree = (i, over = {}) => ({ cle: `fins:ope_${i}`, etat: 'fait', titre: `Client ${i} — Pack`, raison: '', ...over });
 const lignes = (n, over = {}) => encoderLignes(Array.from({ length: n }, (_, i) => entree(i, over)));
 const chemin = (uid, jour = TODAY) => `bilansJour/${uid}_${jour}`;
-const bilan = (uid, over = {}) => ({ uid, nom: 'Douaa', jour: TODAY, lignes: lignes(3), majLe: serverTimestamp(), ...over });
-const brut = (uid, jour, over = {}) => ({ uid, nom: 'Douaa', jour, lignes: lignes(2), majLe: NOW, ...over });
+const bilan = (uid, over = {}) => ({ uid, nom: PROFILS[uid]?.nom ?? 'Douaa', jour: TODAY, lignes: lignes(3), majLe: serverTimestamp(), ...over });
+const brut = (uid, jour, over = {}) => ({ uid, nom: PROFILS[uid]?.nom ?? 'Douaa', jour, lignes: lignes(2), majLe: NOW, ...over });
 // Chaque test utilise un uid « équipe » de départ commun (u_douaa) : on nettoie par un autre jour que TODAY quand il le faut.
 async function neuf(uid = U.douaa) { await seed(chemin(uid), brut(uid, TODAY)); }
 
