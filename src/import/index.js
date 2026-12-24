@@ -83,6 +83,7 @@ export const LIBELLES_AVERTISSEMENTS = {
   date_invalide_corrigee: 'date illisible remplacée',
   montant_arrondi: 'écart d\'arrondi',
   montant_invalide: 'montant invalide remplacé par 0',
+  client_ecarte_avec_solde: 'client écarté alors qu\'il avait un solde (à ressaisir à la main)',
   collection_illisible: 'liste illisible ignorée',
   studio_horaires_defaut: 'horaires du studio illisibles : valeurs par défaut',
   studio_statut_inconnu: 'statut studio inconnu : repris comme confirmé / à faire',
@@ -242,9 +243,13 @@ function preparerN(donnees, { now, uid, corrections = null }) {
       Object.assign(c, { createdAt, createdBy: uid, updatedAt: now, updatedBy: uid });
       if (!SANS_SOURCE_N.has(nom)) c.source = 'import';
       if (nom === 'operations') {
+        // caisses : seuls les sponsorings pas encore faits sortiront des dollars après la restauration
+        const { aConsommer: _a, ...origine } = estObjet(d.ancien) ? d.ancien : {};
+        const aFaire = d.statut === 'en_attente' || d.statut === 'probleme';
+        if (aFaire || estObjet(d.ancien)) c.ancien = aFaire ? { ...origine, aConsommer: true } : origine;
         // Les règles imposent enregistrePar == compte qui restaure : on garde l'auteur d'origine
         // (et la source d'origine) dans `ancien` pour ne pas perdre la traçabilité.
-        const anc = estObjet(d.ancien) ? d.ancien : {};
+        const anc = estObjet(c.ancien) ? c.ancien : {};
         if (typeof d.enregistrePar === 'string' && d.enregistrePar !== uid) {
           c.ancien = { ...anc, enregistrePar: anc.enregistrePar ?? d.enregistrePar, source: anc.source ?? d.source ?? null };
         }
@@ -317,6 +322,7 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
     let rapportPartiel;
     let studio = null;
     let corr = null;
+    let attenteParClient = {};
 
     if (format === 'N') {
       ({ collections, reglages, ouvertureCaisses, rapport: rapportPartiel, corr } = preparerN(donnees, { now, uid, corrections }));
@@ -335,6 +341,7 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
       ouvertureCaisses = ouvertureDepuisAnciennes(anciennes, now);
       const c = convertir(baseUtile, { now, uid, depuis, detteStudio });
       studio = c.studio;
+      attenteParClient = c.attenteParClient;
       collections = {};
       if (corr) {
         // « avant » : même conversion SANS exclusion (seulement si un client est exclu ; sinon les soldes d'avant sont ceux d'ici)
@@ -389,11 +396,12 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
       totaux: rapportPartiel.totaux,
     };
     if (rapportPartiel.anciennesCaisses) rapport.anciennesCaisses = rapportPartiel.anciennesCaisses;
+    if (rapportPartiel.commandesEnAttente?.nb) rapport.commandesEnAttente = rapportPartiel.commandesEnAttente;
     if (rapportPartiel.studio) rapport.studio = rapportPartiel.studio;
     if (corr) rapport.corrections = rapportCorrections({ ...corr, fichier: nomFichierCorrections });
 
     return {
-      format, partiel, collections, reglages, ouvertureCaisses, rapport, studio,
+      format, partiel, collections, reglages, ouvertureCaisses, rapport, studio, attenteParClient,
       // noms et notes saisis dans le fichier de corrections : LOCAUX, jamais dans le rapport enregistré (§42)
       detailsCorrections: corr ? detailsLocaux(corrections) : null,
       // Extension : choix par défaut de « remplacer les caisses » (§10.5) et contexte d'écriture.
@@ -458,6 +466,10 @@ export function apercu(plan) {
   if (r.totaux) {
     l.push({ cle: 'detteTotale', nombre: r.totaux.detteTotaleDzd, libelle: `Reste à encaisser : ${dzdFr(r.totaux.detteTotaleDzd)} (${nombreFr(r.totaux.nbClientsEnDette)} clients)` });
     if (r.totaux.avancesTotalesDzd) l.push({ cle: 'avancesTotales', nombre: r.totaux.avancesTotalesDzd, libelle: `Avances clients : ${dzdFr(r.totaux.avancesTotalesDzd)}` });
+  }
+  if (r.commandesEnAttente) {
+    const { nb, dzd } = r.commandesEnAttente;
+    l.push({ cle: 'commandesEnAttente', nombre: nb, libelle: `${nombreFr(nb)} commande${nb > 1 ? 's' : ''} « à faire » impayée${nb > 1 ? 's' : ''} ajoutée${nb > 1 ? 's' : ''} à la dette : ${dzdFr(dzd)}` });
   }
   if (r.corrections) {
     const nbOk = r.corrections.lignes.filter((x) => x.statut !== 'non_appliquee').length;

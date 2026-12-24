@@ -118,7 +118,10 @@ let avanceAncienne = 0;
 let detteNouvelle = 0;
 let avanceNouvelle = 0;
 const ecartsClients = [];
-const resteStudio = plan.studio?.resteParClient ?? {};
+const resteStudio = { ...(plan.studio?.resteParClient ?? {}) };
+// commandes « à faire » impayées : ajoutées à la dette par l'import, comparées à part comme le reste studio
+const attente = plan.attenteParClient ?? {};
+for (const [id, v] of Object.entries(attente)) resteStudio[id] = (resteStudio[id] ?? 0) + v;
 for (const cl of c.clients ?? []) {
   // ancien `unpaid` arrondi = soldeDzd importé, moins la dette studio CRÉÉE par l'import (réglée à part ci-dessous)
   const ancien = cl.soldeDzd - (resteStudio[cl.id] ?? 0);
@@ -138,10 +141,14 @@ if (ecartsClients.length) {
   console.log('\n  Chaque client retrouve exactement son ancien solde (alignement §10.5).');
 }
 
+if (plan.rapport.commandesEnAttente) {
+  console.log(`\n  Commandes « à faire » impayées AJOUTÉES à la dette (hors comparaison ci-dessus) : ${da(plan.rapport.commandesEnAttente.dzd)}`);
+}
 if (plan.rapport.studio) {
   const dette = plan.rapport.studio.detteCreeeDzd;
   console.log(`\n  Dette studio CRÉÉE par l'import (hors comparaison ci-dessus, règle D20) : ${da(dette)}`);
-  console.log(`  Reste à encaisser total du nouveau CRM : ${da(detteNouvelle + dette)} (ancien ${da(detteAncienne)} + dette studio ${da(dette)})`);
+  const totalNouveau = (c.clients ?? []).reduce((s, cl) => s + Math.max(0, cl.soldeDzd), 0);
+  console.log(`  Reste à encaisser total du nouveau CRM : ${da(totalNouveau)}`);
 }
 
 // ------------------------------------------------------------------ caisses

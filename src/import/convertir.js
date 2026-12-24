@@ -396,6 +396,8 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
       ancien: {
         id: t.id, collection: col, status: t.status ?? null, paid: !!t.paid,
         paidAccount: t.paidAccount ?? null, employeeName: t.employeeName ?? null,
+        // pas encore consommé par l'ancien CRM : la sortie USDT comptera quand il sera lancé ici
+        ...(statut === 'en_attente' || statut === 'probleme' ? { aConsommer: true } : {}),
       },
       ...meta(t, date),
     };
@@ -419,12 +421,27 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
       encaissementVente(t, op, 'transactions');
     });
   }
+  // L'ancien CRM n'ajoutait à la dette une commande « à faire » qu'à sa validation ; ici le lancement n'ajoute
+  // rien (la dette naît avec le sponsoring) : le prix d'une commande impayée est donc ajouté à l'import.
+  const attenteParClient = new Map();
+  const commandesEnAttente = { nb: 0, dzd: 0 };
+  const attenteDepuis = new Map();
+  const attenteOps = new Set();
   for (const t of base.todoTransactions ?? []) {
     proteger('todoTransactions', t, () => {
       const enAttente = t.status !== 'completed';
       const { op, prixBrut } = construireOperation(t, 'todoTransactions', enAttente);
       if (!ajouter('operations', op, 'todoTransactions', t.id)) return;
-      if (!t.paid || t.paidAccount === 'avance') noterArrondi(op.clientId, prixBrut, op.prixDzd);
+      if (!t.paid || t.paidAccount === 'avance') {
+        noterArrondi(op.clientId, prixBrut, op.prixDzd);
+        if (enAttente && op.prixDzd > 0) {
+          attenteParClient.set(op.clientId, (attenteParClient.get(op.clientId) ?? 0) + op.prixDzd);
+          if (!attenteDepuis.has(op.clientId) || op.date < attenteDepuis.get(op.clientId)) attenteDepuis.set(op.clientId, op.date);
+          attenteOps.add(op.id);
+          commandesEnAttente.nb += 1;
+          commandesEnAttente.dzd += op.prixDzd;
+        }
+      }
       encaissementVente(t, op, 'todoTransactions');
     });
   }
@@ -716,7 +733,7 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
   // ----------------------------------------------------------------- alignement des soldes (§10.5)
   const delta = new Map();
   const ajouterDelta = (id, v) => delta.set(id, (delta.get(id) ?? 0) + v);
-  for (const o of C.operations.values()) if (o.statut !== 'probleme') ajouterDelta(o.clientId, o.prixDzd);
+  for (const o of C.operations.values()) if (o.statut !== 'probleme' && !attenteOps.has(o.id)) ajouterDelta(o.clientId, o.prixDzd);
   for (const v of C.ventes.values()) if (!resteVentes.has(v.id)) ajouterDelta(v.clientId, v.prixDzd);   // la dette studio créée reste une vraie dette
   for (const e of C.encaissements.values()) ajouterDelta(e.clientId, -e.montantDzd);
   for (const c of C.clients.values()) {
@@ -726,10 +743,11 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
     if (Math.abs(ecartArrondi) > 0.5 || Math.abs(cumul) > 0.5) {
       avert('montant_arrondi', 'clients', c.id, { ecartUnpaid: round2(ecartArrondi), ecartLignes: round2(cumul) });
     }
-    const resteStudio = resteParClient.get(c.id) ?? 0;
-    if (resteStudio) {
-      c.soldeDzd += resteStudio;
-      if (c.soldeDzd > 0 && !c.detteDepuis) c.detteDepuis = today;
+    // dettes que l'ancien solde ne contenait pas : reste studio (D20) et commandes « à faire » impayées
+    const ajout = (resteParClient.get(c.id) ?? 0) + (attenteParClient.get(c.id) ?? 0);
+    if (ajout) {
+      c.soldeDzd += ajout;
+      if (c.soldeDzd > 0 && !c.detteDepuis) c.detteDepuis = attenteDepuis.get(c.id) ?? today;
     }
   }
 
@@ -808,7 +826,8 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
     collections,
     reglages,
     studio,
-    rapport: { aImporter, ignores, avertissements, doublonsClients, ecartsAnciens, totaux, studio: rapportStudio },
+    attenteParClient: Object.fromEntries(attenteParClient),
+    rapport: { aImporter, ignores, avertissements, doublonsClients, ecartsAnciens, totaux, studio: rapportStudio, commandesEnAttente },
   };
 }
 

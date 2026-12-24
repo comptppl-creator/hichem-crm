@@ -73,7 +73,8 @@ test('« reconstruit les mêmes totaux que l\'ancien calcul » : dettes et caiss
     const totalAncien = brut.clients.filter((c) => c && typeof c.id === 'string' && /^[A-Za-z0-9_-]+$/.test(c.id) && !c.id.startsWith('demo_') && !c._deleted)
       .reduce((m, c) => m.set(c.id, c), new Map());
     const detteAncienne = [...totalAncien.values()].reduce((s, c) => s + Math.max(0, arrondi(Number(c.unpaid) || 0)), 0);
-    if (nom === 'ancien-b.json') assert.equal(plan.rapport.totaux.detteTotaleDzd, detteAncienne);
+    // les commandes « à faire » impayées s'ajoutent à la dette de l'ancien CRM
+    if (nom === 'ancien-b.json') assert.equal(plan.rapport.totaux.detteTotaleDzd, detteAncienne + (plan.rapport.commandesEnAttente?.dzd ?? 0));
     // 2. Caisses : l'ouverture = solde affiché par l'ancien CRM
     const anc = anciennesCaisses(nettoyer(brut, 'B').base);
     assert.deepEqual(plan.ouvertureCaisses, { depuis: '2026-12-17', liquideDzd: arrondi(anc.liquide), baridimobDzd: arrondi(anc.baridimob), usdtCents: arrondi(anc.usdt * 100) });
