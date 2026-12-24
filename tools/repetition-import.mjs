@@ -132,6 +132,13 @@ await session.deconnexion();
 await session.connexion('admin@test.dz', MDP);
 voir('commande lancée par l’équipe : facturée aussi', s + troisieme.prix, await solde(troisieme.clientId));
 
+// relance de l'import avec le même fichier : ce qui a été lancé reste lancé et facturé, une seule fois
+const avantRelance = { dettes: somme(await repos.clients.list(), (c) => c.soldeDzd), usdt: await usdt(), lance: await solde(attente.clientId) };
+await ecrireImport(preparerImport(texte, { nomFichier: 'jeu-invente.json', now: Date.now(), uid: cr.localId, importExistant: true }));
+voir('après relance : client de la commande lancée', avantRelance.lance, await solde(attente.clientId));
+voir('après relance : total des soldes clients (hors commande supprimée)', avantRelance.dettes, somme(await repos.clients.list(), (c) => c.soldeDzd));
+voir('après relance : caisse USDT (cents)', avantRelance.usdt, await usdt());
+
 console.log(`\n${ecarts} écart(s).`);
 await session.deconnexion();
 await S.deleteApp(app);
