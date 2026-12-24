@@ -8,9 +8,10 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SAUTER, playwright, adminSet, adminGet, adminList, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, controlesMiseEnPage,
+  nouvellePage, seConnecter,
 } from './lot-ui-c-outils.mjs';
-import { ajouterJours } from '../../src/core/dates.js';
-import { semaineIso } from '../../src/core/objectifs-semaine.js';
+import { ajouterJours, msDe } from '../../src/core/dates.js';
+import { semaineObjectifs, idIsoHerite } from '../../src/core/objectifs-semaine.js';
 
 let S;
 let urlBase;
@@ -52,7 +53,7 @@ describe('Objectifs de la semaine (navigateur + émulateurs)', { skip: SAUTER, t
 
   it('admin : règle l\'objectif global et celui de Douaa, voit la progression globale et par employé', async () => {
     const { uids, today } = S;
-    const sem = semaineIso(today).id;
+    const sem = semaineObjectifs(today).id;
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui' });
     await page.locator('#objectifs-semaine').waitFor();
     assert.ok(await page.locator('#objectifs-vide').isVisible(), 'aucun objectif au départ');
@@ -132,5 +133,53 @@ describe('Objectifs de la semaine (navigateur + émulateurs)', { skip: SAUTER, t
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
     assert.ok(!/objectifs\./.test(await page.locator('#objectifs-semaine').textContent()), 'aucune clé i18n visible');
     await contexte.close();
+  });
+
+  it('REPRISE : dimanche 03/01/2027 (nouvelle semaine 2027-S02), les objectifs saisis en semaine ISO (2026-S53) s\'affichent, rien n\'est réécrit ni supprimé ; « sponsoring annulé » ne compte pas', async () => {
+    await viderEmulateurs();
+    await semer();
+    const { uids, now, meta } = S;
+    const jour = '2027-01-03';
+    assert.equal(semaineObjectifs(jour).id, '2027-S02');
+    assert.equal(idIsoHerite(jour), '2026-S53');
+    const ancien = (id, uid, sponsors) => adminSet(`objectifsSemaine/${id}`, { semaine: '2026-S53', uid, sponsors, encaisseDzd: 0, relances: 0, clients: 0, majLe: now, majPar: uids.admin });
+    await ancien('2026-S53', null, 6);
+    await ancien(`2026-S53_${uids.douaa}`, uids.douaa, 3);
+    // Un sponsoring créé le 04/01 puis annulé (statut probleme) : ne fait pas monter le réalisé
+    const dansSemaine = msDe('2027-01-04', '10:00');
+    await adminSet('operations/ope_annule', {
+      clientId: 'cli_obj', clientNom: 'Client Objectif', offreId: null, libelle: 'Pack', plateforme: 'autre', comptePubId: null, prixDzd: 10000, budgetUsdCents: 2000, tauxAchat: 255,
+      dureeJours: 7, date: '2027-01-04', commandeLe: dansSemaine, statut: 'probleme', executePar: 'douaa', enregistrePar: uids.douaa, dateExecution: null, jourExecution: null,
+      verifiePar: null, verifieParUid: null, verifieLe: null, erreur: null, nbErreurs: 0, termineLe: null, stockUsd: true, note: '', source: 'app',
+      createdAt: dansSemaine, createdBy: uids.douaa, updatedAt: dansSemaine, updatedBy: uids.douaa,
+    });
+    const ouvrir = async (email) => {
+      const o = await nouvellePage(navigateur, urlBase, { width: 390, height: 844 });
+      await o.contexte.clock.setFixedTime(msDe(jour, '10:00'));
+      await o.aller('#/');
+      await seConnecter(o.page, email);
+      await o.page.locator('#app .coquille').waitFor();
+      return o;
+    };
+    // Employée : voit SON objectif repris, 0 sur 3 (le sponsoring annulé ne compte pas)
+    let o = await ouvrir('douaa@test.dz');
+    await o.page.locator('#objectifs-semaine').waitFor();
+    assert.match(await o.page.locator('#objectifs-semaine').textContent(), /du dimanche 03\/01 au samedi 09\/01/);
+    assert.match(await o.page.locator('#obj-sponsors-detail').textContent(), /0 sur 3 · reste 3/);
+    await o.contexte.close();
+    // Admin : objectif global repris, puis un réglage crée le document de la NOUVELLE semaine sans toucher l'ancien
+    o = await ouvrir('admin@test.dz');
+    await o.page.locator('#obj-global-sponsors').waitFor();
+    assert.match(await o.page.locator('#obj-global-sponsors-detail').textContent(), /0 sur 6 · reste 6/);
+    await o.page.locator('#objectifs-regler').click();
+    const dlg = o.page.locator('dialog.modale');
+    assert.equal(await dlg.getByLabel('Sponsors à lancer').inputValue(), '6', 'le réglage est pré-rempli avec l\'objectif repris');
+    await dlg.getByLabel('Sponsors à lancer').fill('7');
+    await dlg.locator('#objectifs-enregistrer').click();
+    await o.page.locator('.toast', { hasText: 'Objectifs enregistrés' }).waitFor();
+    await o.contexte.close();
+    assert.equal((await adminGet('objectifsSemaine/2027-S02')).sponsors, 7);
+    assert.equal((await adminGet('objectifsSemaine/2026-S53')).sponsors, 6, 'l\'ancien document est intact');
+    assert.equal((await adminGet(`objectifsSemaine/2026-S53_${uids.douaa}`)).sponsors, 3);
   });
 });

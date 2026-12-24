@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ETATS, TRANSITIONS, transitionPermise, idVerification, numeroDe, derniereDemande, etatDemande, creerDemandeVerification,
+  ETATS, TRANSITIONS, transitionPermise, idVerification, numeroDe, derniereDemande, etatDemande, idVerificationSuivant, creerDemandeVerification,
   preparerVerificationAuto, sponsorDeOperation, sponsorDeSponsorOuvert, controleurExecutantOk, CIBLAGE_VIDE,
   validerDemandeVerification, validerReponse, evaluerVerification, verdictDe, badgeDemande, alertesVerification, criteresTousOk,
 } from '../../src/core/verification.js';
@@ -216,4 +216,30 @@ test('contrôleur ≠ exécutant : assistant toujours permis, uid humain ≠ ex�
   assert.ok(validerDemandeVerification(ok, 'ver_ope_x1', { now: NOW }).ok);
   assert.equal(validerDemandeVerification({ ...ok, controleur: 'u_douaa' }, 'ver_ope_x1', { now: NOW }).erreurs[0].code, 'controleur_egal_executant');
   assert.equal(validerDemandeVerification({ ...base, controleur: '' }, 'ver_ope_x1', { now: NOW }).ok, false);
+});
+
+test('evaluerVerification : un critère non renseigné côté CRM (âge sans limite, aucun placement) n\'est pas un écart', () => {
+  const doc = (att) => ({ ...creer().doc, ciblageAttendu: att });
+  const reel = { budgetUsdCents: 5000, dateDebut: '2026-12-20', dateFin: '2026-12-26', ageMin: 18, ageMax: 45, genre: 'femmes', placements: ['facebook', 'instagram'] };
+  // rien d'attendu sauf le genre : l'âge et les placements réels ne sont pas des écarts
+  const libre = evaluerVerification(doc({ ageMin: null, ageMax: null, genre: 'femmes', placements: [] }), reel);
+  assert.equal(libre.criteres.ciblage.ok, true);
+  assert.deepEqual(libre.criteres.ciblage.ecarts, []);
+  assert.equal(libre.etat, 'verifie');
+  // une borne d'âge non renseignée ne se compare pas, l'autre oui
+  assert.equal(evaluerVerification(doc({ ageMin: 18, ageMax: null, genre: 'femmes', placements: [] }), reel).criteres.ciblage.ok, true);
+  assert.equal(evaluerVerification(doc({ ageMin: 20, ageMax: null, genre: 'femmes', placements: [] }), reel).criteres.ciblage.ok, false);
+  // attendu renseigné mais réel absent / différent : écart
+  assert.equal(evaluerVerification(doc(cib), { ...reel, ageMin: null, ageMax: null }).criteres.ciblage.ok, false);
+  assert.equal(evaluerVerification(doc(cib), { ...reel, placements: ['facebook'] }).criteres.ciblage.ok, false);
+  assert.equal(evaluerVerification(doc(cib), reel).criteres.ciblage.ok, true);
+  // genre inchangé : attendu « femmes » ≠ réel « tous »
+  assert.equal(evaluerVerification(doc({ ageMin: null, ageMax: null, genre: 'femmes', placements: [] }), { ...reel, genre: 'tous' }).criteres.ciblage.ok, false);
+});
+
+test('idVerificationSuivant : id suivant consécutif d\'un id refusé', () => {
+  assert.equal(idVerificationSuivant('ver_ope_x1', 'ope_x1'), 'ver_ope_x1_2');
+  assert.equal(idVerificationSuivant('ver_ope_x1_2', 'ope_x1'), 'ver_ope_x1_3');
+  assert.equal(idVerificationSuivant('ver_ope_x1_999', 'ope_x1'), null);
+  assert.equal(idVerificationSuivant('ver_autre', 'ope_x1'), null);
 });

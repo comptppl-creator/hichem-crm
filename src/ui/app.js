@@ -68,6 +68,7 @@ export const SOUS_ROUTES_ADMIN = new Set([
   'reglages/legal', 'reglages/paiements', 'reglages/relances', 'reglages/alertes', 'reglages/assistant',
   'reglages/membres', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle', 'reglages/site_studio',
   'alertes/supervision', 'alertes/a-valider',
+  'reglages/journal',   // LOT 5
   'argent/dollars', 'argent/caisses', 'argent/resultat', 'argent/dollars-achat', 'argent/ajustement',
 ]);
 

@@ -193,16 +193,16 @@ describe('Remboursement d\'avance, montant en lettres, bulletin de paie (navigat
     await contexte.close();
   });
 
-  it('équipe : ne voit ni bouton, ni ligne de remboursement ; aucune écriture possible', async () => {
+  it('équipe (D61) : voit le bouton et les lignes de remboursement (sans « Annuler » : admin seul), aucun bandeau d\'écart', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/clients/cli_gros', titre: 'Fiche client' });
     await page.locator('#fiche-solde').waitFor();
-    assert.equal(await page.locator('#btn-rendre-avance').count(), 0);
-    assert.equal(await page.locator('[id^="h-rmb_"]').count(), 0);
-    assert.equal(await page.getByText('Avance rendue', { exact: false }).count(), 0);
-    await page.evaluate(() => { location.hash = '#/aujourdhui'; });
-    await page.getByRole('heading', { level: 1, name: 'Aujourd’hui' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Rendre l’avance' }).count(), 0);
-    assert.equal((await adminList('remboursements')).length, 4, 'rien n\'a été écrit par l\'équipe');
+    assert.equal(await page.locator('#btn-rendre-avance').count(), 1);
+    const lignes = page.locator('[id^="h-rmb_"]');
+    await lignes.first().waitFor();
+    assert.ok(await lignes.count() >= 1);
+    assert.equal(await page.locator('[id^="h-rmb_"]').getByRole('button', { name: 'Annuler' }).count(), 0);
+    assert.equal(await page.locator('#fiche-ecart').count(), 0);
+    assert.equal((await adminList('remboursements')).length, 4, 'rien n\'a été écrit par la simple consultation');
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

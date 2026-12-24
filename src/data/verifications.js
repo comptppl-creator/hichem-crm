@@ -15,10 +15,12 @@ import { repos } from './repo.js';
 import { sessionRequise, sessionCourante } from './session.js';
 import { versDoc, versFirestore, traduireErreur } from './outils.js';
 import { ErreurMetier } from '../core/erreurs.js';
-import { creerDemandeVerification, validerDemandeVerification, etatDemande, preparerVerificationAuto, sponsorDeOperation, sponsorDeSponsorOuvert } from '../core/verification.js';
+import { creerDemandeVerification, validerDemandeVerification, etatDemande, preparerVerificationAuto, sponsorDeOperation, sponsorDeSponsorOuvert, idVerificationSuivant } from '../core/verification.js';
 
 export const COL_VERIF = 'demandesVerification';
 export const MAX_DEMANDES = 200;
+/** Essais d'identifiant consécutifs quand une demande d'un collègue (illisible pour l'équipe) occupe `ver_{sponsorId}[_{n}]`. */
+export const MAX_ESSAIS_ID = 5;
 
 const filtreAuteur = () => (sessionCourante()?.estAdmin || sessionCourante()?.role === 'assistant' ? [] : [S.where('demandePar', '==', sessionCourante()?.uid ?? '')]);
 
@@ -37,14 +39,23 @@ export async function demanderVerification({ sponsor, client, ciblage, now = Dat
   const { id, doc } = creerDemandeVerification({ sponsor, client, ciblage, uid: s.uid, now, existantes, controleur: 'assistant', executant: s.uid });
   const v = validerDemandeVerification(doc, id, { now });
   if (!v.ok) throw new ErreurMetier('valeur_inconnue', { champ: v.erreurs[0].champ, erreurs: v.erreurs });
-  try {
-    await S.setDoc(S.doc(db, COL_VERIF, id), versFirestore(doc));
-  } catch (e) {
-    // Une demande d'un collègue (que l'équipe ne lit pas) occupe déjà l'identifiant : « déjà demandée », pas une panne.
-    if (String(e?.code ?? '').endsWith('permission-denied')) throw new ErreurMetier('doublon', { sponsorId: sponsor.id, cause: 'permission-denied' });
-    throw traduireErreur(e);
+  // L'équipe ne lit que SES demandes : si une demande d'un collègue occupe déjà l'id, l'écriture est refusée (permission-denied).
+  // Si elle est jugée, la règle autorise l'id suivant `ver_{sponsorId}_{n+1}` : on essaie les suivants (consécutifs, au plus
+  // MAX_ESSAIS_ID au total). Refusé partout = une demande est ACTIVE chez un collègue → « déjà demandée », rien d'écrit.
+  let idCourant = id;
+  for (let essai = 1; ; essai += 1) {
+    try {
+      const v2 = idCourant === id ? v : validerDemandeVerification(doc, idCourant, { now });
+      if (!v2.ok) throw new ErreurMetier('valeur_inconnue', { champ: v2.erreurs[0].champ, erreurs: v2.erreurs });
+      await S.setDoc(S.doc(db, COL_VERIF, idCourant), versFirestore(doc));
+      return { id: idCourant, ...doc };
+    } catch (e) {
+      if (!String(e?.code ?? '').endsWith('permission-denied')) throw (e instanceof ErreurMetier ? e : traduireErreur(e));
+      const suivant = essai < MAX_ESSAIS_ID ? idVerificationSuivant(idCourant, sponsor.id) : null;
+      if (!suivant) throw new ErreurMetier('doublon', { sponsorId: sponsor.id, cause: 'permission-denied' });
+      idCourant = suivant;
+    }
   }
-  return { id, ...doc };
 }
 
 /** Demandes récentes (alertes « À corriger ») : admin = les 200 plus récentes ; équipe = les siennes. Jamais bloquant. */
