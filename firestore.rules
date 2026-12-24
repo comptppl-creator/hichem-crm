@@ -1517,7 +1517,7 @@ service cloud.firestore {
     function cheminVer(id) { return /databases/$(database)/documents/demandesVerification/$(id); }
     function verPrecedenteJugee(sid, n) {
       let pid = n == 2 ? 'ver_' + sid : 'ver_' + sid + '_' + string(n - 1);
-      return exists(cheminVer(pid)) && get(cheminVer(pid)).data.etat in ['verifie', 'ecart'];
+      return exists(cheminVer(pid)) && get(cheminVer(pid)).data.etat in ['verifie', 'ecart', 'valide_apres_correction'];
     }
     function verIdValide(id, sid) {
       let pre = 'ver_' + sid + '_';
@@ -1582,10 +1582,52 @@ service cloud.firestore {
                 && texte(n.get('note', ''), 500))
           );
     }
+    // Contrôle 100 % (lot 7, core/controle-sponsor.js) : demandes qui portent `controleur` ('assistant' ou uid) et `executant`.
+    // Le contrôleur n'est jamais l'exécutant ni le demandeur ; 5 points ; anomalie → correction → revérification.
+    // Sans `controleur`, ou confiée à 'assistant' : la réponse D57 (verMaj, 3 critères) reste permise à l'assistante.
+    function ctlCriteres(c, ok) {
+      return c is map && c.keys().hasOnly(['statut', 'budget', 'dates', 'ciblage', 'plateforme'])
+          && c.keys().hasAll(['statut', 'budget', 'dates', 'ciblage', 'plateforme'])
+          && c.statut.ok is bool && c.budget.ok is bool && c.dates.ok is bool && c.ciblage.ok is bool && c.plateforme.ok is bool
+          && (c.statut.ok && c.budget.ok && c.dates.ok && c.ciblage.ok && c.plateforme.ok) == ok;
+    }
+    function ctlVerdict(n, a) {
+      return changes().hasOnly(['etat', 'verifieLe', 'verifiePar', 'criteres', 'verdict', 'note'])
+          && ms(n.verifieLe) && n.verifiePar == request.auth.uid && texte(n.note, 500)
+          && (n.etat == 'ecart'
+                ? (n.verdict == 'a_corriger' && n.note.size() > 0 && ctlCriteres(n.criteres, false))
+                : (n.etat == (a.etat == 'a_reverifier' ? 'valide_apres_correction' : 'verifie')
+                    && n.verdict == 'ok' && ctlCriteres(n.criteres, true)));
+    }
+    function ctlMaj(role, n, a) {
+      let moi = request.auth.uid;
+      let ctl = a.get('controleur', '');
+      let exec = a.get('executant', '');
+      let controle = ctl == 'assistant' ? role == 'assistant'
+          : (role in ['admin', 'equipe'] && ctl == moi && moi != exec && moi != a.demandePar);
+      return ctl != '' && (
+        (controle && (
+          (a.etat == 'en_attente' && n.etat == 'en_cours' && changes().hasOnly(['etat', 'priseEnChargeLe']) && ms(n.priseEnChargeLe))
+          || (a.etat == 'en_cours' && n.etat == 'en_attente' && changes().hasOnly(['etat']))
+          || (a.etat in ['en_attente', 'en_cours', 'a_reverifier'] && ctlVerdict(n, a))
+          || (a.etat == 'ecart' && n.etat == 'correction_demandee' && changes().hasOnly(['etat', 'consigne', 'correctionDemandeeLe'])
+              && texteRequis(n.consigne, 500) && ms(n.correctionDemandeeLe))
+        ))
+        || (a.etat == 'correction_demandee' && n.etat == 'a_reverifier' && role in ['admin', 'equipe']
+            && (moi == exec || moi == a.demandePar) && changes().hasOnly(['etat', 'corrigeLe']) && ms(n.corrigeLe))
+        || (role == 'admin' && !(a.etat in ['verifie', 'valide_apres_correction']) && changes().hasOnly(['controleur'])
+            && (n.controleur == 'assistant'
+                || (n.controleur != exec && n.controleur != a.demandePar
+                    && get(cheminUser(n.controleur)).data.actif == true
+                    && get(cheminUser(n.controleur)).data.role in ['admin', 'equipe'])))
+      );
+    }
     match /demandesVerification/{id} {
-      allow get, list: if estAdmin() || estAssistant() || (estEquipe() && resource.data.get('demandePar', '') == request.auth.uid);
+      allow get, list: if estAdmin() || estAssistant() || (estEquipe() && (resource.data.get('demandePar', '') == request.auth.uid
+                                        || resource.data.get('controleur', '') == request.auth.uid));
       allow create: if estEquipe() && verCreation(id, nouv());
-      allow update: if verMaj(roleActif(), nouv(), anc());
+      allow update: if (anc().get('controleur', '') in ['', 'assistant'] && verMaj(roleActif(), nouv(), anc()))
+                    || ctlMaj(roleActif(), nouv(), anc());
       allow delete: if false;
     }
 
