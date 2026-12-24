@@ -1,0 +1,98 @@
+// Planning de l'équipe de jour (lot de janvier). Logique pure : aucun DOM, aucun réseau, aucune horloge, aucun nom
+// (les personnes sont des uid passés en paramètre) ; les arguments ne sont pas modifiés. Aucun pointage.
+//
+//  - Semaine du dimanche au samedi.
+//  - Rotation sur 3 semaines entre 3 personnes : chaque semaine, une au contrôle et deux en relation client ; premier
+//    cycle le dimanche 03/01/2027 (rotation[0] au contrôle, puis rotation[1], puis rotation[2]). La 4e est en production.
+//  - Repos : le vendredi, un samedi sur deux (dont le 26/12/2026) et les jours fériés saisis par l'admin (vide par défaut).
+//  - Réaffectation ponctuelle {jour, uid, poste} : elle l'emporte sur la rotation et sur le repos.
+import { ajouterJours, bornesSemaine, estJour, joursEntre } from './dates.js';
+import { ErreurMetier } from './erreurs.js';
+
+export const POSTES = Object.freeze(['relation_client', 'controle', 'production', 'repos']);
+export const PREMIER_CYCLE = '2027-01-03';
+export const SAMEDI_DE_REPOS = '2026-12-26';
+
+const VENDREDI = 5;
+const SAMEDI = 6;
+const TAILLE_ROTATION = 3;
+
+function exigerJour(jour) {
+  if (!estJour(jour)) throw new ErreurMetier('date_invalide', { jour });
+}
+
+const jourSemaine = (jour) => joursEntre(bornesSemaine(jour).du, jour); // 0 = dimanche
+
+/** null (jour travaillé) | 'ferie' | 'vendredi' | 'samedi'. */
+export function motifRepos(jour, feries = []) {
+  exigerJour(jour);
+  feries.forEach(exigerJour);
+  if (feries.includes(jour)) return 'ferie';
+  const n = jourSemaine(jour);
+  if (n === VENDREDI) return 'vendredi';
+  if (n === SAMEDI && joursEntre(SAMEDI_DE_REPOS, jour) % 14 === 0) return 'samedi';
+  return null;
+}
+
+/** uid au contrôle la semaine du `jour`, ou null avant le premier cycle. */
+export function controleurSemaine(rotation, jour) {
+  exigerJour(jour);
+  const semaines = joursEntre(PREMIER_CYCLE, bornesSemaine(jour).du) / 7;
+  return semaines < 0 ? null : rotation[semaines % TAILLE_ROTATION];
+}
+
+function exigerEquipe(rotation, production) {
+  const uidValide = (u) => typeof u === 'string' && u !== '';
+  if (!Array.isArray(rotation) || rotation.length !== TAILLE_ROTATION || !rotation.every(uidValide)) {
+    throw new ErreurMetier('requis', { champ: 'rotation' });
+  }
+  if (!uidValide(production)) throw new ErreurMetier('requis', { champ: 'production' });
+  const equipe = [...rotation, production];
+  if (new Set(equipe).size !== equipe.length) throw new ErreurMetier('doublon', { champ: 'uid' });
+  return equipe;
+}
+
+/** Map « jour|uid » → poste. */
+function indexerReaffectations(reaffectations, equipe) {
+  const index = new Map();
+  for (const { jour, uid, poste } of reaffectations) {
+    exigerJour(jour);
+    if (!equipe.includes(uid)) throw new ErreurMetier('valeur_inconnue', { champ: 'uid' });
+    if (!POSTES.includes(poste)) throw new ErreurMetier('valeur_inconnue', { champ: 'poste' });
+    const cle = `${jour}|${uid}`;
+    if (index.has(cle)) throw new ErreurMetier('doublon', { champ: 'reaffectation', jour });
+    index.set(cle, poste);
+  }
+  return index;
+}
+
+/**
+ * Semaine qui contient `jour`. `rotation` = 3 uid dans l'ordre du contrôle, `production` = le 4e uid,
+ * `feries` = ['AAAA-MM-JJ'], `reaffectations` = [{jour, uid, poste}].
+ * → { du, au, jours: [{ jour, repos, affectations: { uid: { poste, reaffecte } } }] } (poste null = pas encore planifié).
+ */
+export function planningSemaine({ jour, rotation, production, feries = [], reaffectations = [] } = {}) {
+  exigerJour(jour);
+  const equipe = exigerEquipe(rotation, production);
+  const changements = indexerReaffectations(reaffectations, equipe);
+  const { du, au } = bornesSemaine(jour);
+  const controleur = controleurSemaine(rotation, du);
+
+  const posteHabituel = (uid, repos) => {
+    if (repos) return 'repos';
+    if (uid === production) return 'production';
+    if (controleur === null) return null;
+    return uid === controleur ? 'controle' : 'relation_client';
+  };
+
+  const jours = Array.from({ length: 7 }, (_, i) => {
+    const d = ajouterJours(du, i);
+    const repos = motifRepos(d, feries);
+    const affectations = Object.fromEntries(equipe.map((uid) => {
+      const change = changements.get(`${d}|${uid}`);
+      return [uid, { poste: change ?? posteHabituel(uid, repos), reaffecte: change !== undefined }];
+    }));
+    return { jour: d, repos, affectations };
+  });
+  return { du, au, jours };
+}
