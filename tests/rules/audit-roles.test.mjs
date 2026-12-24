@@ -4,7 +4,9 @@ import { writeBatch } from 'firebase/firestore';
 import {
   env, U, NOW, TODAY, jourDe, nid, seed, meta, maj, ok, ko, creer, modifier, db, doc,
   collection, getDocs, lire, query, where, deleteDoc,
+  sans,
 } from './helpers.mjs';
+import { serverTimestamp } from 'firebase/firestore';
 import * as F from './fabriques.mjs';
 
 await env();
@@ -207,4 +209,25 @@ test('rapport de service à l’aveugle : l’équipe n’écrit ni solde théor
   await ko(creer(U.douaa, id, F.service(U.douaa, 'douaa', { ecart: { liquideDzd: 0, baridimobDzd: null } })));
   await ok(creer(U.douaa, id, F.service(U.douaa, 'douaa')));
   await ko(modifier(U.douaa, id, { ecart: { liquideDzd: 5, baridimobDzd: null }, ...maj(U.douaa) }));
+});
+
+test('journal : l’équipe écrit avec l’heure du serveur, jamais une heure de poste dans le futur', async () => {
+  await ko(creer(U.douaa, `journal/${nid('jrn')}`, sans(F.journal(U.douaa), 'recuLe')));
+  await ko(creer(U.douaa, `journal/${nid('jrn')}`, F.journal(U.douaa, { recuLe: new Date(0) })));
+  await ko(creer(U.douaa, `journal/${nid('jrn')}`, F.journal(U.douaa, { ts: NOW + 2 * 86400000 })));
+  await ok(creer(U.douaa, `journal/${nid('jrn')}`, F.journal(U.douaa)));
+});
+
+test('fiche du jour : une heure cochée n’est pas réécrite et ne peut pas être dans le futur', async () => {
+  const id = `fichesJour/${TODAY}_${U.douaa}`;
+  const e = await env();
+  await e.withSecurityRulesDisabled(async (c) => { await deleteDoc(doc(c.firestore(), id)); });
+  const t = Date.now();
+  const f = (faits) => ({ jour: TODAY, uid: U.douaa, faits, note: '', majLe: serverTimestamp() });
+  await ko(creer(U.douaa, id, f({ messages: t + 2 * 3600000 })));
+  await ko(creer(U.douaa, id, f({ messages: t - 3 * 86400000 })));
+  await ok(creer(U.douaa, id, f({ messages: t })));
+  await ko(creer(U.douaa, id, f({ messages: t - 1000 })));
+  await ok(creer(U.douaa, id, f({ messages: t, story: t })));
+  await ok(creer(U.douaa, id, f({ story: t })));
 });

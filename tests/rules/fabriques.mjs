@@ -1,3 +1,4 @@
+import { serverTimestamp } from 'firebase/firestore';
 // Documents valides par collection (schéma ARCHITECTURE.md §3), construits pour un uid.
 import { NOW, TODAY, jourDe, meta } from './helpers.mjs';
 
@@ -102,7 +103,7 @@ export const avanceSalaire = (uid, over = {}) => ({
 export const paieMois = (uid, over = {}) => ({ figeLe: NOW, figePar: uid, lignes: {}, ...over });
 
 export const journal = (uid, over = {}) => ({
-  ts: NOW, uid, action: 'operation.creer', col: 'operations', refId: 'ope_1', details: {}, ...over,
+  ts: NOW, uid, action: 'operation.creer', col: 'operations', refId: 'ope_1', details: {}, recuLe: serverTimestamp(), ...over,
 });
 
 export const importRapport = (uid, over = {}) => ({

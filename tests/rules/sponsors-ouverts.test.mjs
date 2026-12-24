@@ -4,6 +4,7 @@
 //  - `math.abs` sur un produit entier × flottant (cohérence dzd) ;
 //  - nombre d'accès get()/exists() : transaction de 60 créations de lignes + client + journal, et clôture
 //    (batch opération + sponsor) avec getAfter.
+import { serverTimestamp } from 'firebase/firestore';
 import { test } from 'node:test';
 import { runTransaction, writeBatch } from 'firebase/firestore';
 import {
@@ -246,7 +247,7 @@ test('CHARGE — transaction de 60 créations de lignes + client + journal : aut
     const cl = await tx.get(doc(d, 'clients', cid));
     for (const j of jours) tx.set(doc(d, 'lignesSponsorOuvert', `${sid}_${j}`), ligneDoc(U.douaa, sid, cid, j));
     tx.update(doc(d, 'clients', cid), { soldeDzd: (cl.data().soldeDzd ?? 0) + 60 * 3570, detteDepuis: TODAY, ...maj(U.douaa) });
-    tx.set(doc(d, 'journal', nid('jrn')), { ts: Date.now(), uid: U.douaa, action: 'sponsor_ouvert.lignes', col: 'sponsorsOuverts', refId: sid, details: { n: 60 } });
+    tx.set(doc(d, 'journal', nid('jrn')), { ts: Date.now(), uid: U.douaa, action: 'sponsor_ouvert.lignes', col: 'sponsorsOuverts', refId: sid, details: { n: 60 }, recuLe: serverTimestamp() });
   }));
   const c = await lireSansRegles(`clients/${cid}`);
   if (c.soldeDzd !== 214200) throw new Error(`solde ${c.soldeDzd}`);

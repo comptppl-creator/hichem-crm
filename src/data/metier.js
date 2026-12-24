@@ -132,9 +132,10 @@ function resume(details) {
 export function journaliser(tx, action, col, refId, details = {}) {
   const s = sessionRequise();
   noterSaisie(action);
-  tx.set(ref('journal', nouvelId('jrn')), versFirestore({
-    ts: Date.now(), uid: s.uid, action, col, refId, details: resume(details),
-  }));
+  tx.set(ref('journal', nouvelId('jrn')), {
+    ...versFirestore({ ts: Date.now(), uid: s.uid, action, col, refId, details: resume(details) }),
+    recuLe: S.serverTimestamp(),
+  });
 }
 
 /** Applique une variation de dette au client (cache de solde, §6.1). */
