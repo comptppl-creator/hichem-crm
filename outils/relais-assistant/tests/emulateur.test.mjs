@@ -133,6 +133,19 @@ test('reprise au démarrage : une demande restée « en cours » est reprise ; u
   await etatEst('verifie', 'demandesVerification/ver_ope_3');
   assert.equal((await lire('demandesVerification/ver_ope_2')).etat, 'en_cours');
 });
+test('reprise en marche : une demande restée « en cours » (coupure réseau) est reprise sans redémarrer', async () => {
+  await vider(); jouer();
+  await lancer({ repriseMs: 200 });
+  writeFileSync(join(dossier, 'en-cours.json'), '["ver_ope_1"]');
+  await semer(CHEMIN, { ...DEMANDE, etat: 'en_cours', priseEnChargeLe: Date.now() });
+  await etatEst('verifie');
+});
+test('reprise : une vieille « en cours » confiée à un contrôleur humain lui reste', async () => {
+  await vider(); jouer();
+  await semer(CHEMIN, { ...DEMANDE, controleur: 'u_controleur', executant: 'u_equipe', etat: 'en_cours', priseEnChargeLe: Date.now() - 3_600_000 });
+  await lancer();
+  assert.equal((await lire(CHEMIN)).etat, 'en_cours');
+});
 test('arrêt pendant une vérification : la demande revient en attente', async () => {
   await vider(); jouer({ attendreMs: 20_000 });
   await semer(CHEMIN, DEMANDE);
