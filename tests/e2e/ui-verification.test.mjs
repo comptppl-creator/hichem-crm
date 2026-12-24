@@ -174,7 +174,7 @@ describe('Ciblage attendu + demande de vérification (navigateur + émulateurs)'
     await o.contexte.close();
   });
 
-  it('réponse « écart » : alerte « À corriger » (auteur + admin, pas un autre), détail par critère, « Redemander » → nouvelle demande ver_…_2, alerte effacée', async () => {
+  it('réponse « écart » : alerte « À corriger » (auteur + admin, pas un autre), détail par critère, pas de « Redemander » ; alerte effacée après validation de la correction', async () => {
     let { page, contexte } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/clients/cli_a', titre: 'Fiche client' });
     await ouvrirDetail(page, 'ope_2');
     await dlg(page).locator('#btn-verification').click();
@@ -197,19 +197,15 @@ describe('Ciblage attendu + demande de vérification (navigateur + émulateurs)'
     assert.match(await dlg(page).locator('#ver-ecart-budget').textContent(), /CRM : .*100.* · plateforme : .*120/);
     assert.match(await dlg(page).locator('#ver-ecart-ciblage').textContent(), /genre femmes attendu, tous réel/);
     assert.equal(await dlg(page).locator('#ver-ecart-dates').count(), 0, 'seuls les critères en écart sont détaillés');
-    assert.equal(await dlg(page).locator('#btn-verification').textContent(), 'Redemander la vérification');
-    assert.equal(await dlg(page).locator('#btn-verification').isDisabled(), false);
-    await dlg(page).locator('#btn-verification').click();
-    await dlg(page).getByRole('button', { name: 'Envoyer la demande' }).click();
-    await fermee(page);
+    // Lot 7 : l'anomalie reste ouverte jusqu'à la validation après correction, une nouvelle demande ne l'efface pas.
+    assert.equal(await dlg(page).locator('#btn-verification').isDisabled(), true);
+    assert.match(await dlg(page).textContent(), /Anomalie à corriger/);
     await contexte.close();
-    const d2 = await adminGet('demandesVerification/ver_ope_2_2');
-    assert.equal(d2.etat, 'en_attente');
-    assert.equal((await adminGet('demandesVerification/ver_ope_2')).etat, 'ecart', 'le verdict précédent est conservé (rien n\'est écrasé)');
+    await repondre('demandesVerification/ver_ope_2', { etat: 'valide_apres_correction', criteres: CRIT_OK, verdict: 'ok' });
     const o = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/alertes', titre: 'Alertes et suivi' });
     await o.page.locator('#filtre-source').selectOption('auto');
     await o.page.getByText('Ciblage attendu manquant : Client Beta').first().waitFor();
-    assert.equal(await o.page.getByText('À corriger : 3amo Lahcen (Meta)').count(), 0, 'redemandée : l\'alerte disparaît');
+    assert.equal(await o.page.getByText('À corriger : 3amo Lahcen (Meta)').count(), 0, 'corrigée et validée : l\'alerte disparaît');
     await o.contexte.close();
   });
 

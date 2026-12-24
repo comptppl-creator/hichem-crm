@@ -83,7 +83,9 @@ export function etatDemande(demandes, sponsorId) {
   const derniere = derniereDemande(demandes, sponsorId);
   if (!derniere) return { peutDemander: true, motif: null, etat: null, id: idVerification(sponsorId, 1), n: 1, derniere: null };
   const n = numeroDe(derniere.id, sponsorId) ?? 1;
-  if (estActive(derniere)) return { peutDemander: false, motif: 'deja_demandee', etat: derniere.etat, id: null, n, derniere };
+  // Lot 7 : une anomalie d'une entrée CONTRÔLÉE reste ouverte (correction puis revérification) : une nouvelle demande ne
+  // l'efface pas. Sans `controleur` (demandes D57 d'avant), l'écart reste un verdict définitif.
+  if (estActive(derniere) || (derniere.etat === 'ecart' && derniere.controleur)) return { peutDemander: false, motif: 'deja_demandee', etat: derniere.etat, id: null, n, derniere };
   return { peutDemander: true, motif: null, etat: derniere.etat, id: idVerification(sponsorId, n + 1), n: n + 1, derniere };
 }
 
