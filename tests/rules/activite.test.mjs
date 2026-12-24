@@ -7,7 +7,7 @@ import { serverTimestamp } from 'firebase/firestore';
 await env();
 const chemin = (uid, jour = TODAY) => `activiteJour/${uid}_${jour}`;
 const doc = (uid, over = {}) => ({ uid, jour: TODAY, premiereLe: serverTimestamp(), derniereLe: serverTimestamp(), actifMin: 0, saisies: 0, ...over });
-const semer = (uid, over = {}) => seed(chemin(uid), { uid, jour: TODAY, premiereLe: new Date(), derniereLe: new Date(), actifMin: 10, saisies: 5, ...over });
+const semer = (uid, over = {}) => seed(chemin(uid), { uid, jour: TODAY, premiereLe: new Date(Date.now() - 3 * 3_600_000), derniereLe: new Date(), actifMin: 10, saisies: 5, ...over });
 
 test('création : un employé, pour lui, aujourd\'hui, actif à 0', async () => {
   await ok(creer(U.douaa, chemin(U.douaa), doc(U.douaa, { saisies: 3 })));
@@ -41,4 +41,10 @@ test('lecture : soi, admin, assistant ; pas un collègue ; liste admin / assista
   }
   await ko(getDocs(query(collection(await db(U.partage), 'activiteJour'), where('jour', '==', TODAY))));
   for (const r of ROLES) await ko(supprimer(ROLE_UID[r], chemin(U.partage)));
+});
+
+test('temps actif : jamais plus que le temps écoulé depuis la première saisie (marge de 10 min)', async () => {
+  await semer(U.douaa, { premiereLe: new Date(), actifMin: 8 });
+  await ko(modifier(U.douaa, chemin(U.douaa), { actifMin: 14, derniereLe: serverTimestamp() }));
+  await ok(modifier(U.douaa, chemin(U.douaa), { actifMin: 10, derniereLe: serverTimestamp() }));
 });

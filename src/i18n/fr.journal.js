@@ -8,7 +8,7 @@ export default {
   'journal.nature.montant': 'Montants', 'journal.nature.statut': 'Statuts',
   'journal.op.creation': 'Création', 'journal.op.modification': 'Modification', 'journal.op.suppression': 'Suppression',
   'journal.liste': 'Modifications', 'journal.vide': 'Aucune modification avec ces filtres.', 'journal.plus': 'Voir plus anciens',
-  'journal.lus': '{n} modification(s) affichée(s)', 'journal.fleche': '→', 'journal.oui': 'oui', 'journal.non': 'non', 'journal.inconnu': 'Compte inconnu',
+  'journal.lus': '{n} modification(s) affichée(s)', 'journal.fleche': '→', 'journal.oui': 'oui', 'journal.non': 'non', 'journal.inconnu': 'Compte inconnu', 'journal.recu': 'reçu par le serveur le {quand}',
   'journal.col.clients': 'Client', 'journal.col.operations': 'Sponsoring', 'journal.col.encaissements': 'Encaissement',
   'journal.col.ventes': 'Vente', 'journal.col.depenses': 'Dépense', 'journal.col.achatsUsd': 'Achat de dollars',
   'journal.col.mouvementsCaisse': 'Mouvement de caisse', 'journal.col.remboursements': 'Remboursement',

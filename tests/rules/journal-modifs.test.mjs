@@ -1,5 +1,6 @@
 // Lot 5 — entrées « valeurs » du journal : ajout seul, lecture admin, forme contrôlée.
 import { test } from 'node:test';
+import { serverTimestamp } from 'firebase/firestore';
 import { U, ok, ko, creer, modifier, lire, supprimer, nid, seed, env, NOW } from './helpers.mjs';
 
 await env();
@@ -7,7 +8,7 @@ await env();
 const P = () => `journal/${nid('jrn')}`;
 const entree = (uid, over = {}) => ({
   ts: NOW, uid, action: 'valeurs', col: 'ventes', refId: 'v1', details: { op: 'modification' },
-  changements: [{ champ: 'prixDzd', avant: 1, apres: 2 }], ...over,
+  changements: [{ champ: 'prixDzd', avant: 1, apres: 2 }], recuLe: serverTimestamp(), ...over,
 });
 
 test('création par l’équipe et l’admin, en son propre nom seulement', async () => {

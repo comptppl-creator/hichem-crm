@@ -8,7 +8,7 @@ import { nouvelId } from '../core/ids.js';
 import { consigner, observer, appliquerPatch, natureDe } from '../core/journal-modifs.js';
 import { lecteurFirestore } from './pagination-curseur.js';
 
-const ecrire = (entree) => S.setDoc(S.doc(db, 'journal', nouvelId('jrn')), versFirestore(entree));
+const ecrire = (entree) => S.setDoc(S.doc(db, 'journal', nouvelId('jrn')), { ...versFirestore(entree), recuLe: S.serverTimestamp() });
 
 /** Consigne des écritures [{col, id, avant, apres}]. Ne lève jamais. */
 export async function consignerEcritures(ecritures) {
