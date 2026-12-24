@@ -515,7 +515,8 @@ function formulaireDepense(R) {
 }
 
 async function annulerDepense(R, x) {
-  const ok = await R.ctx.confirmer(t('argent.depenses.annuler_confirmer', { libelle: x.libelle || libCategorie(x.categorie), montant: iso(formatDzd(x.montantDzd)) }),
+  const cle = x.categorie === 'avance_salaire' && x.avanceId ? 'argent.depenses.annuler_avance_confirmer' : 'argent.depenses.annuler_confirmer';
+  const ok = await R.ctx.confirmer(t(cle, { libelle: x.libelle || libCategorie(x.categorie), montant: iso(formatDzd(x.montantDzd)) }),
     { titre: t('argent.annuler'), ok: t('argent.annuler_oui'), annuler: t('argent.garder'), danger: true });
   if (!ok) return;
   try {

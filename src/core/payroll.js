@@ -52,7 +52,12 @@ function statutPaie(net, paye, reste) {
   return 'solde';
 }
 
-export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses = [], absences = [], avances = [] } = {}) {
+/**
+ * `avanceReporteeDzd` : reste d'avance non retenu les mois précédents (champ `avanceResteDzd` de la paie du mois précédent,
+ * figée). La retenue du mois = échéance + report, plafonnée à ce que la paie peut absorber ; le surplus n'est jamais perdu :
+ * il ressort en `avanceResteDzd` (à reporter sur le mois suivant).
+ */
+export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses = [], absences = [], avances = [], avanceReporteeDzd = 0 } = {}) {
   const base = Math.max(0, entier(salaireBaseDzd));
   const primeEquipe = Math.max(0, entier(primeEquipeDzd));
   const primesManuelles = depensesDe(depenses, employeId, mois)
@@ -61,10 +66,14 @@ export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, dep
   const paye = totalPaye(depenses, employeId, mois);
   const joursAbsence = joursAbsenceNonJustifies(absences, employeId, mois);
   const retenueAbsence = arrondi(base * joursAbsence / JOURS_PAIE);
-  const retenueAvances = (avances ?? [])
+  const echeance = (avances ?? [])
     .filter((a) => a && a.employeId === employeId)
     .reduce((t, a) => t + retenueAvance(a, mois), 0);
+  const reportee = Math.max(0, entier(avanceReporteeDzd));
   const brut = base + primeEquipe + primesManuelles;
+  const dues = echeance + reportee;
+  const retenueAvances = Math.min(dues, Math.max(0, brut - retenueAbsence));
+  const avanceReste = dues - retenueAvances;
   const net = Math.max(0, brut - retenueAbsence - retenueAvances);
   const reste = net - paye;
   return {
@@ -75,6 +84,9 @@ export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, dep
     joursAbsence,
     retenueAbsenceDzd: retenueAbsence,
     retenueAvancesDzd: retenueAvances,
+    avanceEcheanceDzd: echeance,
+    avanceReporteeDzd: reportee,
+    avanceResteDzd: avanceReste,
     brutDzd: brut,
     netDzd: net,
     payeDzd: paye,

@@ -195,6 +195,8 @@ export default {
   'equipe.paie.primes_manuelles': 'المكافآت المدفوعة',
   'equipe.paie.absences': 'غيابات غير مبررة ({n} يوم)',
   'equipe.paie.retenue_avances': 'خصم السلفات',
+  'equipe.paie.avance_reportee': 'سلفة مرحَّلة من الشهر السابق',
+  'equipe.paie.avance_reste': 'باقي السلفة المرحَّل إلى الشهر التالي',
   'equipe.paie.brut': 'المجموع قبل الخصم',
   'equipe.paie.net': 'الصافي المستحق',
   'equipe.paie.paye': 'المدفوع',

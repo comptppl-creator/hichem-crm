@@ -223,6 +223,11 @@ service cloud.firestore {
           && c.placements.toSet().size() == c.placements.size()
           && texte(c.get('note', ''), 200);
     }
+    // Ciblage attendu (D56) : validé SEULEMENT sur les chemins légers (budget d'expressions) ; le chemin complet et la création
+    // l'interdisent (cf. clients ci-dessous), le document stocké reste donc valide par construction.
+    function clientCiblageOk(d) {
+      return !d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu);
+    }
     function clientExtrasValides(d) {
       return (!d.keys().hasAny(['pixel']) || texte(d.pixel, 64))
           && (!d.keys().hasAny(['siteWeb']) || lienHttpsOuVide(d.siteWeb))
@@ -230,7 +235,9 @@ service cloud.firestore {
               || (d.plateformesVoulues is list && d.plateformesVoulues.size() <= 4
                   && d.plateformesVoulues.toSet().hasOnly(['instagram', 'facebook', 'whatsapp', 'tiktok'])
                   && d.plateformesVoulues.toSet().size() == d.plateformesVoulues.size()))
-          && (!d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu));
+          // D59 : alias de fusion (facultatifs ; posés par l'admin seul, chemin léger plus bas)
+          && (!d.keys().hasAny(['fusionneDans']) || d.fusionneDans == null || texteRequis(d.fusionneDans, 128))
+          && (!d.keys().hasAny(['fusionneLe']) || d.fusionneLe == null || ms(d.fusionneLe));
     }
     function clientValide(d) {
       return texteRequis(d.nom, 80) && texte(d.nomRecherche, 80)
@@ -251,15 +258,22 @@ service cloud.firestore {
       // D38 : `pages` ne se pose PAS à la création (comme le lien de campagne, lot 23 : la création évalue déjà ~700 expressions
       // de règles sur 1000) mais par modification, sur le chemin léger ci-dessous.
       allow create: if estEquipe() && sourceValide() && clientValide(nouv()) && metaCreationSelonSource()
-                    && !nouv().keys().hasAny(['pages'])
+                    && !nouv().keys().hasAny(['pages', 'fusionneDans', 'fusionneLe', 'ciblageAttendu'])
                     && (estAdmin() || (nouv().soldeOuvertureDzd == 0 && nouv().soldeDzd == 0));
       // Chemin léger « fiche client » (D38) : modification des SEULS champs pages / pixel / siteWeb / plateformesVoulues (le
       // document stocké est valide par construction : on ne revalide que ce qui change) — 20 entrées tiennent dans le budget.
       allow update: if estEquipe() && changes().hasOnly(['pages', 'pixel', 'siteWeb', 'plateformesVoulues', 'ciblageAttendu', 'updatedAt', 'updatedBy'])
-                    && metaMaj() && clientExtrasValides(nouv())
+                    && metaMaj() && clientExtrasValides(nouv()) && clientCiblageOk(nouv())
                     && (!nouv().keys().hasAny(['pages']) || !changes().hasAny(['pages']) || pagesListeValide(nouv().pages));
+      // D59 « Fusion de doublons » (non destructive) : l'ADMIN SEUL archive un client avec un alias (`fusionneDans`, `fusionneLe`) ou le
+      // défusionne (alias retiré). Aucun solde, aucune opération n'est touché. Chemin léger : seuls ces 3 champs + updatedAt/By changent.
+      allow update: if estAdmin() && changes().hasOnly(['archive', 'fusionneDans', 'fusionneLe', 'updatedAt', 'updatedBy'])
+                    && metaMaj() && nouv().archive is bool && clientExtrasValides(nouv())
+                    && (nouv().get('fusionneDans', null) == null || (nouv().fusionneDans != id && nouv().get('fusionneLe', null) != null))
+                    && (nouv().get('fusionneDans', null) != null || nouv().get('fusionneLe', null) == null);
       // Le solde (cache) est mis à jour par les transactions métier ; le solde d'ouverture est admin.
-      allow update: if estEquipe() && clientValide(nouv()) && metaMaj() && !changes().hasAny(['pages'])
+      // D59 : l'alias de fusion ne se pose JAMAIS par ce chemin (admin : chemin léger ci-dessus).
+      allow update: if estEquipe() && clientValide(nouv()) && metaMaj() && !changes().hasAny(['pages', 'fusionneDans', 'fusionneLe', 'ciblageAttendu'])
                     && (estAdmin() || inchanges(['soldeOuvertureDzd']));
       allow delete: if estAdmin();
     }
@@ -818,7 +832,6 @@ service cloud.firestore {
     function soValide(d) {
       let champs = CHAMPS_SO();
       return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['campagne', 'pageId', 'ciblageAttendu']))
-          && (!d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu))   // D56
           && texte(d.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF (≤ 120)
           && texte(d.get('pageId', ''), 80)   // D45/D47 : clé de page « plateforme:pageId » (≤ 80) ou ancien pageId, FACULTATIVE
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
@@ -884,6 +897,7 @@ service cloud.firestore {
     match /sponsorsOuverts/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && soValide(nouv()) && metaCreation()
+                    && (!nouv().keys().hasAny(['ciblageAttendu']) || nouv().ciblageAttendu == null || ciblageValide(nouv().ciblageAttendu))   // D56 : à la création seulement
                     && nouv().enregistrePar == request.auth.uid
                     && nouv().statut == 'actif' && nouv().fin == null
                     && nouv().arreteLe == null && nouv().arreteJour == null && nouv().arreteParUid == null
@@ -1469,8 +1483,14 @@ service cloud.firestore {
           ? exists(cheminOp(d.sponsorId)) && get(cheminOp(d.sponsorId)).data.clientId == d.clientId
           : exists(cheminSo(d.sponsorId)) && get(cheminSo(d.sponsorId)).data.clientId == d.clientId;
     }
+    // D58 : `controleur` ('assistant' par défaut, ou l'uid d'un contrôleur humain) et `executant` (uid de l'auteur du lancement) sont
+    // FACULTATIFS (la demande manuelle d'avant reste valide) ; un contrôleur humain ne peut jamais être l'exécutant.
+    function verControle(d) {
+      return (!d.keys().hasAny(['controleur']) || (texteRequis(d.controleur, 128) && (d.controleur == 'assistant' || d.controleur != d.get('executant', ''))))
+          && (!d.keys().hasAny(['executant']) || texteRequis(d.executant, 128));
+    }
     function verCreation(id, d) {
-      return d.keys().hasOnly(CHAMPS_VER_OBLIG().concat(['compteId', 'pageId', 'budgetCrmUsdCents']))
+      return d.keys().hasOnly(CHAMPS_VER_OBLIG().concat(['compteId', 'pageId', 'budgetCrmUsdCents', 'controleur', 'executant']))
           && d.keys().hasAll(CHAMPS_VER_OBLIG())
           && d.sponsorId is string && d.sponsorId.matches('^[A-Za-z0-9_.:-]{1,100}$')
           && d.type in ['operation', 'sponsorOuvert']
@@ -1478,6 +1498,7 @@ service cloud.firestore {
           && d.plateforme in ['meta', 'tiktok']
           && texte(d.get('compteId', ''), 64) && texte(d.get('pageId', ''), 80)
           && (!d.keys().hasAny(['budgetCrmUsdCents']) || entierPos(d.budgetCrmUsdCents))
+          && verControle(d)
           && estJour(d.dateDebut) && (d.dateFin == null || estJour(d.dateFin))
           && verCiblageDemande(d.ciblageAttendu)
           && d.etat == 'en_attente' && d.source == 'crm'

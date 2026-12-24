@@ -202,6 +202,8 @@ export default {
   'equipe.paie.primes_manuelles': 'Primes versées',
   'equipe.paie.absences': 'Absences non justifiées ({n} j)',
   'equipe.paie.retenue_avances': 'Retenue d’avances',
+  'equipe.paie.avance_reportee': 'Avance reportée du mois précédent',
+  'equipe.paie.avance_reste': 'Reste d’avance reporté au mois suivant',
   'equipe.paie.brut': 'Total avant retenues',
   'equipe.paie.net': 'Net à payer',
   'equipe.paie.paye': 'Déjà payé',
