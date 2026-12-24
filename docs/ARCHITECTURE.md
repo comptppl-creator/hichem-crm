@@ -2337,3 +2337,16 @@ Dans le formulaire de **rendez-vous** et de **shooting** (Clients › Studio) : 
 
 ### Tests
 Unit `fusion-clients.test.js` (17 : alias, cycles, chaînes, soldes avant / après dont l'exhaustif des signes, défusion exacte, dettes / relances via la cible, recherche, détection, validation, flux fusionnés) ; règles `fusion-clients.test.mjs` (6) ; e2e `ui-fusion-clients.test.mjs` (6 : accès équipe, détection + fusion sans rien réécrire + fiche / dettes / défusion, groupe téléphone + « Fusions faites », RDV et shooting avec « Nouveau client », arabe).
+
+## 52. Compteurs d'activité légers, tableau de bord du dirigeant, relais PC de vérification (décision D62)
+
+### 52.1 Compteurs d'activité
+- `activiteJour/{uid}_{AAAA-MM-JJ}` : `{uid, jour, premiereLe, derniereLe (horodatages serveur), actifMin, saisies}`. **Aucun nom, aucune page, aucune frappe.** Rôle `equipe` seulement (ni admin ni assistante). Modules `core/activite.js`, `data/activite.js`.
+- Temps actif = intervalles ≤ 5 min entre deux clics / touches ; écriture au premier geste puis au plus toutes les 5 min (le reste est perdu si l'onglet se ferme). « Saisies » = actions écrites au journal (hors génération / clôture automatiques des sponsors ouverts) ; les écritures non journalisées (relances, comptages, vérifications) ne comptent pas.
+- Règles : l'employé crée / augmente seulement ses compteurs du jour (pas ≤ 6 min et ≤ 200 saisies, jamais à la baisse) ; lecture soi (get), admin, assistante ; jamais de suppression. ⚠ Ce sont des compteurs **indicatifs** envoyés par le navigateur, pas une pointeuse.
+
+### 52.2 Tableau de bord du dirigeant (`#/tableau`, admin, bouton sur l'accueil)
+Lecture seule : sponsors à contrôler (écart de l'assistante, demande sans réponse depuis 2 h, sponsor lancé non vérifié), dossiers en retard (« problème », en attente depuis plus de 24 h), clôture de caisse du jour + écarts sur 7 jours, activité de l'équipe du jour. `core/tableau-dirigeant.js`.
+
+### 52.3 Relais PC
+`outils/relais-assistant/` (voir son README) : répond aux demandes du §49.2 depuis le PC du dirigeant (compte assistant, `claude -p`, outils Meta / TikTok en lecture seule). Aucune donnée lisible → aucun verdict. Il ne compte pas comme écart un âge « sans limite » ni l'absence de placements cochés. Une demande confiée à un contrôleur humain (`controleur`, D58) n'est pas prise.

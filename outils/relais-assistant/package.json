@@ -1,0 +1,14 @@
+{
+  "name": "relais-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node relais.mjs",
+    "test": "node --test tests/unit.test.mjs",
+    "test:emulateur": "firebase emulators:exec --config ../../firebase.json --only firestore,auth --project demo-crm \"node --test --test-concurrency=1 tests/emulateur.test.mjs\""
+  },
+  "dependencies": {
+    "firebase": "^10.14.1"
+  }
+}
