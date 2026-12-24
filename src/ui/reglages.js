@@ -762,6 +762,8 @@ function rapportTexte(plan, resultat, ctx, catsStudio = null, inclureNoms = fals
   if (resultat.ok && resultat.avertissement) l.push(`${t('import.rapport.avertissement_recalcul')}`);
   l.push('', t('import.rapport.a_importer'));
   for (const n of COLLECTIONS_IMPORT) { const c = plan.collections[n]?.length ?? 0; if (c) l.push(`  - ${t(`import.coll.${n}`)} : ${c}`); }
+  for (const [n, liste] of Object.entries(plan.lots ?? {})) l.push(`  - ${libelleCollection(n)} : ${liste.length}`);
+  if (resultat.ok && resultat.lots?.refuses.length) l.push('', tl('import.lots_refuses', { liste: resultat.lots.refuses.join(', ') }));
   l.push('', `${t('import.apercu.reste')} : ${formatDzd(r.totaux?.detteTotaleDzd ?? 0)} (${r.totaux?.nbClientsEnDette ?? 0})`,
     `${t('caisse.liquide')} : ${formatDzd(r.caisses.liquideDzd)} / ${t('caisse.baridimob')} : ${formatDzd(r.caisses.baridimobDzd)} / ${t('caisse.usdt')} : ${formatUsd(r.caisses.usdtCents)}`);
   const corrTxt = textesCorrections(plan, inclureNoms, formatDzd, formatUsd);
@@ -935,12 +937,13 @@ async function ecranImport(conteneur, ctx) {
     const avert = groupes(r.avertissements, 'code');
     const ecarts = (r.ecartsAnciens ?? []);
     const doublons = (r.doublonsClients ?? []);
+    const comptesLots = Object.entries(plan.lots ?? {}).map(([n, l]) => kv(libelleCollection(n), nombre(l.length), `import-n-${n}`));
     const nonRepris = Object.entries(r.nonRepris ?? {}).filter(([k, n]) => k !== 'clientRequests' && n > 0);
     montrer(
       C.carte({ id: 'import-fichier-carte', titre: t('import.apercu.titre'), sousTitre: t('import.apercu.sous_titre'), enfants: [
         liste_kv(kv(t('import.rapport.fichier'), r.fichier, 'import-nom'), kv(t('import.rapport.format'), `${plan.format} — ${t(`import.format.${plan.format}`)}`, 'import-format')),
         plan.partiel ? C.el('p', { class: 'champ-erreur', id: 'import-partiel', text: t('import.apercu.partiel') }) : null] }),
-      C.carte({ id: 'import-comptes', titre: t('import.apercu.comptes'), enfants: [liste_kv(...comptes)] }),
+      C.carte({ id: 'import-comptes', titre: t('import.apercu.comptes'), enfants: [liste_kv(...comptes, ...comptesLots)] }),
       C.carte({ id: 'import-totaux', titre: t('import.apercu.totaux'), enfants: [liste_kv(
         kv(t('import.apercu.reste'), `${dzd(r.totaux?.detteTotaleDzd ?? 0)} (${t('import.apercu.clients_dette', { n: r.totaux?.nbClientsEnDette ?? 0 })})`, 'import-reste'),
         r.totaux?.avancesTotalesDzd ? kv(t('import.apercu.avances'), dzd(r.totaux.avancesTotalesDzd)) : null,
@@ -958,7 +961,7 @@ async function ecranImport(conteneur, ctx) {
       C.carte({ id: 'import-options', enfants: [cCaisses.el] }),
       C.bouton({ libelle: t('import.importer'), taille: 'geant', plein: true, id: 'btn-importer', icone: 'check',
         onClick: async () => {
-          const n = Object.values(plan.collections).reduce((s, l) => s + l.length, 0);
+          const n = [...Object.values(plan.collections), ...Object.values(plan.lots ?? {})].reduce((s, l) => s + l.length, 0);
           if (!(await ctx.confirmer(t('import.confirmer', { n: nombre(n) }), { titre: t('import.importer'), ok: t('import.importer') }))) return;
           await ecrire(cCaisses.lire() === 'oui');
         } }),
@@ -977,7 +980,7 @@ async function ecranImport(conteneur, ctx) {
         remplacerCaisses,
         onProgression: (fait, total) => { barre.max = total; barre.value = fait; texte.textContent = t('import.progression_texte', { fait: nombre(fait), total: nombre(total) }); },
       });
-      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, laisses: res.laisses, remplacerCaisses, categoriesStudio: res.categoriesStudio };
+      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, laisses: res.laisses, lots: res.lots, remplacerCaisses, categoriesStudio: res.categoriesStudio };
       if (res.categoriesStudio) catsStudio = res.categoriesStudio;
     } catch (e) {
       dernier = { ok: false, erreur: e, remplacerCaisses };
@@ -996,6 +999,7 @@ async function ecranImport(conteneur, ctx) {
       montrer(
         C.carte({ id: 'import-succes', ton: undefined, titre: t('import.succes'), enfants: [
           C.el('p', { id: 'import-succes-texte', text: t('import.succes_texte', { n: nombre(res.ecrits) }) }),
+          res.lots?.refuses.length ? C.el('p', { class: 'champ-erreur', id: 'import-lots-refuses', text: tl('import.lots_refuses', { liste: res.lots.refuses.join(', ') }) }) : null,
           liste_kv(kv(t('import.rapport.ecrits'), nombre(res.ecrits), 'import-ecrits'), recalcul === null ? null : kv(t('import.rapport.soldes_corriges'), String(recalcul)),
             res.laisses?.conserves ? kv(t('import.rapport.conserves'), nombre(res.laisses.conserves), 'import-conserves') : null,
             res.laisses?.retenus ? kv(t('import.rapport.retenus'), nombre(res.laisses.retenus), 'import-retenus') : null),

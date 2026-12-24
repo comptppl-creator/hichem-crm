@@ -11,7 +11,9 @@ Chaque sauvegarde relit toute la base (une « lecture » par document, sur le qu
 
 ## Restaurer (sur un ordinateur, par la personne qui fait l'informatique)
 
-Ne **pas** utiliser « Importer mes anciennes données » : ce bouton sert à l'ancien CRM et ne remet pas tout.
+Ne **pas** utiliser « Importer mes anciennes données » : ce bouton sert à l'ancien CRM et ne remet pas tout
+(il recrée le planning, les problèmes, les rapports, les passations et les fiches, voir `docs/restauration-lots.md`,
+mais pas les remboursements, les services, les sponsors ouverts, le suivi, etc.). Seul l'outil ci-dessous remet tout.
 
 Il faut : Node.js, le dossier du CRM, le fichier de sauvegarde, et une clé du projet Firebase
 (console Firebase › Paramètres du projet › Comptes de service › Générer une nouvelle clé privée), rangée dans `cle.json`.

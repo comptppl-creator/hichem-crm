@@ -33,6 +33,7 @@ const FR = {
   'coll.planningSemaines': 'Semaines de planning', 'coll.planningFeries': 'Jours fériés', 'coll.problemes': 'Registre des problèmes',
   'coll.rapportsMidi': 'Rapports de 15:00', 'coll.passationsSoir': 'Passations au soir', 'coll.fichesJour': 'Fiches du jour',
   'sauvegarde.non_lues': 'Attention, non sauvegardé : {liste}.',
+  'import.lots_refuses': 'Attention, non restauré : {liste}.',
 };
 
 const AR = {
@@ -66,6 +67,7 @@ const AR = {
   'coll.planningSemaines': 'أسابيع العمل', 'coll.planningFeries': 'أيام العطل', 'coll.problemes': 'سجل المشاكل',
   'coll.rapportsMidi': 'تقارير 15:00', 'coll.passationsSoir': 'تسليمات المساء', 'coll.fichesJour': 'بطاقات اليوم',
   'sauvegarde.non_lues': 'انتباه، لم يُحفظ: {liste}.',
+  'import.lots_refuses': 'انتباه، لم يُسترجع: {liste}.',
 };
 
 export const TEXTES = Object.freeze({ fr: FR, ar: AR });

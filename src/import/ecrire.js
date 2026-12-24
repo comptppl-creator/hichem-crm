@@ -56,11 +56,13 @@ async function depsParDefaut() {
     import('../data/sdk.js'), import('../data/firebase.js'), import('../data/repo.js'),
     import('../data/outils.js'), import('../core/ids.js'), import('../data/session.js'),
   ]);
+  const { restaurerLots } = await import('../data/restauration-lots.js');
   let metier = null;
   try { metier = await import('../data/metier.js'); } catch { metier = null; }
   const ref = (col, id) => S.doc(fb.db, col, id);
   return {
     uid: () => session.sessionRequise().uid,
+    restaurerLots,
     now: () => Date.now(),
     nouvelId: ids.nouvelId,
     async lireReglages() {
@@ -188,7 +190,8 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
   const horodatage = plan.now ?? now;
   const noms = [...ORDRE_COLLECTIONS.filter((n) => aEcrire[n]?.length),
     ...Object.keys(aEcrire).filter((n) => !ORDRE_COLLECTIONS.includes(n) && aEcrire[n]?.length)];
-  const total = 1 + noms.reduce((s, n) => s + aEcrire[n].length, 0);
+  const nLots = Object.values(plan.lots ?? {}).reduce((s, l) => s + l.length, 0);
+  const total = 1 + noms.reduce((s, n) => s + aEcrire[n].length, 0) + nLots;
   let fait = 0;
   const progression = () => { if (typeof onProgression === 'function') { try { onProgression(fait, total); } catch { /* affichage */ } } };
 
@@ -199,6 +202,7 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
     partiel: !!plan.partiel, rapport, etat: 'apercu', remplacerCaisses: remplacer, horodatage,
   }, idImport);
   let nTraces = 0;
+  let lots = null;
   const trace = (col, ids) => ({ id: `${idImport}_${++nTraces}`, data: { type: 'ids', importId: idImport, col, ids } });
 
   try {
@@ -221,6 +225,12 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
         fait += lot.length;
         progression();
       }
+    }
+    // Planning, problèmes, rapports, passations, fiches : créés seulement s'ils sont absents (jamais écrasés).
+    if (nLots) {
+      lots = await d.restaurerLots({ format: 'hichem-crm', collections: plan.lots });
+      fait += nLots;
+      progression();
     }
     // Documents laissés tels quels mais présents : notés aussi, pour ne pas les recréer s'ils sont supprimés ensuite.
     for (const [nom, presents] of Object.entries(existants)) {
@@ -252,7 +262,8 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
   const nombre = (o) => Object.values(o).reduce((s, l) => s + l.length, 0);
   const laisses = { conserves: nombre(conserves), retenus: nombre(retenus) };
   const listes = (o) => Object.fromEntries(Object.entries(o).map(([k, l]) => [k, l.slice(0, MAX_LISTE_RAPPORT)]));
-  await d.majImport(idImport, { etat: 'termine', ecrits: fait, recalcul: recalcul ?? null, ...(studio ? { studio } : {}),
+  if (lots) fait -= lots.presents + lots.refuses.length; // « écrits » : seulement ce qui a vraiment été créé
+  await d.majImport(idImport, { etat: 'termine', ecrits: fait, ...(lots ? { lots: { ...lots, refuses: lots.refuses.slice(0, MAX_LISTE_RAPPORT) } } : {}), recalcul: recalcul ?? null, ...(studio ? { studio } : {}),
     laisses: { ...laisses, idsConserves: listes(conserves), idsRetenus: listes(retenus) } });
-  return { idImport, ecrits: fait, recalcul, avertissement, studio, categoriesStudio: evalStudio.categories, conserves, retenus, laisses };
+  return { idImport, ecrits: fait, lots, recalcul, avertissement, studio, categoriesStudio: evalStudio.categories, conserves, retenus, laisses };
 }

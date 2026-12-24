@@ -136,6 +136,17 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     assert.equal(bilan.ecrits, e.collections.problemes.length + e.collections.fichesJour.length);
     assert.ok(bilan.presents > 0);
     assert.deepEqual(await adminList('problemes'), avant);
+
+    // Même chose par l'écran « Importer » : les six collections sont annoncées à l'aperçu puis recréées.
+    for (const d of e.collections.problemes) await fetch(`http://${FS}/v1/projects/${PROJET}/databases/(default)/documents/problemes/${d.id}`, { method: 'DELETE', headers: { authorization: 'Bearer owner' } });
+    await o.page.goto(o.page.url().replace('#/reglages/sauvegarde', '#/reglages/import'));
+    await o.page.locator('input[name="fichier"]').setInputFiles(await dl.path());
+    await o.page.locator('#import-n-problemes').waitFor();
+    await o.page.locator('#btn-importer').click();
+    await o.page.locator('dialog.modale').getByRole('button', { name: 'Importer' }).click();
+    await o.page.locator('#import-succes').waitFor({ timeout: 60_000 });
+    assert.equal(await o.page.locator('#import-lots-refuses').count(), 0);
+    assert.deepEqual(await adminList('problemes'), avant);
     await fin(o, 'sauvegarde');
   });
 
