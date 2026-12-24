@@ -25,7 +25,14 @@ test('remise à zéro : vide les collections de la liste, garde les autres', asy
   const dossier = mkdtempSync(join(tmpdir(), 'raz-'));
   const env = { ...process.env, PROJET, COLLECTIONS: videes.join(' '), GITHUB_STEP_SUMMARY: join(dossier, 'resume.md') };
   delete env.GOOGLE_APPLICATION_CREDENTIALS;
-  const r = spawnSync('bash', ['-c', script], { encoding: 'utf8', env });
+  // La CLI firebase exige une connexion même sur l'émulateur : doublure de `npx`, qui n'accepte que la commande attendue
+  // et ne supprime que le document témoin, sur l'émulateur. Le test porte sur la boucle et la liste, pas sur la CLI.
+  const doublure = `npx() {
+  [ "$1 $2 $4 $5 $6 $7 $8" = "firebase firestore:delete --recursive --force --project ${PROJET} --non-interactive" ] || return 1
+  curl -sf -o /dev/null --noproxy '*' -X DELETE -H 'Authorization: Bearer owner' "${base()}/$3/doc_raz"
+}
+`;
+  const r = spawnSync('bash', ['-c', doublure + script], { encoding: 'utf8', env });
   rmSync(dossier, { recursive: true, force: true });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const reste = [];
