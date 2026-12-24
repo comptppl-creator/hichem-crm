@@ -203,7 +203,7 @@ img, svg { flex-shrink: 0; }
 
 /* Téléphone : libellés des boutons de la barre du haut masqués visuellement (nom accessible conservé) */
 @media (max-width: 599px) {
-  .barre-outils .btn:not(#btn-langue) .btn-libelle {
+  .barre-outils .btn:not(#btn-langue):not(#btn-aide) .btn-libelle {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
   .barre-outils .btn { padding-inline: 10px; gap: 6px; }
@@ -746,3 +746,29 @@ select[size] { height: auto; }
   .pagination-prec, .pagination-suiv { min-width: 48px; }
   .pagination-ellipse { min-width: 14px; }
 }
+
+/* ---- Visites guidées (§43, D50) ------------------------------------------------- */
+.tuto-anneau { position: fixed; z-index: 200; pointer-events: none; border: 3px solid var(--primaire); border-radius: 14px;
+  box-shadow: 0 0 0 3px #fff, 0 0 0 9999px rgba(15, 23, 42, .28); }
+@media (prefers-reduced-motion: no-preference) {
+  .tuto-pulse { animation: tuto-pulse 1.4s ease-in-out infinite; }
+  @keyframes tuto-pulse { 0%, 100% { border-color: var(--primaire); } 50% { border-color: var(--accent); border-width: 5px; } }
+}
+.tuto-bulle { position: fixed; z-index: 201; box-sizing: border-box; padding: 14px; border-radius: 16px; background: var(--surface); color: var(--texte);
+  box-shadow: var(--ombre-forte); border: 2px solid var(--primaire); display: flex; flex-direction: column; gap: 8px; max-height: calc(100dvh - 16px); overflow: auto; }
+.tuto-bulle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.tuto-bulle[hidden], .tuto-anneau[hidden] { display: none; }
+.tuto-compteur { font-size: .9375rem; color: var(--texte-doux); font-weight: 700; }
+.tuto-texte { font-size: 1.0625rem; font-weight: 700; }
+.tuto-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.tuto-actions .btn { flex: 1 1 auto; min-width: 96px; }
+.tuto-proposition { display: flex; flex-direction: column; gap: 8px; margin: 12px var(--marge) 0; }
+.tuto-proposition-titre { font-weight: 800; }
+.tuto-aide { display: flex; flex-direction: column; gap: 12px; }
+.tuto-sous-titre { font-size: 1.0625rem; font-weight: 800; }
+.tuto-recherche { width: 100%; min-height: 52px; padding: 12px 14px; border: 2px solid var(--bord-fort); border-radius: 12px; font: inherit; background: var(--surface); color: var(--texte); }
+.tuto-faq { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--bord); border-radius: 12px; background: var(--surface-2); }
+.tuto-faq-q { font-weight: 800; }
+.tuto-liste { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.tuto-visite { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--bord); border-radius: 12px; }
+.tuto-visite-textes { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }

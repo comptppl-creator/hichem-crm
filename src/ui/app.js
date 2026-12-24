@@ -270,6 +270,7 @@ function monterCoquille() {
     marque,
     C.el('div', { class: 'barre-outils' },
       C.el('span', { class: 'barre-utilisateur', text: s?.nom || s?.email || '' }),
+      C.bouton({ libelle: t('tuto.aide'), variante: 'discret', icone: 'info', onClick: ouvrirAideTuto, id: 'btn-aide', titre: t('tuto.aide_titre') }),
       C.bouton({ libelle: t('bouton.langue_autre'), variante: 'discret', icone: 'langue', onClick: basculerLangue, titre: t('bouton.langue_aide'), id: 'btn-langue' }),
       C.bouton({ libelle: t('bouton.deconnexion'), variante: 'discret', icone: 'deconnexion', onClick: seDeconnecter, id: 'btn-deconnexion' })));
   etat.elMenu = C.el('nav', { class: 'menu', aria: { label: t('menu.titre') } },
@@ -291,6 +292,27 @@ function monterCoquille() {
   lancerSponsorsOuverts();
   lancerRappelVendredi(false);
   lancerPontSite();
+  proposerTuto();
+}
+
+// -----------------------------------------------------------------------------
+// Visites guidées (§43, D50) : bouton « ? Aide » dans l'en-tête (pas de 7e entrée de menu) ; la visite d'accueil est proposée
+// une seule fois par utilisateur (mémoire locale par uid, aucune écriture Firestore). Chargé à la demande.
+// -----------------------------------------------------------------------------
+function depsTuto() {
+  let stockage = null;
+  try { stockage = window.localStorage; } catch { /* stockage indisponible */ }
+  return { aller, uid: etat.session?.uid, role: etat.session?.role === 'admin' ? 'admin' : etat.session?.role, reglages: etat.reglages, stockage };
+}
+async function ouvrirAideTuto() {
+  try { await (await import('./tuto.js')).ouvrirAide(depsTuto()); } catch (e) { console.error(e); }
+}
+async function proposerTuto() {
+  try {
+    const d = depsTuto();
+    if (d.stockage?.getItem('crm.sansTuto') === '1') return; // test seulement (comme le rappel du vendredi)
+    (await import('./tuto.js')).proposerAccueil(d, etat.elContenu);
+  } catch (e) { console.error(e); }
 }
 
 // -----------------------------------------------------------------------------

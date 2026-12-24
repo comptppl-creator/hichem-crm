@@ -152,6 +152,7 @@ async function nouvellePage(navigateur, base, viewport) {
     window.__HICHEM_CONFIG__ = cfg;
     // Lot 36 : le rappel du vendredi 20h ne doit pas dépendre du jour réel du test (le test dédié le réactive).
     try { localStorage.setItem('crm.sansRappelVendredi', '1'); } catch { /* ignoré */ }
+    try { localStorage.setItem('crm.sansTuto', '1'); } catch { /* ignoré */ }
     const table = [['127.0.0.1:8080', fsHote], ['127.0.0.1:9099', auHote]].filter(([a, b]) => a !== b);
     if (!table.length) return;
     const re = (u) => { let s = String(u); for (const [a, b] of table) s = s.replace(`//${a}`, `//${b}`); return s; };

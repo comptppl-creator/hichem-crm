@@ -150,14 +150,16 @@ export function serveurStatique() {
   });
 }
 
-export async function nouvellePage(navigateur, urlBase, viewport, { avecRappelVendredi = false } = {}) {
+export async function nouvellePage(navigateur, urlBase, viewport, { avecRappelVendredi = false, avecTuto = false } = {}) {
   const contexte = await navigateur.newContext({ viewport, locale: 'fr-FR', timezoneId: 'Africa/Algiers' });
   await contexte.route(/^https:\/\/www\.gstatic\.com\/firebasejs\/10\.14\.1\/(firebase-(?:app|auth|firestore)\.js)$/, async (route) => {
     const nom = route.request().url().split('/').pop();
     route.fulfill({ status: 200, contentType: 'text/javascript', body: await fs.readFile(path.join(RACINE, 'node_modules/firebase', nom)) });
   });
-  await contexte.addInitScript(({ fsHote, auHote, cfg, sansRappel }) => {
+  await contexte.addInitScript(({ fsHote, auHote, cfg, sansRappel, sansTuto }) => {
     window.__HICHEM_CONFIG__ = cfg;
+    // Visites guidées (§43) : la proposition d'accueil ne doit pas apparaître dans les parcours des autres écrans.
+    if (sansTuto) { try { localStorage.setItem('crm.sansTuto', '1'); } catch { /* ignoré */ } }
     // Lot 36 : le rappel du vendredi 20h ne doit pas dépendre du jour réel du test (le test dédié le réactive).
     if (sansRappel) { try { localStorage.setItem('crm.sansRappelVendredi', '1'); } catch { /* ignoré */ } }
     const table = [['127.0.0.1:8080', fsHote], ['127.0.0.1:9099', auHote]].filter(([a, b]) => a !== b);
@@ -173,7 +175,7 @@ export async function nouvellePage(navigateur, urlBase, viewport, { avecRappelVe
     };
     const open = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function (m, u, ...r) { return open.call(this, m, re(u), ...r); };
-  }, { fsHote: FS, auHote: AU, cfg: { ...firebaseConfig, projectId: PROJET }, sansRappel: !avecRappelVendredi });
+  }, { fsHote: FS, auHote: AU, cfg: { ...firebaseConfig, projectId: PROJET }, sansRappel: !avecRappelVendredi, sansTuto: !avecTuto });
   const page = await contexte.newPage();
   const erreurs = [];
   page.on('pageerror', (e) => erreurs.push(String(e)));
