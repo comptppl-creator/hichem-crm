@@ -123,3 +123,34 @@ test('anomalie : pas de nouvelle demande ; l’admin fait corriger puis revérif
   await ok(admin('juger', { criteres: OK }));
   await ok(creer(U.douaa, `${c.chemin}_2`, suivante));
 });
+
+test('création : budget et dates sont ceux du sponsor ; la revérification garde l’anomalie d’origine, sans antidatage', async () => {
+  const sid = nid('ope');
+  await seed(`operations/${sid}`, { clientId: 'cli_1', enregistrePar: U.douaa, budgetUsdCents: 5000, jourExecution: '2026-03-01', dureeJours: 7 });
+  const d = (over) => ({
+    sponsorId: sid, type: 'operation', clientId: 'cli_1', clientNom: 'Client Test', plateforme: 'meta', dateDebut: '2026-03-01', dateFin: '2026-03-07',
+    ciblageAttendu: { ageMin: 18, ageMax: 45, genre: 'tous', placements: ['facebook'] }, etat: 'en_attente', demandePar: U.douaa,
+    demandeLe: Date.now(), source: 'crm', executant: U.douaa, controleur: 'assistant', budgetCrmUsdCents: 5000, ...over,
+  });
+  const p = `demandesVerification/ver_${sid}`;
+  await ko(creer(U.douaa, p, d({ budgetCrmUsdCents: 1 })));
+  const sans = d(); delete sans.budgetCrmUsdCents;
+  await ko(creer(U.douaa, p, sans));
+  await ko(creer(U.douaa, p, d({ dateDebut: '2026-03-02' })));
+  await ko(creer(U.douaa, p, d({ dateFin: '2026-03-20' })));
+  await ok(creer(U.douaa, p, d({})));
+
+  const c = await posee('assistant');
+  await ko(modifier(U.assistant, c.chemin, { ...verdict(U.assistant, 'ecart', KO, 'x'), verifieLe: Date.now() - 30 * 86400000 }));   // antidaté
+  await ok(agir(c, U.assistant, 'juger', { criteres: KO, note: 'budget différent' }));
+  const admin = async (action, o = {}) => {
+    const patch = preparerAction(c.doc, { action, uid: U.admin, role: 'admin', now: Date.now(), ...o });
+    await modifier(U.admin, c.chemin, patch);
+    c.doc = { ...c.doc, ...patch };
+  };
+  await ok(admin('demander_correction', { note: 'à remettre' }));
+  await ok(agir(c, U.douaa, 'signaler_corrige'));
+  await ko(modifier(U.admin, c.chemin, verdict(U.admin, 'valide_apres_correction', OK)));   // trace effacée
+  await ok(admin('juger', { criteres: OK }));
+  if (c.doc.anomalie.note !== 'budget différent') throw new Error('anomalie perdue');
+});
