@@ -67,6 +67,31 @@ export function enchainerFlux(liste) {
 }
 
 /**
+ * Plusieurs flux déjà triés fusionnés en UN flux trié par `comparer` (fiche d'un client qui a absorbé des doublons : D59).
+ * Un seul flux : renvoyé tel quel. `lus` / `fini` = ceux de l'ensemble.
+ */
+export function fusionnerFlux(liste, comparer = comparerRecentsDabord) {
+  const sources = (liste ?? []).filter(Boolean);
+  if (sources.length === 1) return sources[0];
+  const meilleur = async () => {
+    const tetes = await Promise.all(sources.map((s) => s.tete()));
+    let k = -1;
+    for (let i = 0; i < tetes.length; i += 1) {
+      if (tetes[i] === null) continue;
+      if (k < 0 || comparer(tetes[i], tetes[k]) < 0) k = i;
+    }
+    return k;
+  };
+  let choisi = -1;
+  return {
+    async tete() { choisi = await meilleur(); return choisi < 0 ? null : sources[choisi].tete(); },
+    prendre() { return sources[choisi]?.prendre(); },
+    get fini() { return sources.every((s) => s.fini); },
+    get lus() { return sources.flatMap((s) => s.lus); },
+  };
+}
+
+/**
  * Éléments lus par lots de 8. `items`, `encore` (il reste des éléments), `erreur` (dernière erreur, null sinon),
  * `pages` (nombre de pages ouvertes), `enCours`. `suivante()` ne rejette jamais : l'erreur est dans `erreur`.
  */

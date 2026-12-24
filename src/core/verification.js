@@ -8,8 +8,8 @@
 // Miroir exact du bloc `demandesVerification` de firestore.rules. Aucun appel Meta/TikTok ici. Aucun montant montré au client
 // (`budgetCrmUsdCents` est INTERNE : jamais dans un message client).
 // =============================================================================
-import { estJour, jourDe } from './dates.js';
-import { ciblagePourDemande, validerCiblage, PLACEMENTS } from './ciblage.js';
+import { estJour, jourDe, ajouterJours } from './dates.js';
+import { ciblagePourDemande, validerCiblage, suggestionCiblage, PLACEMENTS } from './ciblage.js';
 
 export const ETATS = ['en_attente', 'en_cours', 'verifie', 'ecart'];
 export const ETATS_ACTIFS = ['en_attente', 'en_cours'];
@@ -24,7 +24,8 @@ export const TYPES_SPONSOR = ['operation', 'sponsorOuvert'];
 export const PLATEFORMES_VER = ['meta', 'tiktok'];
 export const VERDICTS = ['ok', 'a_corriger'];
 export const CHAMPS_DEMANDE_OBLIG = ['sponsorId', 'type', 'clientId', 'clientNom', 'plateforme', 'dateDebut', 'dateFin', 'ciblageAttendu', 'etat', 'demandePar', 'demandeLe', 'source'];
-export const CHAMPS_DEMANDE = [...CHAMPS_DEMANDE_OBLIG, 'compteId', 'pageId', 'budgetCrmUsdCents'];
+export const CHAMPS_DEMANDE = [...CHAMPS_DEMANDE_OBLIG, 'compteId', 'pageId', 'budgetCrmUsdCents', 'controleur', 'executant'];
+export const CONTROLEUR_DEFAUT = 'assistant';
 export const CHAMPS_REPONSE = ['verifieLe', 'verifiePar', 'criteres', 'verdict', 'note', 'priseEnChargeLe'];
 export const CHAMPS_VERDICT = ['etat', 'verifieLe', 'verifiePar', 'criteres', 'verdict', 'note'];
 export const MAX_NOTE = 500;
@@ -87,7 +88,7 @@ const coupe = (s, n) => [...String(s ?? '').replace(/\s+/g, ' ').trim()].slice(0
  * Nouvelle demande : { id, doc }. `sponsor` = { id, type, plateforme, compteId?, pageId?, budgetCrmUsdCents?, dateDebut, dateFin|null }.
  * Le ciblage copié est celui validé par l'employé (4 champs, sans note). Lève si rien à demander (déjà active) ou ciblage absent.
  */
-export function creerDemandeVerification({ sponsor, client, ciblage, uid, now, existantes = [] }) {
+export function creerDemandeVerification({ sponsor, client, ciblage, uid, now, existantes = [], controleur = null, executant = null }) {
   const etat = etatDemande(existantes, sponsor?.id);
   if (!etat.peutDemander) throw new Error('deja_demandee');
   const c = ciblagePourDemande(ciblage);
@@ -100,8 +101,49 @@ export function creerDemandeVerification({ sponsor, client, ciblage, uid, now, e
   if (sponsor.compteId) doc.compteId = coupe(sponsor.compteId, 64);
   if (sponsor.pageId) doc.pageId = coupe(sponsor.pageId, 80);
   if (Number.isSafeInteger(sponsor.budgetCrmUsdCents) && sponsor.budgetCrmUsdCents >= 0) doc.budgetCrmUsdCents = sponsor.budgetCrmUsdCents;
+  if (controleur !== null) doc.controleur = controleur;
+  if (executant !== null) doc.executant = executant;
   return { id: etat.id, doc };
 }
+
+// -- Création AUTOMATIQUE au lancement d'un sponsor (lot « entrée de contrôle », D58) ------------------------------------
+const PLATEFORMES_AUTO = ['meta', 'tiktok'];
+/** Infos « sponsor » d'un sponsoring à date fixe LANCÉ (null si hors Meta/TikTok ou non lancé). Dates : début = jour d'exécution. */
+export function sponsorDeOperation(op) {
+  if (!op || !['lance', 'verifie', 'termine'].includes(op.statut) || !PLATEFORMES_AUTO.includes(op.plateforme) || !estJour(op.jourExecution)) return null;
+  const duree = Number.isInteger(op.dureeJours) && op.dureeJours > 0 ? op.dureeJours : 1;
+  return { id: op.id, type: 'operation', plateforme: op.plateforme, compteId: op.compteId ?? op.comptePubId ?? null, pageId: op.pageId || null,
+    budgetCrmUsdCents: Number.isSafeInteger(op.budgetUsdCents) ? op.budgetUsdCents : null, dateDebut: op.jourExecution, dateFin: ajouterJours(op.jourExecution, duree - 1),
+    ciblageAttendu: op.ciblageAttendu ?? null };
+}
+/** Infos « sponsor » d'un sponsor ouvert ACTIF (budget = celui du dernier palier = budget par jour). */
+export function sponsorDeSponsorOuvert(sp) {
+  if (!sp || sp.statut !== 'actif' || !PLATEFORMES_AUTO.includes(sp.plateforme) || !estJour(sp.debut)) return null;
+  const dernier = Array.isArray(sp.paliers) && sp.paliers.length ? sp.paliers[sp.paliers.length - 1] : null;
+  return { id: sp.id, type: 'sponsorOuvert', plateforme: sp.plateforme, compteId: sp.comptePubId ?? null, pageId: sp.pageId || null,
+    budgetCrmUsdCents: Number.isSafeInteger(dernier?.budgetUsdCents) ? dernier.budgetUsdCents : null, dateDebut: sp.debut, dateFin: sp.fin ?? null,
+    ciblageAttendu: sp.ciblageAttendu ?? null };
+}
+/** Ciblage « vide » (rien de renseigné) : la demande automatique n'invente jamais de ciblage. */
+export const CIBLAGE_VIDE = Object.freeze({ ageMin: null, ageMax: null, genre: 'tous', placements: [] });
+
+/**
+ * Demande automatique : { id, doc } ou null si rien à faire (sponsor non éligible, ou demande déjà ACTIVE = anti-doublon).
+ * `controleur` = 'assistant' ; `executant` = uid de l'auteur du lancement. Ne lève jamais (null en cas de doute).
+ */
+export function preparerVerificationAuto({ sponsor, client, uid, now, existantes = [] }) {
+  try {
+    if (!sponsor || !client || typeof uid !== 'string' || !uid) return null;
+    if (!etatDemande(existantes, sponsor.id).peutDemander) return null;
+    const ciblage = suggestionCiblage({ precedent: sponsor, client }) ?? { ...CIBLAGE_VIDE, placements: [] };
+    return creerDemandeVerification({ sponsor, client, ciblage, uid, now, existantes, controleur: CONTROLEUR_DEFAUT, executant: uid });
+  } catch {
+    return null;
+  }
+}
+
+/** Règle « contrôleur ≠ exécutant » : un contrôleur humain (uid) ne peut pas être l'exécutant. 'assistant' est toujours permis. */
+export const controleurExecutantOk = (controleur, executant) => controleur === undefined || controleur === CONTROLEUR_DEFAUT || (typeof controleur === 'string' && controleur !== executant);
 
 const err = (champ, code) => ({ champ, code });
 const instantOk = (v, now) => Number.isInteger(v) && v > MS_MIN && (now == null || v <= now + TOLERANCE_FUTUR_MS);
@@ -125,6 +167,9 @@ export function validerDemandeVerification(d, id, { now = null } = {}) {
   if (d.dateFin !== null && !estJour(d.dateFin)) e.push(err('dateFin', 'date_invalide'));
   if (estJour(d.dateDebut) && estJour(d.dateFin) && d.dateFin < d.dateDebut) e.push(err('dateFin', 'avant_debut'));
   if (!d.ciblageAttendu || !validerCiblage(d.ciblageAttendu, { avecNote: false }).ok) e.push(err('ciblageAttendu', 'invalide'));
+  if (d.controleur !== undefined && (typeof d.controleur !== 'string' || !d.controleur || d.controleur.length > 128)) e.push(err('controleur', 'invalide'));
+  if (d.executant !== undefined && (typeof d.executant !== 'string' || !d.executant || d.executant.length > 128)) e.push(err('executant', 'invalide'));
+  else if (!controleurExecutantOk(d.controleur, d.executant)) e.push(err('controleur', 'controleur_egal_executant'));
   if (d.etat !== 'en_attente') e.push(err('etat', 'etat_initial_interdit'));
   if (typeof d.demandePar !== 'string' || !d.demandePar || d.demandePar.length > 128) e.push(err('demandePar', 'invalide'));
   if (!instantOk(d.demandeLe, now)) e.push(err('demandeLe', 'instant_invalide'));

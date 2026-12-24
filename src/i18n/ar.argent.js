@@ -57,6 +57,7 @@ export default {
   'argent.depenses.vide_texte': 'المصروفات المسجلة ستظهر هنا.',
   'argent.depenses.charge_fixe': 'مصروف ثابت',
   'argent.depenses.annuler_confirmer': 'هل تريد إلغاء المصروف «{libelle}» ({montant})؟',
+  'argent.depenses.annuler_avance_confirmer': 'إلغاء السلفة «{libelle}» ({montant})؟ يتوقف الخصم من الأجر (تُعطَّل السلفة ولا تُحذف).',
   'argent.depenses.annule_ok': 'تم إلغاء المصروف.',
 
   'argent.charges.titre': 'المصاريف الثابتة',

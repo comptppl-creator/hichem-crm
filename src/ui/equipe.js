@@ -742,6 +742,7 @@ function ficheDe(e, mois, lu, primes, ctx) {
   return fichePaie({
     employeId: e.id, mois, salaireBaseDzd: contrat?.salaireBaseDzd ?? 0, primeEquipeDzd: primes.get(e.id)?.primeDzd ?? 0,
     depenses: lu.depenses, absences: lu.absences, avances: lu.avancesSalaire,
+    avanceReporteeDzd: lu.paieMoisPrec?.lignes?.[e.id]?.avanceResteDzd ?? 0,
   });
 }
 
@@ -823,7 +824,9 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     kv(t('equipe.paie.prime_equipe'), dzd(f.primeEquipeDzd)),
     f.primesManuellesDzd ? kv(t('equipe.paie.primes_manuelles'), dzd(f.primesManuellesDzd)) : null,
     f.joursAbsence ? kv(t('equipe.paie.absences', { n: f.joursAbsence }), `− ${dzd(f.retenueAbsenceDzd)}`) : null,
+    f.avanceReporteeDzd ? kv(t('equipe.paie.avance_reportee'), dzd(f.avanceReporteeDzd), `paie-avance-reportee-${e.id}`) : null,
     f.retenueAvancesDzd ? kv(t('equipe.paie.retenue_avances'), `− ${dzd(f.retenueAvancesDzd)}`) : null,
+    f.avanceResteDzd ? kv(t('equipe.paie.avance_reste'), dzd(f.avanceResteDzd), `paie-avance-reste-${e.id}`) : null,
     kv(t('equipe.paie.brut'), dzd(f.brutDzd)),
     kv(t('equipe.paie.net'), dzd(f.netDzd), `paie-net-${e.id}`),
     kv(t('equipe.paie.paye'), dzd(f.payeDzd), `paie-paye-${e.id}`),

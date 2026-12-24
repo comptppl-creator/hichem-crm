@@ -28,6 +28,7 @@ import { ErreurMetier, estErreurMetier } from '../core/erreurs.js';
 import { champCampagne, normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
 import { champPageId, normaliserPageId, pageChoisissable, validerPageSponsor } from '../core/par-page.js';
 import { normaliserCiblage, validerCiblage } from '../core/ciblage.js';
+import { verificationAutoSponsorOuvert } from './verifications.js';
 
 const ref = (col, id) => S.doc(db, col, id);
 const refSo = (id) => ref('sponsorsOuverts', id);
@@ -83,7 +84,10 @@ export async function creerSponsorOuvert(saisie) {
     });
     return true;
   });
-  if (cree) await genererLignes({ sponsorId: id }).catch(() => null);
+  if (cree) {
+    await genererLignes({ sponsorId: id }).catch(() => null);
+    await verificationAutoSponsorOuvert(id);          // D58 : entrée de contrôle automatique, non bloquante (jamais d'exception)
+  }
   return id;
 }
 
@@ -306,6 +310,7 @@ export async function reprendre(id) {
     journaliser(tx, 'sponsor_ouvert.reprendre', 'sponsorsOuverts', id, { ancienneFin: sp.fin ?? null });
   });
   await genererLignes({ sponsorId: id }).catch(() => null);
+  await verificationAutoSponsorOuvert(id);              // D58 : reprise = nouvelle entrée de contrôle si la précédente est jugée
 }
 
 /** Annule un sponsor créé par erreur : seulement s'il n'a AUCUNE ligne. */
