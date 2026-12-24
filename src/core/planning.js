@@ -4,7 +4,10 @@
 //  - Semaine du dimanche au samedi.
 //  - Rotation sur 3 semaines entre 3 personnes : chaque semaine, une au contrôle et deux en relation client ; premier
 //    cycle le dimanche 03/01/2027 (rotation[0] au contrôle, puis rotation[1], puis rotation[2]). La 4e est en production.
-//  - Repos : le vendredi, un samedi sur deux (dont le 26/12/2026) et les jours fériés saisis par l'admin (vide par défaut).
+//  - Repos hebdomadaire (équipe de jour seulement, l'équipe du soir travaille 7 j/7) : le vendredi et un samedi sur deux
+//    (dont le 26/12/2026).
+//  - Jours fériés saisis par l'admin (vide par défaut) : repos des deux équipes, sauf celle notée `travaille` ce jour-là.
+//  - Absence : réaffectation manuelle par l'admin, aucun rééquilibrage automatique.
 //  - Réaffectation ponctuelle {jour, uid, poste} : elle l'emporte sur la rotation et sur le repos.
 import { ajouterJours, bornesSemaine, estJour, joursEntre } from './dates.js';
 import { ErreurMetier } from './erreurs.js';
@@ -12,6 +15,7 @@ import { ErreurMetier } from './erreurs.js';
 export const POSTES = Object.freeze(['relation_client', 'controle', 'production', 'repos']);
 export const PREMIER_CYCLE = '2027-01-03';
 export const SAMEDI_DE_REPOS = '2026-12-26';
+export const EQUIPES = Object.freeze(['jour', 'soir']);
 
 const VENDREDI = 5;
 const SAMEDI = 6;
@@ -23,11 +27,27 @@ function exigerJour(jour) {
 
 const jourSemaine = (jour) => joursEntre(bornesSemaine(jour).du, jour); // 0 = dimanche
 
-/** null (jour travaillé) | 'ferie' | 'vendredi' | 'samedi'. */
-export function motifRepos(jour, feries = []) {
+function exigerEquipeConnue(equipe) {
+  if (!EQUIPES.includes(equipe)) throw new ErreurMetier('valeur_inconnue', { champ: 'equipe' });
+}
+
+/** `feries` = ['AAAA-MM-JJ' | {jour, travaille: ['jour' | 'soir']}] → Map jour → équipes qui travaillent quand même. */
+function indexerFeries(feries) {
+  return new Map(feries.map((f) => {
+    const { jour, travaille = [] } = typeof f === 'string' ? { jour: f } : f ?? {};
+    exigerJour(jour);
+    travaille.forEach(exigerEquipeConnue);
+    return [jour, travaille];
+  }));
+}
+
+/** null (jour travaillé) | 'ferie' | 'vendredi' | 'samedi', pour l'équipe 'jour' (défaut) ou 'soir'. */
+export function motifRepos(jour, feries = [], equipe = 'jour') {
   exigerJour(jour);
-  feries.forEach(exigerJour);
-  if (feries.includes(jour)) return 'ferie';
+  exigerEquipeConnue(equipe);
+  const travaille = indexerFeries(feries).get(jour);
+  if (travaille) return travaille.includes(equipe) ? null : 'ferie';
+  if (equipe !== 'jour') return null;
   const n = jourSemaine(jour);
   if (n === VENDREDI) return 'vendredi';
   if (n === SAMEDI && joursEntre(SAMEDI_DE_REPOS, jour) % 14 === 0) return 'samedi';
@@ -68,7 +88,7 @@ function indexerReaffectations(reaffectations, equipe) {
 
 /**
  * Semaine qui contient `jour`. `rotation` = 3 uid dans l'ordre du contrôle, `production` = le 4e uid,
- * `feries` = ['AAAA-MM-JJ'], `reaffectations` = [{jour, uid, poste}].
+ * `feries` comme motifRepos (le planning est celui de l'équipe de jour), `reaffectations` = [{jour, uid, poste}].
  * → { du, au, jours: [{ jour, repos, affectations: { uid: { poste, reaffecte } } }] } (poste null = pas encore planifié).
  */
 export function planningSemaine({ jour, rotation, production, feries = [], reaffectations = [] } = {}) {

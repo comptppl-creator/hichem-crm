@@ -25,6 +25,26 @@ describe('repos de l\'équipe de jour', () => {
 
   it('un jour férié saisi est un repos', () => assert.equal(motifRepos('2027-07-05', ['2027-07-05']), 'ferie'));
 
+  it('le repos hebdomadaire ne concerne que l\'équipe de jour : le soir travaille 7 j/7', () => {
+    assert.equal(motifRepos('2027-01-08', [], 'soir'), null);
+    assert.equal(motifRepos('2027-01-09', [], 'soir'), null);
+  });
+
+  it('un férié vaut pour les deux équipes, sauf celle saisie comme travaillant ce jour', () => {
+    assert.equal(motifRepos('2027-07-05', ['2027-07-05'], 'soir'), 'ferie');
+    const feries = [{ jour: '2027-07-05', travaille: ['soir'] }];
+    assert.equal(motifRepos('2027-07-05', feries, 'soir'), null);
+    assert.equal(motifRepos('2027-07-05', feries), 'ferie');
+    assert.equal(motifRepos('2027-07-05', [{ jour: '2027-07-05', travaille: ['jour'] }]), null);
+    // férié travaillé un vendredi : l'exception l'emporte sur le repos hebdomadaire
+    assert.equal(motifRepos('2027-01-08', [{ jour: '2027-01-08', travaille: ['jour'] }]), null);
+  });
+
+  it('refuse une équipe inconnue', () => {
+    assert.throws(() => motifRepos('2027-01-03', [], 'nuit'), code('valeur_inconnue'));
+    assert.throws(() => motifRepos('2027-01-03', [{ jour: '2027-01-03', travaille: ['nuit'] }]), code('valeur_inconnue'));
+  });
+
   it('une date invalide, dans le jour ou le calendrier, est refusée', () => {
     assert.throws(() => motifRepos('2027-02-30'), code('date_invalide'));
     assert.throws(() => motifRepos('2027-01-03', ['5 juillet']), code('date_invalide'));
