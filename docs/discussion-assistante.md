@@ -40,6 +40,11 @@ coût, marge, taux d'achat, budget en dollars, paie, performance, écarts de cai
 réponse si le démarrage annonce le moindre outil ou connecteur. Question et fiches sont placées dans des blocs de données.
 La réponse est affichée en texte brut.
 
+**Mentions de fichiers.** `claude -p` joint le fichier désigné par un « @chemin » écrit dans la demande, même sans aucun
+outil (défaut trouvé à la relecture, reproduit, corrigé) : pièces jointes coupées (`CLAUDE_CODE_DISABLE_ATTACHMENTS`) et
+« @ » échappé dans les données, dans les deux usages du relais. `tests/mention.test.mjs` le vérifie avec le vrai claude.
+Après toute mise à jour de Claude Code, relancer `npm test` dans le relais.
+
 ## Limites
 - Version 1 : une question à la fois, sans mémoire des précédentes.
 - Une question sans nom de client reconnaissable n'a que les compteurs et totaux.

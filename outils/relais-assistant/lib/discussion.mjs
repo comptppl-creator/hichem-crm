@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { collection, query, where, onSnapshot, getDocs, getDoc, doc, runTransaction } from 'firebase/firestore';
 import { COLLECTION, MAX_QUESTION, MAX_REPONSE, ROLES_DISCUSSION, serialiserContexte } from '../../../src/core/discussion.js';
 import { jourDe } from '../../../src/core/dates.js';
-import { envClaude } from './claude.mjs';
+import { envClaude, neutraliser } from './claude.mjs';
 import { expliquer } from './demarrage.mjs';
 
 export const DELAI_MS = 3 * 60_000;
@@ -46,8 +46,8 @@ export function envDiscussion(env) {
   return { ...envClaude(env), CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
 }
 
-// « < » est échappé : aucun texte de la question ou de la base ne peut ouvrir ni fermer un bloc.
-const bloc = (texte) => texte.replaceAll('<', '\\u003c');
+// « < » et « @ » échappés : aucun texte de la question ou de la base ne peut ouvrir un bloc ni désigner un fichier du PC.
+const bloc = neutraliser;
 
 export function construirePromptDiscussion({ question, contexte }) {
   return `<donnees>
@@ -210,9 +210,9 @@ export function demarrerDiscussion({
     actif = id;
     let d = null;
     try {
+      prises.set(id, (prises.get(id) ?? 0) + 1);
       d = await prendre(id);
       if (!d) return;
-      prises.set(id, (prises.get(id) ?? 0) + 1);
       note(`${id} prise en charge`);
       const r = await repondre(d);
       if (arret.signal.aborted && !r.ok) { await rendre(id, d.priseLe); note(`${id} interrompue`); return; }
@@ -221,7 +221,7 @@ export function demarrerDiscussion({
       note(`${id} ${ecrit ? (r.ok ? 'répondue' : `erreur : ${r.code}`) : 'déjà traitée ailleurs'}`);
     } catch (e) {
       nonRendues.add(id);
-      note(`${id} remise à plus tard : ${expliquer(code(e))}`);
+      note(`${id} remise à plus tard : ${expliquer(code(e))}${code(e) === 'permission-denied' ? ' — vérifie aussi que l’heure du PC est réglée en automatique' : ''}`);
       try { if (d) { await rendre(id, d.priseLe); nonRendues.delete(id); } } catch { /* la reprise s'en chargera */ }
     } finally {
       actif = null;

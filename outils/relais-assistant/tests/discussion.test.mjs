@@ -33,7 +33,7 @@ test('question et données ne peuvent ni ouvrir ni fermer un bloc', () => {
 });
 test('environnement : ni identifiants ni clé API, pas de CLAUDE.md ni de mémoire', () => {
   const e = envDiscussion({ PATH: 'x', RELAIS_EMAIL: 'a', ANTHROPIC_API_KEY: 'k' });
-  assert.deepEqual(Object.keys(e).sort(), ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'PATH']);
+  assert.deepEqual(Object.keys(e).sort(), ['CLAUDE_CODE_DISABLE_ATTACHMENTS', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'PATH']);
 });
 test('réponse acceptée seulement avec zéro outil, zéro connecteur, aucun appel', () => {
   assert.deepEqual(lireReponse(fluxDiscussion()), { ok: true, reponse: 'Il y a 4 sponsors actifs.' });

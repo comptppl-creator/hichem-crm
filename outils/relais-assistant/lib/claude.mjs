@@ -18,8 +18,15 @@ export function argumentsClaude(outils) {
 
 /** Ni les identifiants du CRM, ni une clé API (service payant) ne sont transmis à claude. */
 export function envClaude(env) {
-  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(RELAIS_|ANTHROPIC_)/i.test(k)));
+  return {
+    ...Object.fromEntries(Object.entries(env).filter(([k]) => !/^(RELAIS_|ANTHROPIC_)/i.test(k))),
+    CLAUDE_CODE_DISABLE_ATTACHMENTS: '1',
+  };
 }
+
+// SÉCURITÉ : claude -p joint le fichier désigné par un « @chemin » écrit dans le prompt, même sans aucun outil. Dans les
+// données de la base, « @ » est donc échappé (le JSON reste le même), en plus de couper les pièces jointes ci-dessus.
+export const neutraliser = (json) => json.replaceAll('<', '\\u003c').replaceAll('@', '\\u0040');
 
 export function construirePrompt({ demande, sponsor, compte }) {
   const donnees = {
@@ -34,7 +41,7 @@ export function construirePrompt({ demande, sponsor, compte }) {
     finSaisie: demande.dateFin,
   };
   // « < » est échappé : aucun texte de la base ne peut fermer le bloc de données.
-  const json = JSON.stringify(donnees, null, 1).replaceAll('<', '\\u003c');
+  const json = neutraliser(JSON.stringify(donnees, null, 1));
   return `Tu lis une campagne publicitaire sur ${demande.plateforme === 'meta' ? 'Meta' : 'TikTok'} et tu rapportes ses réglages réels.
 Lecture seule : ne modifie rien, ne propose rien.
 
