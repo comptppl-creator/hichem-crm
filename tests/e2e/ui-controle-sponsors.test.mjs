@@ -36,7 +36,12 @@ describe('Contrôle des sponsors (navigateur + émulateurs)', { skip: SAUTER, ti
     await moi.contexte.close();
 
     const { page, contexte, erreurs } = await ouvrir('ryma@test.dz');
+    // Les boutons empilés d'une carte ne se touchent pas (erreurs de clic au téléphone)
+    const prendre = await page.locator('#ctl-prendre-ope_1').boundingBox();
+    const juger = await page.locator('#ctl-juger-ope_1').boundingBox();
+    assert.ok(juger.y - (prendre.y + prendre.height) >= 8, 'boutons collés');
     await page.locator('#ctl-juger-ope_1').click();
+    await dlg(page).getByText('Durée — valeur attendue').waitFor();      // accord correct avec tous les points
     for (const p of ['statut', 'budget', 'dates', 'ciblage', 'plateforme']) await dlg(page).locator(`select[name="${p}"]`).selectOption(p === 'budget' ? 'ko' : 'ok');
     await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
     await dlg(page).getByText('Expliquez ce qui n’est pas conforme.').waitFor();

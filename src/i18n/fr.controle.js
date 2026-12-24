@@ -24,7 +24,7 @@ export default {
   'ctl.point.dates': 'Durée',
   'ctl.point.ciblage': 'Ciblage',
   'ctl.point.plateforme': 'Plateforme',
-  'ctl.point_attendu': '{point} attendu : {valeur}',
+  'ctl.point_attendu': '{point} — valeur attendue : {valeur}',
   'ctl.conforme': 'Conforme',
   'ctl.faux': 'Pas conforme',
   'ctl.note': 'Remarque',
