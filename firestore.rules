@@ -1452,7 +1452,7 @@ service cloud.firestore {
     function cheminVer(id) { return /databases/$(database)/documents/demandesVerification/$(id); }
     function verPrecedenteJugee(sid, n) {
       let pid = n == 2 ? 'ver_' + sid : 'ver_' + sid + '_' + string(n - 1);
-      return exists(cheminVer(pid)) && get(cheminVer(pid)).data.etat in ['verifie', 'ecart'];
+      return exists(cheminVer(pid)) && get(cheminVer(pid)).data.etat in ['verifie', 'ecart', 'valide_apres_correction'];
     }
     function verIdValide(id, sid) {
       let pre = 'ver_' + sid + '_';
@@ -1510,87 +1510,52 @@ service cloud.firestore {
                 && texte(n.get('note', ''), 500))
           );
     }
-    match /demandesVerification/{id} {
-      allow get, list: if estAdmin() || estAssistant() || (estEquipe() && resource.data.get('demandePar', '') == request.auth.uid);
-      allow create: if estEquipe() && verCreation(id, nouv());
-      allow update: if verMaj(roleActif(), nouv(), anc());
-      allow delete: if false;
+    // Contrôle 100 % (lot 7, core/controle-sponsor.js) : demandes qui portent `controleur` ('assistant' ou uid) et `executant`.
+    // Le contrôleur n'est jamais l'exécutant ni le demandeur ; 5 points ; anomalie → correction → revérification.
+    // Une demande sans `controleur` reste celle de D57 (verMaj).
+    function ctlCriteres(c, ok) {
+      return c is map && c.keys().hasOnly(['statut', 'budget', 'dates', 'ciblage', 'plateforme'])
+          && c.keys().hasAll(['statut', 'budget', 'dates', 'ciblage', 'plateforme'])
+          && c.statut.ok is bool && c.budget.ok is bool && c.dates.ok is bool && c.ciblage.ok is bool && c.plateforme.ok is bool
+          && (c.statut.ok && c.budget.ok && c.dates.ok && c.ciblage.ok && c.plateforme.ok) == ok;
     }
-
-    // =====================================================================
-    // controlesSponsors/{ctl_{sponsorId}} — contrôle de 100 % des sponsors lancés (lot 7). Contrat : core/controle-sponsor.js.
-    //  - Créée au lancement par l'équipe : une par sponsor lancé. Exécutant = `executePar` (membre) et `enregistrePar` (compte)
-    //    DU SPONSOR ; le contrôleur n'est ni l'un ni l'autre, et c'est un compte actif (équipe, admin ou assistant).
-    //  - Seul le contrôleur désigné prend, juge, demande la correction ; seul l'exécutant la signale faite ; l'admin réaffecte.
-    //  - conforme | valide_apres_correction ⇔ les 5 points vrais ; anomalie ⇔ un point faux + note. États finaux figés.
-    //  - Historique en ajout seul (30 entrées). Lecture : équipe et assistant. Jamais de suppression.
-    // =====================================================================
-    function CHAMPS_CTL() {
-      return ['sponsorId', 'type', 'plateforme', 'clientId', 'clientNom', 'executantUid', 'executantMembre', 'controleurUid',
-              'etat', 'points', 'note', 'creeLe', 'majLe', 'majPar', 'historique'];
+    function ctlVerdict(n, a) {
+      return changes().hasOnly(['etat', 'verifieLe', 'verifiePar', 'criteres', 'verdict', 'note'])
+          && ms(n.verifieLe) && n.verifiePar == request.auth.uid && texte(n.note, 500)
+          && (n.etat == 'ecart'
+                ? (n.verdict == 'a_corriger' && n.note.size() > 0 && ctlCriteres(n.criteres, false))
+                : (n.etat == (a.etat == 'a_reverifier' ? 'valide_apres_correction' : 'verifie')
+                    && n.verdict == 'ok' && ctlCriteres(n.criteres, true)));
     }
-    function ctlSponsor(d) {
-      return d.type == 'operation' ? getAfter(cheminOp(d.sponsorId)).data : getAfter(cheminSo(d.sponsorId)).data;
-    }
-    function ctlControleurValide(uid, d) {
-      let p = get(cheminUser(uid)).data;
-      return uid != d.executantUid && p.actif == true && p.role in ['admin', 'equipe', 'assistant']
-          && p.get('membre', null) != d.executantMembre;
-    }
-    function ctlPointsValides(p) {
-      return p is map && p.keys().hasOnly(['statut', 'budget', 'duree', 'ciblage', 'plateforme'])
-          && p.keys().hasAll(['statut', 'budget', 'duree', 'ciblage', 'plateforme'])
-          && p.statut is bool && p.budget is bool && p.duree is bool && p.ciblage is bool && p.plateforme is bool;
-    }
-    function ctlTousOk(p) { return p.statut && p.budget && p.duree && p.ciblage && p.plateforme; }
-    function ctlTrace(n, avant) {
-      let h = n.historique;
-      return h is list && h.size() == avant.size() + 1 && h.size() <= 30 && (avant.size() == 0 || h[0:avant.size()] == avant)
-          && h[avant.size()].keys().hasOnly(['etat', 'uid', 'le']) && h[avant.size()].etat == n.etat
-          && h[avant.size()].uid == request.auth.uid && h[avant.size()].le == n.majLe
-          && ms(n.majLe) && n.majPar == request.auth.uid;
-    }
-    function ctlCreation(id, d) {
-      let s = ctlSponsor(d);
-      return d.keys().hasOnly(CHAMPS_CTL()) && d.keys().hasAll(CHAMPS_CTL())
-          && d.sponsorId is string && id == 'ctl_' + d.sponsorId
-          && d.type in ['operation', 'sponsorOuvert']
-          && s.statut in (d.type == 'operation' ? ['lance', 'verifie', 'termine'] : ['actif', 'arrete', 'cloture'])
-          && d.clientId == s.clientId && texte(d.clientNom, 80) && d.plateforme == s.plateforme
-          && d.executantUid == s.enregistrePar && d.executantMembre == s.executePar
-          && ctlControleurValide(d.controleurUid, d)
-          && d.etat == 'en_attente' && d.points == null && d.note == ''
-          && d.creeLe == d.majLe && d.historique.size() == 1 && ctlTrace(d, []);
-    }
-    function ctlMaj(n, a) {
-      let ch = changes();
+    function ctlMaj(role, n, a) {
       let moi = request.auth.uid;
-      return ctlTrace(n, a.historique)
-          && (
-            (moi == a.controleurUid && (
-              (a.etat == 'en_attente' && n.etat == 'en_cours' && ch.hasOnly(['etat', 'majLe', 'majPar', 'historique']))
-              || (a.etat == 'en_cours' && n.etat == 'en_attente' && ch.hasOnly(['etat', 'majLe', 'majPar', 'historique']))
-              || (a.etat in ['en_cours', 'a_reverifier']
-                  && ch.hasOnly(['etat', 'points', 'note', 'majLe', 'majPar', 'historique'])
-                  && ctlPointsValides(n.points) && texte(n.note, 500)
-                  && (ctlTousOk(n.points)
-                        ? n.etat == (a.etat == 'en_cours' ? 'conforme' : 'valide_apres_correction')
-                        : n.etat == 'anomalie' && n.note.size() > 0))
-              || (a.etat == 'anomalie' && n.etat == 'correction_demandee'
-                  && ch.hasOnly(['etat', 'note', 'majLe', 'majPar', 'historique']) && texteRequis(n.note, 500))
-            ))
-            || (a.etat == 'correction_demandee' && n.etat == 'a_reverifier' && ch.hasOnly(['etat', 'majLe', 'majPar', 'historique'])
-                && (moi == a.executantUid || monMembre() == a.executantMembre))
-            || (estAdmin() && !(a.etat in ['conforme', 'valide_apres_correction'])
-                && ch.hasOnly(['controleurUid', 'etat', 'majLe', 'majPar', 'historique'])
-                && n.etat == (a.etat == 'en_cours' ? 'en_attente' : a.etat)
-                && ctlControleurValide(n.controleurUid, n))
-          );
+      let ctl = a.get('controleur', '');
+      let exec = a.get('executant', '');
+      let controle = ctl == 'assistant' ? role == 'assistant'
+          : (role in ['admin', 'equipe'] && ctl == moi && moi != exec && moi != a.demandePar);
+      return ctl != '' && (
+        (controle && (
+          (a.etat == 'en_attente' && n.etat == 'en_cours' && changes().hasOnly(['etat', 'priseEnChargeLe']) && ms(n.priseEnChargeLe))
+          || (a.etat == 'en_cours' && n.etat == 'en_attente' && changes().hasOnly(['etat']))
+          || (a.etat in ['en_attente', 'en_cours', 'a_reverifier'] && ctlVerdict(n, a))
+          || (a.etat == 'ecart' && n.etat == 'correction_demandee' && changes().hasOnly(['etat', 'consigne', 'correctionDemandeeLe'])
+              && texteRequis(n.consigne, 500) && ms(n.correctionDemandeeLe))
+        ))
+        || (a.etat == 'correction_demandee' && n.etat == 'a_reverifier' && role in ['admin', 'equipe']
+            && (moi == exec || moi == a.demandePar) && changes().hasOnly(['etat', 'corrigeLe']) && ms(n.corrigeLe))
+        || (role == 'admin' && !(a.etat in ['verifie', 'valide_apres_correction']) && changes().hasOnly(['controleur'])
+            && (n.controleur == 'assistant'
+                || (n.controleur != exec && n.controleur != a.demandePar
+                    && get(cheminUser(n.controleur)).data.actif == true
+                    && get(cheminUser(n.controleur)).data.role in ['admin', 'equipe'])))
+      );
     }
-    match /controlesSponsors/{id} {
-      allow get, list: if estEquipe() || estAssistant();
-      allow create: if estEquipe() && ctlCreation(id, nouv());
-      allow update: if roleActif() != '' && ctlMaj(nouv(), anc());
+    match /demandesVerification/{id} {
+      allow get, list: if estAdmin() || estAssistant() || (estEquipe() && (resource.data.get('demandePar', '') == request.auth.uid
+                                        || resource.data.get('controleur', '') == request.auth.uid));
+      allow create: if estEquipe() && verCreation(id, nouv());
+      allow update: if (anc().get('controleur', '') == '' && verMaj(roleActif(), nouv(), anc()))
+                    || ctlMaj(roleActif(), nouv(), anc());
       allow delete: if false;
     }
 

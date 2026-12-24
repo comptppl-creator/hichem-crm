@@ -1,19 +1,21 @@
 # Intégration du lot 7 — contrôle de 100 % des sponsors lancés (branche `claude/lot7-controle`)
 
+Le contrôle porte sur les `demandesVerification` (D57) qui ont `controleur` ('assistant' ou uid) et `executant` (uid).
+Ces deux champs et la création automatique sont du lot « création auto » ; sans `controleur`, rien ne change.
+
 ## Propre au lot
 `src/core/controle-sponsor.js`, `tests/unit/controle-sponsor.test.js`, `tests/rules/controle-sponsor.test.mjs`.
 
-## Ajouts dans des fichiers partagés (déjà faits sur la branche)
-- `firestore.rules` : bloc `controlesSponsors` (avant `bilansJour`). À republier.
-- `tests/rules/assistant-lecture.test.mjs` et `matrice.test.mjs` : la collection `controlesSponsors`.
+## Ajouts dans des fichiers partagés
+- `firestore.rules` (à republier) : fonctions `ctlCriteres`, `ctlVerdict`, `ctlMaj` ; mise à jour = `verMaj` (sans `controleur`)
+  ou `ctlMaj` ; lecture aussi par le contrôleur désigné ; `valide_apres_correction` compte comme verdict rendu.
 
-## Schéma `controlesSponsors/ctl_{sponsorId}` (créé au lancement par `creerControle`)
-`sponsorId, type 'operation'|'sponsorOuvert', plateforme, clientId, clientNom, executantUid (= enregistrePar du sponsor),
-executantMembre (= executePar), controleurUid, etat 'en_attente', points null, note '', creeLe, majLe, majPar, historique[1]`.
-
-## Choix du contrôleur
-`controleursDuJour(planningSemaine(...), jour)` puis `choisirControleur({executants, controleurs, assistanteUid})`.
-`executants` = le compte qui a saisi + le compte dont `membre` = `executePar`.
+## Reste à faire après la publication du lot « création auto »
+- `verCreation` accepte `executant` et `controleur` (≠ exécutant) ; `controleur` = `controleurPourCreation`, contrôleurs du jour lus
+  avec `posteDe` (`core/planning.js`).
+- `core/verification.js` : les états `correction_demandee` et `a_reverifier` sont actifs ; badges et alertes des 7 états.
+- Écran de contrôle, données, textes fr/ar.
 
 ## Limite
 Les règles imposent contrôleur ≠ exécutant, pas « le contrôleur de la semaine » (calculé par l'application).
+L'assistante doit écrire les 5 points (statut, budget, dates, ciblage, plateforme) sur les demandes qui ont `controleur`.
