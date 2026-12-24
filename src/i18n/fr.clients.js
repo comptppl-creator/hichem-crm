@@ -356,6 +356,7 @@ export default {
   'so.taux_client': "Taux USD → DZD",
   'so.taux_client_aide': "Fixé par le responsable.",
   'so.taux_client_aide_admin': "Taux facturé au client pour ce sponsor.",
+  'so.taux_dernier': "Dernier taux utilisé pour ce client : le {date}.",
   'so.apercu_vide': "Indiquez le budget par jour pour voir le montant.",
   'so.apercu_jour': "Soit {montant} par jour ajoutés à la dette du client.",
   'so.apercu_rattrapage': "Début dans le passé : {n} jour(s) seront ajoutés tout de suite ({montant}).",

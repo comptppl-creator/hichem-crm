@@ -342,6 +342,7 @@ export default {
   'so.taux_client': "سعر USD → DZD",
   'so.taux_client_aide': "يحدده المسؤول.",
   'so.taux_client_aide_admin': "السعر المفوتر للزبون في هذا السبونسور.",
+  'so.taux_dernier': "آخر سعر استُعمل لهذا الزبون بتاريخ {date}.",
   'so.apercu_vide': "أدخل الميزانية اليومية لرؤية المبلغ.",
   'so.apercu_jour': "أي {montant} يوميا تضاف إلى دين الزبون.",
   'so.apercu_rattrapage': "بداية في الماضي: ستضاف {n} يوم فورا ({montant}).",
