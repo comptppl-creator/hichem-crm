@@ -94,6 +94,7 @@ Fichiers liés : `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `
 │   ├── rules/                  node --test sur l'émulateur Firestore (@firebase/rules-unit-testing)
 │   ├── e2e/*.test.mjs          Scénarios de bout en bout (émulateurs firestore + auth, navigateur Playwright pour les écrans)
 │   ├── e2e/lancer.mjs          Lance tous les e2e un par un (`node --test --test-concurrency=1`)
+│   ├── e2e/paralleles.mjs      Les mêmes en parallèle (`test:e2e:rapide`, réseau isolé par ouvrier : `reseau-isole.py`)
 │   └── fixtures/               Sauvegardes d'ancien CRM SYNTHÉTIQUES (formats A, B, E, F, N + fichiers corrompus)
 ├── firestore.rules
 ├── firestore.indexes.json
