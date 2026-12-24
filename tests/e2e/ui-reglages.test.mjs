@@ -229,7 +229,7 @@ describe('Réglages (navigateur + émulateurs)', { skip: SAUTER, timeout: 900_00
     assert.equal(json.version, 1);
     assert.equal(json.collections.clients.length, 2);
     assert.equal(json.collections.employes.length, 3);
-    assert.equal(json.collections.imports, undefined, 'les imports ne sont pas exportés');
+    assert.deepEqual(json.collections.imports, [], 'les imports sont exportés (aucun à ce stade)');
     await page.locator('#sauvegarde-resultat').getByText('Clients').waitFor();
     await controlesMiseEnPage(page);
     await capture(page, 'reglages-11-sauvegarde');

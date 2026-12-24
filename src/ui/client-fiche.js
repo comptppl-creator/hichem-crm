@@ -54,7 +54,7 @@ import { sectionRelancesClient } from './relances.js';
 import { appliquerFusions, ficheUnifiee, rattacher } from '../core/fusion-clients.js';
 import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
 import { donneesRecu, releveClient } from '../core/documents.js';
-import { estAnnule, avanceDisponibleDzd } from '../core/remboursements.js';
+import { estAnnule, avanceDisponibleDzd, avanceFusionDzd } from '../core/remboursements.js';
 import { rendreAvance, annulerUnRemboursement } from './remboursement.js';
 import {
   lienFiche, modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring, lienSponsorOuvert, lienNouveauOuvert,
@@ -806,8 +806,9 @@ export async function afficher(conteneur, ctx) {
         C.bouton({ libelle: t('fiche.vente_bouton'), variante: 'secondaire', plein: true, id: 'btn-vente', onClick: vendre }),
         C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier }),
         // D51/D61 : « Rendre l'avance » — admin et équipe, seulement si le client est en avance (solde < 0)
-        avanceDisponibleDzd(client) > 0
-          ? C.bouton({ libelle: t('rb.bouton'), variante: 'secondaire', plein: true, id: 'btn-rendre-avance', onClick: () => rendreAvance(ctx, { client, apres }) }) : null,
+        // D59 : fiche fusionnée → l'avance vient aussi des clients absorbés (somme des avances de chacun)
+        (d.sources?.length ? avanceFusionDzd([{ id: client.id, soldeDzd: client.soldePropreDzd ?? client.soldeDzd }, ...d.sources]) : avanceDisponibleDzd(client)) > 0
+          ? C.bouton({ libelle: t('rb.bouton'), variante: 'secondaire', plein: true, id: 'btn-rendre-avance', onClick: () => rendreAvance(ctx, { client, apres, sources: d.sources ?? [] }) }) : null,
         suivi.bouton),
       suivi.zone,
     ];

@@ -13,6 +13,8 @@ export default {
   'fusion.cree_le': 'أُنشئ في {date}',
   'fusion.fusionner': 'دمج «{a}» في «{b}»',
   'fusion.confirmer': 'دمج «{a}» في «{b}»؟ لا يُحذف شيء: سيُؤرشف «{a}» ويُضاف سجلّه (الرصيد {soldeA}) إلى بطاقة «{b}» (الرصيد {soldeB} ← {apres}). يمكنك إلغاء الدمج.',
+  'fusion.confirmer_titre': 'دمج هاتين البطاقتين؟',
+  'fusion.confirmer_ok': 'دمج',
   'fusion.fusionne_ok': 'تم الدمج: أُرشف «{a}» وظهر سجلّه في «{b}».',
   'fusion.faites_titre': 'عمليات الدمج المنجزة',
   'fusion.faites_vide': 'لا توجد عمليات دمج حتى الآن.',

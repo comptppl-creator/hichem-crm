@@ -50,7 +50,7 @@ export default {
   'reglages.alertes.resume': 'زبون غير نشط، آجال التكفل والتسليم',
   'reglages.alertes.sous_titre': 'ضع 0 لعدم التنبيه.',
   'reglages.alertes.clientInactifJours': 'زبون غير نشط بعد (أيام)',
-  'reglages.alertes.clientInactifJours_aide': 'بدون سبونسورين جديد منذ هذه المدة.',
+  'reglages.alertes.clientInactifJours_aide': 'بدون سبونسور جديد منذ هذه المدة.',
   'reglages.alertes.priseEnChargeH': 'التكفل خلال (ساعات)',
   'reglages.alertes.priseEnChargeH_aide': 'المدة المستهدفة بين الطلب والإطلاق.',
   'reglages.alertes.livraisonH': 'التسليم خلال (ساعات)',

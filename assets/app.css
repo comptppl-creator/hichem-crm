@@ -111,15 +111,21 @@ img, svg { flex-shrink: 0; }
   min-width: 0;
 }
 .marque-logo {
+  flex-shrink: 0;
   display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
   background: var(--primaire); color: var(--sur-primaire); font-size: 1rem; font-weight: 800;
   background: var(--degrade);
   box-shadow: 0 2px 6px rgba(79, 70, 229, .35);
 }
-.marque-nom { font-size: 1.0625rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.marque-nom { font-size: 1.0625rem; line-height: 1.15; overflow-wrap: break-word; unicode-bidi: plaintext; } /* nom entier, coupé entre les mots ; dans un mot seulement faute de place */
 .marque-grande .marque-logo { width: 48px; height: 48px; font-size: 1.25rem; border-radius: 14px; }
 .marque-grande .marque-nom { font-size: 1.3125rem; white-space: normal; line-height: 1.2; }
 .barre-outils { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+@media (max-width: 420px) {
+  .marque { gap: 6px; }
+  .barre-outils { gap: 0; }
+  .barre-outils .btn { padding-inline: 6px; }
+}
 .barre-utilisateur { display: none; color: var(--texte-doux); font-weight: 600; margin-inline-end: 8px; }
 
 .zone { min-width: 0; }
@@ -209,18 +215,26 @@ img, svg { flex-shrink: 0; }
   .barre-outils .btn { padding-inline: 10px; gap: 6px; }
   .barre-outils #btn-langue .icone { display: none; }
 }
+/* Petits téléphones : « Aide » garde son icône seule pour laisser le nom de l'agence entier. */
+@media (max-width: 370px) {
+  .barre-outils #btn-aide .btn-libelle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 /* ---- En-tête d'écran ------------------------------------------------------- */
-.ecran-entete { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.ecran-entete { display: flex; align-items: flex-start; gap: 12px; }
 .ecran-entete-textes { flex: 1; min-width: 0; }
 .ecran-titre { font-size: 1.625rem; line-height: 1.2; font-weight: 800; letter-spacing: -.015em; }
 .ecran-sous-titre { margin-top: 4px; color: var(--texte-doux); font-size: 1rem; }
-.ecran-entete-actions { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.ecran-entete-actions { display: flex; gap: 8px; flex-shrink: 0; }
 @media (max-width: 599px) {
-  /* seulement quand une icône reste visible : un bouton sans icône garde son texte */
-  .ecran-entete-actions .btn:has(.icone) .btn-libelle {
+  /* Libellé masqué SEULEMENT quand une icône le remplace : un bouton sans icône resterait vide. */
+  .ecran-entete-actions .icone + .btn-libelle {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
+  .ecran-entete { flex-wrap: wrap; }
+  .ecran-entete-textes { flex-basis: 55%; }
+  .ecran-entete-actions { flex-wrap: wrap; }
+  .ecran-entete-actions:has(.btn-libelle:only-child) { flex-basis: 100%; }
 }
 .texte-lead { font-size: 1.125rem; }
 .texte-discret { color: var(--texte-doux); font-size: 1rem; }
@@ -317,7 +331,7 @@ button.chiffre { width: 100%; cursor: pointer; }
 
 .badge {
   display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border-radius: 999px;
-  font-size: 1rem; font-weight: 700; white-space: nowrap;
+  font-size: 1rem; font-weight: 700; white-space: nowrap; unicode-bidi: plaintext; /* « −3 000 DA » reste dans l'ordre en arabe */
   background: var(--surface-2); color: var(--texte-doux); border: 1px solid var(--bord);
 }
 .badge.ton-bon { background: var(--bon-fond); color: var(--bon); border-color: var(--bon-bord); }
@@ -326,6 +340,10 @@ button.chiffre { width: 100%; cursor: pointer; }
 .badge.ton-info { background: var(--info-fond); color: var(--info); border-color: var(--info-bord); }
 
 /* ---- Listes et lignes cliquables ------------------------------------------- */
+.liste-compteurs:has(.ligne-compteur) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ligne-compteur { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; }
+.ligne-compteur > :first-child { font-weight: 700; }
+.ligne-compteur > :last-child { min-width: 0; overflow-wrap: anywhere; }
 .liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .ligne {
   display: flex; align-items: center; gap: 8px;
@@ -397,6 +415,7 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
   display: flex; align-items: flex-start; gap: 6px;
   color: var(--danger); font-weight: 700; font-size: 1rem;
 }
+.champ-erreur:empty { display: none; }   /* message d'erreur vide (ex. clôture de caisse) : pas de pastille « ! » seule */
 .champ-erreur::before { content: "!"; display: inline-grid; place-items: center; flex-shrink: 0;
   width: 22px; height: 22px; border-radius: 50%; background: var(--danger); color: #fff; font-size: .875rem; margin-top: 1px; }
 .champ-invalide input:not([type="radio"]), .champ-invalide select, .champ-invalide textarea {
@@ -553,7 +572,8 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
 /* Téléphone (écran seulement, l'impression A4 est inchangée) : le tableau défile à l'horizontale au lieu d'écraser les colonnes
    (Date = une ligne, Opération = largeur minimale, retour à la ligne par mots et non par lettres). */
 @media screen and (max-width: 600px) {
-  .document-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* 3 colonnes ou plus seulement : un tableau à 2 colonnes (bulletin de paie) garde toute la largeur de la feuille. */
+  .document-table:has(th:nth-child(3)) { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .document-table th, .document-table td { overflow-wrap: normal; word-break: normal; }
   .document-table th:first-child, .document-table td:first-child { white-space: nowrap; }
   .document-table th:not(.num):not(:first-child), .document-table td:not(.num):not(:first-child) { min-width: 11rem; }
@@ -785,3 +805,6 @@ select[size] { height: auto; }
 .tuto-liste { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .tuto-visite { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--bord); border-radius: 12px; }
 .tuto-visite-textes { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+
+/* Listes « libellé — valeur » (supervision, clôtures du tableau de bord) : jamais collés. */
+.ligne-compteur { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }

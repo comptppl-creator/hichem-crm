@@ -43,7 +43,7 @@ export async function afficher(conteneur, ctx) {
   async function fusionner(a, b) {
     const apres = entier(b.soldeDzd) + entier(a.soldeDzd);
     const texte = t('fusion.confirmer', { a: a.nom, b: b.nom, soldeA: dzd(a.soldeDzd), soldeB: dzd(b.soldeDzd), apres: dzd(apres) });
-    if (!(await ctx.confirmer(texte, { titre: t('fusion.bouton'), ok: t('fusion.bouton') }))) return;
+    if (!(await ctx.confirmer(texte, { titre: t('fusion.confirmer_titre'), ok: t('fusion.confirmer_ok') }))) return;
     try {
       await etat.metier.fusionnerClients(a.id, b.id);
       ctx.toast(t('fusion.fusionne_ok', { a: a.nom, b: b.nom }), 'succes');

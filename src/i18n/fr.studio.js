@@ -220,6 +220,7 @@ export default {
   'reglages.site_studio.caisse': 'Caisse de l\'acompte du site',
   'reglages.site_studio.caisse_aide': 'L\'acompte confirmé sur le site est enregistré dans cette caisse.',
   'reglages.site_studio.equipe': 'Adresse de Studio équipe (facultatif)',
+  'reglages.site_studio.adresseEquipe': 'Lien du back-office du site',
   'reglages.site_studio.equipe_aide': 'Lien https du back-office du site, pour le bouton « Ouvrir Studio équipe ».',
   'reglages.site_studio.etat': 'État de la connexion',
   'reglages.site_studio.aide_domaine': 'Avant la première connexion : dans la console du projet du site › Authentication › Paramètres › Domaines autorisés, ajoutez le domaine de ce CRM ; et le compte Google doit être un membre actif de l\'équipe du site.',

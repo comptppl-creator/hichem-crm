@@ -17,11 +17,17 @@ export function totalDzdAchat(usdCents, taux) {
   return usdCentsVersDzd(usdCents, taux);
 }
 
+/** Lot 4 : un achat contre-passé ne donne aucun taux — ni l'original, ni son écriture inverse. */
+function sansContrepasses(achatsUsd) {
+  const annules = new Set(liste(achatsUsd).map((a) => a?.inverseDe).filter(Boolean));
+  return liste(achatsUsd).filter((a) => a && !a.inverseDe && !annules.has(a.id));
+}
+
 /** Taux du dernier achat (date décroissante, puis createdAt décroissant) avec taux > 0, sinon le défaut. */
 export function tauxActuel(achatsUsd, tauxParDefaut) {
   let meilleur = null;
-  for (const a of liste(achatsUsd)) {
-    if (!a || !tauxPositif(a.taux)) continue;
+  for (const a of sansContrepasses(achatsUsd)) {
+    if (!tauxPositif(a.taux)) continue;
     const date = estJour(a.date) ? a.date : '';
     const ts = entier(a.createdAt);
     if (!meilleur || date > meilleur.date || (date === meilleur.date && ts > meilleur.ts)) {
@@ -35,8 +41,8 @@ export function tauxActuel(achatsUsd, tauxParDefaut) {
 export function tauxMoyen(achatsUsd, du, au) {
   let totalDzd = 0;
   let cents = 0;
-  for (const a of liste(achatsUsd)) {
-    if (!a || !estJour(a.date) || !dansPeriode(a.date, du ?? null, au ?? null)) continue;
+  for (const a of sansContrepasses(achatsUsd)) {
+    if (!estJour(a.date) || !dansPeriode(a.date, du ?? null, au ?? null)) continue;
     if (!dansLimites(a.taux)) continue;
     const t = entier(a.totalDzd);
     const c = entier(a.usdCents);

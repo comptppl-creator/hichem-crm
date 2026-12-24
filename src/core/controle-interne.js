@@ -84,7 +84,8 @@ function constat(code, niveau, op, { saisi, attendu, periode, extra = {} }) {
 }
 
 const idx = (o) => ({ operationId: o.id, clientId: o.clientId, clientNom: o.clientNom, employe: o.executePar ?? null, date: o.date });
-const periodeTexte = (du, au) => traduire('controle.periode', { du, au });
+const jourLisible = (j) => String(j ?? '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1'); // JJ/MM/AAAA à l'écran
+const periodeTexte = (du, au) => traduire('controle.periode', { du: jourLisible(du), au: jourLisible(au) });
 
 /**
  * Constats d'UNE opération de sponsoring.

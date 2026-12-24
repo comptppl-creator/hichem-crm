@@ -50,7 +50,7 @@ export default {
   'tuto.encaisser.argent': 'Touchez « Argent ».',
   'tuto.encaisser.ajouter': 'Touchez ce bouton pour ajouter un paiement reçu.',
   'tuto.encaisser.formulaire': 'Choisissez le client, la caisse et le montant en dinars.',
-  'tuto.encaisser.enregistrer': 'Touchez « Enregistrer » : le paiement est noté.',
+  'tuto.encaisser.enregistrer': 'Touchez « Enregistrer le reçu » : le paiement est noté.',
 
   'tuto.fin_journee.titre': 'Fin de journée',
   'tuto.fin_journee.resume': 'Dire ce qui est fait ou reporté aujourd’hui.',

@@ -39,7 +39,7 @@ describe('Contrôle des sponsors (navigateur + émulateurs)', { skip: SAUTER, ti
     await page.locator('#ctl-juger-ope_1').click();
     for (const p of ['statut', 'budget', 'dates', 'ciblage', 'plateforme']) await dlg(page).locator(`select[name="${p}"]`).selectOption(p === 'budget' ? 'ko' : 'ok');
     await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
-    await dlg(page).getByText('Explique ce qui n’est pas conforme.').waitFor();
+    await dlg(page).getByText('Expliquez ce qui n’est pas conforme.').waitFor();
     await dlg(page).locator('textarea[name="note"]').fill('budget différent');
     await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
     await fermee(page);
@@ -49,6 +49,15 @@ describe('Contrôle des sponsors (navigateur + émulateurs)', { skip: SAUTER, ti
     await page.getByText('Correction demandée').first().waitFor();
     assert.equal((await adminGet(chemin)).etat, 'correction_demandee');
     await controlesMiseEnPage(page);
+    // Arabe (RTL) : la flèche de la période regarde dans le sens de lecture
+    await page.locator('#btn-langue').click();
+    await page.waitForFunction(() => document.documentElement.dir === 'rtl');
+    await page.locator('#ctl-ope_1').getByText('←').first().waitFor();
+    assert.equal(await page.locator('#ctl-ope_1').getByText('→').count(), 0);
+    await controlesMiseEnPage(page);
+    await page.locator('#btn-langue').click();      // retour au français pour la suite
+    await page.waitForFunction(() => document.documentElement.dir === 'ltr');
+    await page.waitForTimeout(500);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

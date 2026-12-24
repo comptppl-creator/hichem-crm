@@ -23,6 +23,31 @@ export function avanceDisponibleDzd(client) {
   return Math.max(0, -entier(client?.soldeDzd));
 }
 
+/**
+ * Fiche FUSIONNÉE (D59) : avance disponible = SOMME des avances de chaque client (principal + absorbés), chacune = max(0, −solde propre).
+ * Ce n'est pas le solde net affiché : le plafond des règles Firestore est PAR CLIENT visé (montant ≤ avance de ce client).
+ * `composants` = [{ id, nom, soldeDzd }] (soldes enregistrés de chaque client, le principal en premier).
+ */
+export function avanceFusionDzd(composants) {
+  return liste(composants).reduce((s, c) => s + avanceDisponibleDzd(c), 0);
+}
+
+/**
+ * Répartit `montantDzd` entre les clients d'origine (principal d'abord, puis les absorbés dans l'ordre reçu) : chaque part ≤ l'avance
+ * de son client, donc un remboursement par client d'origine, compatible avec les règles. → { parts: [{ id, nom, montantDzd }], resteDzd }
+ * (`resteDzd` > 0 = le montant dépasse l'avance totale : à refuser). N'écrit rien, ne modifie pas ses arguments.
+ */
+export function repartirAvance(composants, montantDzd) {
+  let reste = Number.isInteger(montantDzd) && montantDzd > 0 ? montantDzd : 0;
+  const parts = [];
+  for (const c of liste(composants)) {
+    if (reste <= 0) break;
+    const p = Math.min(reste, avanceDisponibleDzd(c));
+    if (p > 0) { parts.push({ id: c.id, nom: String(c.nom ?? ''), montantDzd: p }); reste -= p; }
+  }
+  return { parts, resteDzd: reste };
+}
+
 /** Variation du solde client portée par une écriture : remboursement +montant (l'avance diminue), annulation −montant. */
 export function deltaSolde(r) {
   if (!r) return 0;
@@ -44,7 +69,7 @@ export function estAnnule(remboursement, toutes) {
  * Validation structurelle d'une saisie de remboursement (erreurs {champ, code}, codes de core/erreurs).
  * `motifRequis` (D61) : un employé (rôle équipe) DOIT écrire un motif ; l'admin peut le laisser vide (comportement D51).
  */
-export function validerRemboursement(saisie, { client, depuis = null, motifRequis = false } = {}) {
+export function validerRemboursement(saisie, { client, depuis = null, motifRequis = false, plafond = true } = {}) {
   const s = saisie !== null && typeof saisie === 'object' ? saisie : {};
   const erreurs = [];
   const err = (champ, code) => erreurs.push({ champ, code });
@@ -58,7 +83,7 @@ export function validerRemboursement(saisie, { client, depuis = null, motifRequi
   else if (typeof s.montantDzd !== 'number' || !Number.isInteger(s.montantDzd)) err('montantDzd', 'montant_invalide');
   else if (s.montantDzd < 1) err('montantDzd', 'positif_attendu');
   else if (s.montantDzd > MAX_DZD) err('montantDzd', 'trop_grand');
-  else if (client && s.montantDzd > avanceDisponibleDzd(client)) err('montantDzd', 'trop_grand'); // plafond : jamais plus que l'avance
+  else if (plafond && client && s.montantDzd > avanceDisponibleDzd(client)) err('montantDzd', 'trop_grand'); // plafond : jamais plus que l'avance
   if (!vide(s.motif)) {
     if (typeof s.motif !== 'string') err('motif', 'valeur_inconnue');
     else if (s.motif.length > MAX_MOTIF_REMBOURSEMENT) err('motif', 'trop_long');
