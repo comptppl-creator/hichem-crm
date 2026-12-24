@@ -32,23 +32,33 @@ export function controleursDuJour(planning, jour) {
   return Object.entries(j?.affectations ?? {}).filter(([, a]) => a.poste === 'controle').map(([uid]) => uid);
 }
 
-/** Le contrôleur du jour autre que l'exécutant, sinon l'assistante ; null si personne ne convient. */
-export function choisirControleur({ executantUid, controleurs = [], assistanteUid = null }) {
-  const humain = controleurs.find((u) => u && u !== executantUid);
-  if (humain) return humain;
-  return assistanteUid && assistanteUid !== executantUid ? assistanteUid : null;
+/** Le premier contrôleur du jour qui n'est pas un exécutant, sinon l'assistante ; null si personne ne convient. */
+export function choisirControleur({ executants = [], controleurs = [], assistanteUid = null }) {
+  const libre = (u) => !!u && !executants.includes(u);
+  return controleurs.find(libre) ?? (libre(assistanteUid) ? assistanteUid : null);
 }
 
-/** Entrée à créer au lancement : { id, doc }. */
-export function creerControle({ sponsor, executantUid, controleurUid, now }) {
-  if (!executantUid || !controleurUid) throw new Error('uid_obligatoire');
-  if (controleurUid === executantUid) throw new Error('controleur_executant');
+/**
+ * Entrée à créer au lancement : { id, doc }. `sponsor` = l'opération ou le sponsor ouvert + `type`.
+ * L'exécutant est double : le membre (`executePar`) et le compte qui a saisi (`enregistrePar`) ; aucun des deux ne contrôle.
+ * `membreControleur` = `users/{controleurUid}.membre` (null pour l'assistante).
+ */
+export function creerControle({ sponsor, controleurUid, membreControleur = null, uid, now }) {
+  if (!uid || !controleurUid || !sponsor?.enregistrePar || !sponsor.executePar) throw new Error('uid_obligatoire');
+  if (controleurUid === sponsor.enregistrePar || membreControleur === sponsor.executePar) throw new Error('controleur_executant');
   const doc = {
     sponsorId: sponsor.id, type: sponsor.type, plateforme: sponsor.plateforme, clientId: sponsor.clientId,
-    clientNom: coupe(sponsor.clientNom, MAX_NOM), executantUid, controleurUid, etat: 'en_attente', points: null, note: '',
-    creeLe: now, majLe: now, majPar: executantUid, historique: [{ etat: 'en_attente', uid: executantUid, le: now }],
+    clientNom: coupe(sponsor.clientNom, MAX_NOM), executantUid: sponsor.enregistrePar, executantMembre: sponsor.executePar,
+    controleurUid, etat: 'en_attente', points: null, note: '', creeLe: now, majLe: now, majPar: uid,
+    historique: [{ etat: 'en_attente', uid, le: now }],
   };
   return { id: idControle(sponsor.id), doc };
+}
+
+/** Points pré-remplis d'après evaluerVerification (core/verification.js) ; statut et plateforme sont constatés par le contrôleur. */
+export function pointsDepuisVerification(resultat, { statut, plateforme }) {
+  const c = resultat.criteres;
+  return { statut, budget: c.budget.ok, duree: c.dates.ok, ciblage: c.ciblage.ok, plateforme };
 }
 
 // action → états de départ et rôle requis
@@ -61,16 +71,17 @@ const ACTIONS = {
   reaffecter: { depuis: ETATS.filter((e) => !ETATS_FINAUX.includes(e)), qui: 'admin' },
 };
 
-function autorise(doc, action, uid, estAdmin) {
+function autorise(doc, action, { uid, membre = null, estAdmin = false }) {
   const a = ACTIONS[action];
   if (!a || !a.depuis.includes(doc.etat)) return false;
   if (a.qui === 'admin') return estAdmin;
-  return uid === (a.qui === 'controleur' ? doc.controleurUid : doc.executantUid);
+  if (a.qui === 'controleur') return uid === doc.controleurUid;
+  return uid === doc.executantUid || (!!membre && membre === doc.executantMembre);
 }
 
 /** Actions proposées à ce compte (hors réaffectation, réservée à l'écran admin). */
-export function actionsPossibles(doc, { uid }) {
-  return Object.keys(ACTIONS).filter((a) => a !== 'reaffecter' && autorise(doc, a, uid, false));
+export function actionsPossibles(doc, { uid, membre = null }) {
+  return Object.keys(ACTIONS).filter((a) => a !== 'reaffecter' && autorise(doc, a, { uid, membre }));
 }
 
 function jugement(depuis, points, note) {
@@ -82,8 +93,8 @@ function jugement(depuis, points, note) {
 }
 
 /** Document après l'action ; lève si l'action n'est pas permise. */
-export function appliquerAction(doc, { action, uid, now, points, note, controleurUid, estAdmin = false }) {
-  if (!autorise(doc, action, uid, estAdmin)) throw new Error('action_interdite');
+export function appliquerAction(doc, { action, uid, now, points, note, controleurUid, membre = null, estAdmin = false }) {
+  if (!autorise(doc, action, { uid, membre, estAdmin })) throw new Error('action_interdite');
   if (doc.historique.length >= MAX_HISTORIQUE) throw new Error('historique_plein');
   const texte = coupe(note, MAX_NOTE);
   const suite = { ...doc, majLe: now, majPar: uid };

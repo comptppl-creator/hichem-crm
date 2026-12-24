@@ -39,6 +39,7 @@ const COLLECTIONS = [
   ['trackingPublic', 'Zx9Zx9Zx9Zx9Zx9Zx9Zx9Zx9', { equipeGet: true, equipeList: false, adminGet: true, adminList: false }],
   ['trackingLiens', 'c1', { equipeGet: true, equipeList: false, adminGet: true, adminList: true }],
   ['demandesActualisation', 'c1_2027-01-01', E],
+  ['controlesSponsors', 'ctl_op1', E],
   // D57 : demandes de vérification — l'équipe ne lit que SES demandes (testé dans verification.test.mjs) ; admin et assistant : tout.
   ['demandesVerification', 'ver_sp1', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   // D41 : l'employé ne lit (get) que SON bilan (id = son uid + jour : testé dans bilans-jour.test.mjs) ; ici l'id (préfixé l29_) n'est pas le sien ; jamais en liste.

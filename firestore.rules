@@ -1518,6 +1518,83 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // controlesSponsors/{ctl_{sponsorId}} — contrôle de 100 % des sponsors lancés (lot 7). Contrat : core/controle-sponsor.js.
+    //  - Créée au lancement par l'équipe : une par sponsor lancé. Exécutant = `executePar` (membre) et `enregistrePar` (compte)
+    //    DU SPONSOR ; le contrôleur n'est ni l'un ni l'autre, et c'est un compte actif (équipe, admin ou assistant).
+    //  - Seul le contrôleur désigné prend, juge, demande la correction ; seul l'exécutant la signale faite ; l'admin réaffecte.
+    //  - conforme | valide_apres_correction ⇔ les 5 points vrais ; anomalie ⇔ un point faux + note. États finaux figés.
+    //  - Historique en ajout seul (30 entrées). Lecture : équipe et assistant. Jamais de suppression.
+    // =====================================================================
+    function CHAMPS_CTL() {
+      return ['sponsorId', 'type', 'plateforme', 'clientId', 'clientNom', 'executantUid', 'executantMembre', 'controleurUid',
+              'etat', 'points', 'note', 'creeLe', 'majLe', 'majPar', 'historique'];
+    }
+    function ctlSponsor(d) {
+      return d.type == 'operation' ? getAfter(cheminOp(d.sponsorId)).data : getAfter(cheminSo(d.sponsorId)).data;
+    }
+    function ctlControleurValide(uid, d) {
+      let p = get(cheminUser(uid)).data;
+      return uid != d.executantUid && p.actif == true && p.role in ['admin', 'equipe', 'assistant']
+          && p.get('membre', null) != d.executantMembre;
+    }
+    function ctlPointsValides(p) {
+      return p is map && p.keys().hasOnly(['statut', 'budget', 'duree', 'ciblage', 'plateforme'])
+          && p.keys().hasAll(['statut', 'budget', 'duree', 'ciblage', 'plateforme'])
+          && p.statut is bool && p.budget is bool && p.duree is bool && p.ciblage is bool && p.plateforme is bool;
+    }
+    function ctlTousOk(p) { return p.statut && p.budget && p.duree && p.ciblage && p.plateforme; }
+    function ctlTrace(n, avant) {
+      let h = n.historique;
+      return h is list && h.size() == avant.size() + 1 && h.size() <= 30 && (avant.size() == 0 || h[0:avant.size()] == avant)
+          && h[avant.size()].keys().hasOnly(['etat', 'uid', 'le']) && h[avant.size()].etat == n.etat
+          && h[avant.size()].uid == request.auth.uid && h[avant.size()].le == n.majLe
+          && ms(n.majLe) && n.majPar == request.auth.uid;
+    }
+    function ctlCreation(id, d) {
+      let s = ctlSponsor(d);
+      return d.keys().hasOnly(CHAMPS_CTL()) && d.keys().hasAll(CHAMPS_CTL())
+          && d.sponsorId is string && id == 'ctl_' + d.sponsorId
+          && d.type in ['operation', 'sponsorOuvert']
+          && s.statut in (d.type == 'operation' ? ['lance', 'verifie', 'termine'] : ['actif', 'arrete', 'cloture'])
+          && d.clientId == s.clientId && texte(d.clientNom, 80) && d.plateforme == s.plateforme
+          && d.executantUid == s.enregistrePar && d.executantMembre == s.executePar
+          && ctlControleurValide(d.controleurUid, d)
+          && d.etat == 'en_attente' && d.points == null && d.note == ''
+          && d.creeLe == d.majLe && d.historique.size() == 1 && ctlTrace(d, []);
+    }
+    function ctlMaj(n, a) {
+      let ch = changes();
+      let moi = request.auth.uid;
+      return ctlTrace(n, a.historique)
+          && (
+            (moi == a.controleurUid && (
+              (a.etat == 'en_attente' && n.etat == 'en_cours' && ch.hasOnly(['etat', 'majLe', 'majPar', 'historique']))
+              || (a.etat == 'en_cours' && n.etat == 'en_attente' && ch.hasOnly(['etat', 'majLe', 'majPar', 'historique']))
+              || (a.etat in ['en_cours', 'a_reverifier']
+                  && ch.hasOnly(['etat', 'points', 'note', 'majLe', 'majPar', 'historique'])
+                  && ctlPointsValides(n.points) && texte(n.note, 500)
+                  && (ctlTousOk(n.points)
+                        ? n.etat == (a.etat == 'en_cours' ? 'conforme' : 'valide_apres_correction')
+                        : n.etat == 'anomalie' && n.note.size() > 0))
+              || (a.etat == 'anomalie' && n.etat == 'correction_demandee'
+                  && ch.hasOnly(['etat', 'note', 'majLe', 'majPar', 'historique']) && texteRequis(n.note, 500))
+            ))
+            || (a.etat == 'correction_demandee' && n.etat == 'a_reverifier' && ch.hasOnly(['etat', 'majLe', 'majPar', 'historique'])
+                && (moi == a.executantUid || monMembre() == a.executantMembre))
+            || (estAdmin() && !(a.etat in ['conforme', 'valide_apres_correction'])
+                && ch.hasOnly(['controleurUid', 'etat', 'majLe', 'majPar', 'historique'])
+                && n.etat == (a.etat == 'en_cours' ? 'en_attente' : a.etat)
+                && ctlControleurValide(n.controleurUid, n))
+          );
+    }
+    match /controlesSponsors/{id} {
+      allow get, list: if estEquipe() || estAssistant();
+      allow create: if estEquipe() && ctlCreation(id, nouv());
+      allow update: if roleActif() != '' && ctlMaj(nouv(), anc());
+      allow delete: if false;
+    }
+
+    // =====================================================================
     // bilansJour/{uid}_{AAAA-MM-JJ} — « Fin de journée » (ARCHITECTURE §34, décision D41). Contrat : src/core/bilan-jour.js.
     //  - Un employé (rôle « equipe ») crée / remet à jour SEULEMENT son document du JOUR (id = son uid + le jour d'Alger de
     //    request.time ; un jour passé ne se modifie plus), jamais celui d'un autre, jamais de suppression, pour personne.

@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ETATS, POINTS, choisirControleur, controleursDuJour, idControle, creerControle, transitionPermise,
-  appliquerAction, actionsPossibles, sponsorsSansControle, MAX_HISTORIQUE,
+  appliquerAction, actionsPossibles, sponsorsSansControle, pointsDepuisVerification, MAX_HISTORIQUE,
 } from '../../src/core/controle-sponsor.js';
 
 const NOW = 1_800_000_000_000;
-const SPONSOR = { id: 'ope_1', type: 'operation', plateforme: 'meta', clientId: 'cli_1', clientNom: 'Client A' };
+const SPONSOR = { id: 'ope_1', type: 'operation', plateforme: 'meta', clientId: 'cli_1', clientNom: 'Client A', executePar: 'douaa', enregistrePar: 'u_exec' };
 const OK = Object.fromEntries(POINTS.map((p) => [p, true]));
 const KO = { ...OK, budget: false };
-const nouveau = (o = {}) => creerControle({ sponsor: SPONSOR, executantUid: 'u_exec', controleurUid: 'u_ctl', now: NOW, ...o }).doc;
+const nouveau = (o = {}) => creerControle({ sponsor: SPONSOR, controleurUid: 'u_ctl', uid: 'u_exec', now: NOW, ...o }).doc;
 const faire = (doc, action, uid, o = {}) => appliquerAction(doc, { action, uid, now: NOW + 1000, ...o });
 
 test('les sept états et les cinq points', () => {
@@ -18,7 +18,7 @@ test('les sept états et les cinq points', () => {
 });
 
 test('choix du contrôleur : le contrôleur de la semaine, sinon l’assistante', () => {
-  const base = { executantUid: 'u_exec', assistanteUid: 'u_ia' };
+  const base = { executants: ['u_exec'], assistanteUid: 'u_ia' };
   assert.equal(choisirControleur({ ...base, controleurs: ['u_ctl'] }), 'u_ctl');
   assert.equal(choisirControleur({ ...base, controleurs: ['u_exec'] }), 'u_ia', 'jamais son propre sponsor');
   assert.equal(choisirControleur({ ...base, controleurs: [] }), 'u_ia', 'aucun humain disponible');
@@ -26,8 +26,8 @@ test('choix du contrôleur : le contrôleur de la semaine, sinon l’assistante'
 });
 
 test('choix du contrôleur : personne de valable → null', () => {
-  assert.equal(choisirControleur({ executantUid: 'u_ia', controleurs: [], assistanteUid: 'u_ia' }), null);
-  assert.equal(choisirControleur({ executantUid: 'u_exec', controleurs: [], assistanteUid: null }), null);
+  assert.equal(choisirControleur({ executants: ['u_ia'], controleurs: [], assistanteUid: 'u_ia' }), null);
+  assert.equal(choisirControleur({ executants: ['u_exec'], controleurs: [], assistanteUid: null }), null);
 });
 
 test('contrôleurs du jour lus dans le planning (poste « controle » seulement)', () => {
@@ -39,7 +39,7 @@ test('contrôleurs du jour lus dans le planning (poste « controle » seulement)
 });
 
 test('entrée créée au lancement : en attente, id unique par sponsor', () => {
-  const { id, doc } = creerControle({ sponsor: SPONSOR, executantUid: 'u_exec', controleurUid: 'u_ctl', now: NOW });
+  const { id, doc } = creerControle({ sponsor: SPONSOR, controleurUid: 'u_ctl', uid: 'u_exec', now: NOW });
   assert.equal(id, idControle('ope_1'));
   assert.equal(id, 'ctl_ope_1');
   assert.equal(doc.etat, 'en_attente');
@@ -49,6 +49,7 @@ test('entrée créée au lancement : en attente, id unique par sponsor', () => {
 
 test('jamais contrôleur = exécutant', () => {
   assert.throws(() => nouveau({ controleurUid: 'u_exec' }), /controleur_executant/);
+  assert.throws(() => nouveau({ membreControleur: 'douaa' }), /controleur_executant/, 'même membre que executePar');
 });
 
 test('parcours conforme', () => {
@@ -124,4 +125,16 @@ test('historique borné, document d’origine jamais modifié', () => {
 test('contrôle de 100 % : les sponsors lancés sans entrée sont repérés', () => {
   const lances = [{ id: 'ope_1' }, { id: 'ope_2' }, { id: 'so_3' }];
   assert.deepEqual(sponsorsSansControle(lances, [{ sponsorId: 'ope_2' }]).map((s) => s.id), ['ope_1', 'so_3']);
+});
+
+test('l’exécutant réel (même membre, autre compte) peut signaler la correction', () => {
+  let d = faire(faire(nouveau(), 'prendre', 'u_ctl'), 'juger', 'u_ctl', { points: KO, note: 'x' });
+  d = faire(d, 'demander_correction', 'u_ctl', { note: 'y' });
+  assert.equal(faire(d, 'signaler_corrige', 'u_autre_compte', { membre: 'douaa' }).etat, 'a_reverifier');
+  assert.throws(() => faire(d, 'signaler_corrige', 'u_autre_compte', { membre: 'ryma' }), /action_interdite/);
+});
+
+test('points pré-remplis depuis la comparaison de l’assistante', () => {
+  const r = { criteres: { budget: { ok: false }, dates: { ok: true }, ciblage: { ok: true } } };
+  assert.deepEqual(pointsDepuisVerification(r, { statut: true, plateforme: true }), { statut: true, budget: false, duree: true, ciblage: true, plateforme: true });
 });
