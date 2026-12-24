@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   commandeDepuis, lignesPlanning, conflitSite, resteSite, prestationRendue, etatLiaison, clientsParTelephone, alertesSite,
   autresServices, reglagesSite, configFirebaseSite, msDeHorodatage, libelleVenteSite, jourVente, jourOuvert, delaiDepasse,
-  idEncaissementAcompte, idVente, prefixeReste,
+  idEncaissementAcompte, idVente, prefixeReste, commandeRecente,
 } from '../../src/core/pont-site.js';
 import { msDe } from '../../src/core/dates.js';
 
@@ -284,4 +284,16 @@ test('alertesAutomatiques : alertes du site à clés stables, sans doublon', () 
   assert.equal(a[0].type, 'site_attente');
   assert.deepEqual(a.map((x) => x.id), b.map((x) => x.id));
   assert.match(a[0].id, /^auto_site_attente_cmd1$/);
+});
+
+test('lignesPlanning : un acompte plus grand que le premier créneau se reporte sur les suivants (reste total juste)', () => {
+  const ligne = (date) => ({ service: 'studio', price: 3000, booking: { date, start: '10:00', durationMinutes: 60 } });
+  const c = cmd('deux', { deposit: { amount: 4000 }, pricing: { total: 6000, lines: [ligne('2026-12-31'), ligne('2027-01-02')] } });
+  assert.deepEqual(lignesPlanning([c], new Map(), T0).map((l) => l.versements), [[{ montantDzd: 3000 }], [{ montantDzd: 1000 }]]);
+});
+
+test('commandeRecente : une commande ancienne avec un créneau à venir est encore relue', () => {
+  const vieux = { createdAt: msDe('2026-01-05', '10:00'), deposit: { amount: 1000, at: msDe('2026-01-05', '10:00') } };
+  assert.equal(commandeRecente(cmd('vieux1', vieux), T0), true);       // créneau du 31/12 à venir
+  assert.equal(commandeRecente(cmd('vieux2', { ...vieux, pricing: { total: 100, lines: [] } }), T0), false);
 });
