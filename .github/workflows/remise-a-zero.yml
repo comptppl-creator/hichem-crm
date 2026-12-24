@@ -37,6 +37,7 @@ jobs:
         rdvStudio rdvStudioJours reclamations relances services shootingsStudio sponsorsOuverts
         tachesPerf trackingLiens trackingPublic ventes remboursements comptagesCaisse objectifsSemaine
         demandesVerification cloturesMois cloturesMoisPrive
+        planningSemaines planningFeries problemes rapportsMidi passationsSoir fichesJour
     steps:
       - name: Vérifier la phrase de confirmation
         run: |

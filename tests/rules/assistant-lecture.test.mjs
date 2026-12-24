@@ -56,6 +56,10 @@ const COLLECTIONS = [
   ['propositionsAssistant', 'pa_x1', A],
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],
+  // Lots 9, 10 et planning (écriture : lots-9-10-planning.test.mjs). Fiche : l'employé ne lit que la sienne (ici : pas la sienne).
+  ['planningSemaines', '2027-01-03', E], ['planningFeries', '2027-01-01', E], ['problemes', 'pb1', E],
+  ['rapportsMidi', '2027-01-01_x', E], ['passationsSoir', '2027-01-01_x', E],
+  ['fichesJour', '2027-01-01_x', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   ['cloturesMois', '2026-01', A], ['cloturesMoisPrive', '2026-01', A],   // LOT4
 ];
 
