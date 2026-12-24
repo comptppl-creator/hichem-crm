@@ -8,7 +8,8 @@ import { lireOuVide } from './chargements.js';
 import { totaux } from './pagination-curseur.js';
 import { traduireErreur, versDoc, lireAvecRepli } from './outils.js';
 import { ErreurMetier } from '../core/erreurs.js';
-import { appliquerFusions } from '../core/fusion-clients.js';
+import { appliquerFusions, familleFusion } from '../core/fusion-clients.js';
+import { jourDe } from '../core/dates.js';
 import { COLLECTION, idDiscussion, prochainNumero, serialiserContexte } from '../core/discussion.js';
 import { prefixesClients, trouverClients } from '../core/discussion-recherche.js';
 
@@ -18,14 +19,15 @@ const PAR_CLIENT = 10;           // derniers paiements / sponsorings d'un client
 const PAIEMENTS_RECENTS = 60;    // derniers encaissements (tous comptes), filtrés sur l'auteur pour « mes paiements »
 const DEBITEURS = 20;
 
-const requeteJour = ({ uid, jour, tous }) => S.query(S.collection(db, COLLECTION),
-  ...(tous ? [] : [S.where('uid', '==', uid)]), S.where('jour', '==', jour));
+// Deux filtres d'égalité / `in` sur des champs simples : aucun index composé.
+const requeteJours = ({ uid, jours, tous }) => S.query(S.collection(db, COLLECTION),
+  ...(tous ? [] : [S.where('uid', '==', uid)]), S.where('jour', 'in', jours));
 
 const recentsDabord = (a, b) => (b.creeLe ?? 0) - (a.creeLe ?? 0);
 
-/** Suit les échanges du jour (les siens ; `tous` = tous les comptes, admin). cb(liste, depuisLeCache). Renvoie le désabonnement. */
-export function ecouterJour(filtre, cb, onError) {
-  return S.onSnapshot(requeteJour(filtre), { includeMetadataChanges: true },
+/** Suit les échanges des jours donnés (les siens ; `tous` = tous les comptes, admin). cb(liste, depuisLeCache). Renvoie le désabonnement. */
+export function ecouterJours(filtre, cb, onError) {
+  return S.onSnapshot(requeteJours(filtre), { includeMetadataChanges: true },
     (snap) => cb(snap.docs.map(versDoc).sort(recentsDabord), snap.metadata.fromCache),
     (e) => onError?.(traduireErreur(e)));
 }
@@ -33,7 +35,7 @@ export function ecouterJour(filtre, cb, onError) {
 async function lireMesQuestions(uid, jour) {
   try {
     // Depuis le serveur : hors ligne, on échoue tout de suite (une écriture resterait sinon en attente sans fin).
-    return (await S.getDocsFromServer(requeteJour({ uid, jour }))).docs.map(versDoc);
+    return (await S.getDocsFromServer(requeteJours({ uid, jours: [jour] }))).docs.map(versDoc);
   } catch (e) { throw traduireErreur(e); }
 }
 
@@ -66,30 +68,33 @@ function derniers(col, clientId) {
   );
 }
 
-/** Une fiche : la cible d'une fusion (avec le solde des fiches absorbées), ses paiements, ses sponsors. */
+/** Par date puis heure de saisie, les plus récents d'abord. */
+const recentDAbord = (a, b) => String(b.date).localeCompare(String(a.date)) || (b.createdAt ?? 0) - (a.createdAt ?? 0);
+
+/** Fiches dont la cible de fusion est l'un de ces ids (`in` : 30 au plus, champ simple). */
+const lireSources = (ids) => repos.clients.list({ where: [['fusionneDans', 'in', ids.slice(0, 30)]], limit: 30 });
+
+/** Une fiche : la cible finale d'une fusion (avec les soldes absorbés, en chaîne), ses paiements, ses sponsors. */
 async function ficheClient(client) {
-  let c = client;
-  if (c.fusionneDans) c = (await lireClient(c.fusionneDans)) ?? c;
-  const absorbes = await repos.clients.list({ where: [['fusionneDans', '==', c.id]], limit: 5 });
-  const vue = appliquerFusions([c, ...absorbes])[0];
-  const ids = [c.id, ...absorbes.map((x) => x.id)];
+  const { cible: c, sources } = await familleFusion(client, lireClient, lireSources);
+  const vue = appliquerFusions([c, ...sources])[0];
+  const ids = [c.id, ...sources.map((x) => x.id)];
   const [paiements, operations, ouverts] = await Promise.all([
     Promise.all(ids.map((id) => derniers('encaissements', id))),
     Promise.all(ids.map((id) => derniers('operations', id))),
     Promise.all(ids.map((id) => lireOuVide(repos.sponsorsOuverts.list({ where: [['clientId', '==', id]], limit: 20 })))),
   ]);
-  const parDate = (a, b) => String(b.date).localeCompare(String(a.date));
   const sponsors = [
     // Sponsors ouverts EN COURS d'abord (les clôturés ont déjà leur sponsoring récapitulatif).
     ...ouverts.flat().filter((s) => s.statut === 'actif' || s.statut === 'arrete').map((s) => ({
       libelle: 'sponsor ouvert', plateforme: s.plateforme, statut: s.statut, date: s.debut, campagne: s.campagne,
     })),
-    ...operations.flat().sort(parDate),
+    ...operations.flat().sort(recentDAbord),
   ];
   return {
-    nom: vue.nom, soldeDzd: vue.soldeDzd, detteDepuis: vue.detteDepuis, promesse: vue.promesse, siteWeb: vue.siteWeb,
+    id: c.id, nom: vue.nom, soldeDzd: vue.soldeDzd, detteDepuis: vue.detteDepuis, promesse: vue.promesse, siteWeb: vue.siteWeb,
     pages: vue.pages, sponsors,
-    paiements: paiements.flat().sort(parDate).map(({ date, montantDzd, caisse }) => ({ date, montantDzd, caisse })),
+    paiements: paiements.flat().sort(recentDAbord).map(({ date, montantDzd, caisse }) => ({ date, montantDzd, caisse })),
   };
 }
 
@@ -128,14 +133,15 @@ export async function construireBrut({ question, clientId = null, session, today
     admin ? dettesSociete() : null,
   ]);
   const paiement = ({ date, montantDzd, caisse, clientNom }) => ({ date, montantDzd, caisse, clientNom });
-  const liste = recents ?? [];
+  const liste = [...(recents ?? [])].sort(recentDAbord);
   return {
     aujourdhui: today,
     // Deux fiches fusionnées citées ensemble donnent la même cible : une seule fois.
-    clients: [...new Map(fiches.map((f) => [f.nom, f])).values()],
+    clients: [...new Map(fiches.map((f) => [f.id, f])).values()],
     clientsPossibles: trouve.possibles,
     compteurs: k,
     mesPaiements: liste.filter((e) => e.createdBy === session.uid).map(paiement),
+    mesPaiementsPartiels: liste.length >= PAIEMENTS_RECENTS,
     ...(admin ? { societe: { ...societe, derniersPaiements: liste.map(paiement) } } : {}),
   };
 }
@@ -147,23 +153,31 @@ export async function construireBrut({ question, clientId = null, session, today
  * Enregistre une question. Lève ErreurMetier : 'limite' (20 par jour atteintes), 'refuse', 'hors_ligne'.
  * Le document contient EXACTEMENT les champs du contrat (les règles refusent tout autre champ).
  */
-export async function envoyerQuestion({ question, clientId = null, session, today, langue }) {
-  const numero = prochainNumero(await lireMesQuestions(session.uid, today));
-  if (numero === null) throw new ErreurMetier('limite');
+export async function envoyerQuestion({ question, clientId = null, session, now = Date.now, langue }) {
+  const numeroDu = async (jour) => {
+    const n = prochainNumero(await lireMesQuestions(session.uid, jour));
+    if (n === null) throw new ErreurMetier('limite');
+    return n;
+  };
+  let jour = jourDe(now());
+  let numero = await numeroDu(jour);
   let contexte;
   try {
-    contexte = serialiserContexte(await construireBrut({ question, clientId, session, today }), session.role);
+    contexte = serialiserContexte(await construireBrut({ question, clientId, session, today: jour }), session.role);
   } catch (e) { throw traduireErreur(e); }
+  // `jour` et `creeLe` viennent du MÊME instant (les règles le vérifient), pris après les lectures.
+  const creeLe = now();
+  if (jourDe(creeLe) !== jour) { jour = jourDe(creeLe); numero = await numeroDu(jour); }
   try {
-    await S.setDoc(S.doc(db, COLLECTION, idDiscussion(session.uid, today, numero)), {
+    await S.setDoc(S.doc(db, COLLECTION, idDiscussion(session.uid, jour, numero)), {
       uid: session.uid,
       auteurNom: String(session.nom || session.email || '').slice(0, 60),
-      jour: today,
+      jour,
       question,
       contexte,
       langue,
       etat: 'en_attente',
-      creeLe: Date.now(),
+      creeLe,
     });
   } catch (e) { throw traduireErreur(e); }
 }

@@ -26,7 +26,7 @@ l'extrait même quand les règles les laissent lisibles (ex. taux d'achat d'un s
 - 20 questions par jour et par compte : l'identifiant impose `n` de 1 à 20, et aucune suppression.
 - Lecture : chacun les siennes, l'admin et l'assistant toutes. Comptable : rien.
 - Transitions : `en_attente → en_cours → repondu | erreur | en_attente`.
-- Requêtes sans index composé : `uid ==` + `jour ==` (écran), `jour ==` (admin), `etat ==` (relais).
+- Requêtes sans index composé : `uid ==` + `jour in [hier, aujourd’hui]` (écran), `jour in […]` (admin), `etat ==` (relais). La limite reste par jour.
 - PC éteint : pas de prise en charge après 60 s → l'écran le dit, la question attend. Aucune écriture de « présence ».
 
 ## Contenu de l'extrait

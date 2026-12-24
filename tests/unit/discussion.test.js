@@ -54,3 +54,10 @@ test('PC éteint visible après 60 s sans prise en charge', () => {
   assert.equal(etatAffichage({ ...d, etat: 'en_cours', priseLe: 2000 }, 400_000), 'lente');
   assert.equal(etatAffichage({ ...d, etat: 'repondu' }, 9e9), 'repondu');
 });
+
+test('mes paiements partiels : drapeau gardé seulement s’il est vrai, et filtrer deux fois ne change rien', () => {
+  const une = filtrerContexte({ mesPaiementsPartiels: true }, 'equipe');
+  assert.equal(une.mesPaiementsPartiels, true);
+  assert.deepEqual(filtrerContexte(une, 'equipe'), une);
+  for (const v of [false, 'oui', 1, undefined]) assert.equal(filtrerContexte({ mesPaiementsPartiels: v }, 'admin').mesPaiementsPartiels, undefined);
+});

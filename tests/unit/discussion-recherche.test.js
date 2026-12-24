@@ -31,3 +31,22 @@ describe('client repéré dans la question', () => {
     assert.deepEqual(noms(trouverClients('Vieux', [c('v', 'Vieux', { archive: true, fusionneDans: 'x' })])), ['v']);
   });
 });
+
+describe('noms à apostrophe', () => {
+  const droit = c('o', "L'Olivier");
+  const courbe = c('a', 'L’Atelier Vert');
+  const trouvables = (question, fiche) => prefixesClients(question).some((p) => fiche.nomRecherche.startsWith(p.prefixe));
+  it('les deux apostrophes sont cherchées, quelle que soit celle tapée', () => {
+    for (const q of ["Combien doit L'Olivier ?", 'Combien doit l’olivier ?']) {
+      assert.ok(trouvables(q, droit), q);
+      assert.deepEqual(noms(trouverClients(q, [droit])), ['o']);
+    }
+    assert.ok(trouvables("solde de l'atelier", courbe));
+    assert.deepEqual(noms(trouverClients("solde de l'atelier", [courbe])), ['a']);   // nom partiel
+  });
+  it('article élidé devant un nom sans apostrophe', () => {
+    assert.ok(trouvables('le solde d’Amine', c('m', 'Amine')));
+    assert.deepEqual(noms(trouverClients('le solde d’Amine', [c('m', 'Amine')])), ['m']);
+    assert.ok(!prefixesClients('aujourd’hui').some((p) => p.prefixe.includes('hui')));
+  });
+});

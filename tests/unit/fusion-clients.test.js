@@ -266,3 +266,21 @@ test('créances à une date passée : un mouvement d’un client fusionné compt
   const remboursements = [{ id: 'r', clientId: 'a', type: 'remboursement', date: '2026-12-10', montantDzd: 300 }];
   assert.deepEqual(creancesFinPeriode({ clients, remboursements }, '2026-12-05'), { creancesDzd: 1500, nbClients: 1 });
 });
+
+test('familleFusion : chaîne A→B→C lue à la demande, sources récursives, cycle ignoré', async () => {
+  const { familleFusion, appliquerFusions: appliquer } = await import('../../src/core/fusion-clients.js');
+  const base = [
+    { id: 'a', soldeDzd: 100, fusionneDans: 'b' }, { id: 'b', soldeDzd: 20, fusionneDans: 'c' }, { id: 'c', soldeDzd: 3 },
+    { id: 'd', soldeDzd: 4000, fusionneDans: 'a' }, { id: 'x', soldeDzd: 7, fusionneDans: 'y' }, { id: 'y', soldeDzd: 9, fusionneDans: 'x' },
+  ];
+  const lire = async (id) => base.find((f) => f.id === id) ?? null;
+  const sources = async (ids) => base.filter((f) => ids.includes(f.fusionneDans));
+  for (const depart of ['a', 'b', 'c', 'd']) {
+    const r = await familleFusion(await lire(depart), lire, sources);
+    assert.equal(r.cible.id, 'c', depart);
+    assert.equal(appliquer([r.cible, ...r.sources])[0].soldeDzd, 4123, depart);
+  }
+  const cycle = await familleFusion(await lire('x'), lire, sources);
+  assert.equal(cycle.cible.id, 'x');
+  assert.equal(appliquer([cycle.cible, ...cycle.sources])[0].soldeDzd, 7);
+});

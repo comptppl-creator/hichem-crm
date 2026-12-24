@@ -26,6 +26,21 @@ function sansParticule(mot) {
 
 const utile = (m) => m.length >= 2 && !VIDES.has(m) && !/^\d+$/.test(m);
 
+/**
+ * « L'Olivier » : `nomRecherche` garde l'apostrophe, droite ou typographique selon la saisie. On cherche les deux formes,
+ * et le mot sans son article (« le solde d'Amine » → « amine »).
+ */
+function prefixesElides(question) {
+  const jetons = normaliser(question).replace(/[\u2018\u2019\u02bc\u00b4`]/g, "'").split(/[^\p{L}\p{M}\p{N}']+/u);
+  return jetons.flatMap((j) => {
+    const parties = j.split("'").filter(Boolean);
+    const reste = parties[1];
+    if (parties.length < 2 || parties[0].length > 2 || !utile(reste)) return [];
+    const forme = j.replace(/^'+|'+$/g, '');
+    return [forme, forme.replaceAll("'", '\u2019'), reste].map((prefixe) => ({ prefixe, affiner: null }));
+  });
+}
+
 /** Préfixes à chercher : [{prefixe, affiner}] ; `affiner` (deux mots) sert quand le premier mot est trop courant. */
 export function prefixesClients(question, max = MAX_PREFIXES) {
   const mots = propre(question).split(' ').filter(Boolean);
@@ -39,7 +54,7 @@ export function prefixesClients(question, max = MAX_PREFIXES) {
     if (base && utile(base) && !VIDES.has(m)) autres.push({ prefixe: base, affiner: suite ? `${base} ${suite}` : null });
   });
   const vus = new Set();
-  return [...directs, ...autres].filter((p) => !vus.has(p.prefixe) && vus.add(p.prefixe)).slice(0, max);
+  return [...prefixesElides(question), ...directs, ...autres].filter((p) => !vus.has(p.prefixe) && vus.add(p.prefixe)).slice(0, max);
 }
 
 /**
@@ -57,7 +72,11 @@ export function trouverClients(question, candidats, max = 3) {
   // « Amine » ne s'ajoute pas quand « Amine Pizza » est nommé.
   const retenus = entiers.filter((x, i) => !entiers.slice(0, i).some((y) => y.nom !== x.nom && ` ${y.nom} `.includes(` ${x.nom} `)));
   if (retenus.length) return { clients: retenus.slice(0, max).map((x) => x.c), possibles: [] };
-  const partiels = fiches.filter((x) => { const m = x.nom.split(' ')[0]; return utile(m) && dans(m); });
+  const partiels = fiches.filter((x) => {
+    const [a, b] = x.nom.split(' ');
+    // « L'Olivier Vert » : le premier mot seul (« l ») ne dit rien, on prend les deux.
+    return a.length === 1 && b ? utile(b) && dans(`${a} ${b}`) : utile(a) && dans(a);
+  });
   if (partiels.length === 1) return { clients: [partiels[0].c], possibles: [] };
   return { clients: [], possibles: partiels.slice(0, MAX_POSSIBLES).map((x) => x.c.nom) };
 }

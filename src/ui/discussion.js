@@ -1,13 +1,14 @@
 // =============================================================================
 // src/ui/discussion.js — « Demander à l'assistante » (#/assistante, admin et équipe ; docs/discussion-assistante.md).
 //
-// Une question (≤ 500), un client facultatif, les échanges du jour. La mise à jour automatique n'est active que tant qu'une
+// Une question (≤ 500), un client facultatif, les échanges d'aujourd'hui et d'hier. La mise à jour automatique n'est active que tant qu'une
 // question est en cours ; elle s'arrête en quittant l'écran. Question et réponse sont affichées en TEXTE (jamais innerHTML).
 // =============================================================================
 import * as C from './composants.js';
-import { t, formatHeure } from '../i18n/index.js';
+import { t, formatDate, formatHeure } from '../i18n/index.js';
 import { champClient } from './recherche-client.js';
 import { MAX_QUESTION, MAX_QUESTIONS_JOUR, etatAffichage, prochainNumero } from '../core/discussion.js';
+import { ajouterJours } from '../core/dates.js';
 
 const TONS = { envoyee: 'info', pc_eteint: 'alerte', reflexion: 'info', lente: 'alerte', repondu: 'bon', erreur: 'danger' };
 const enCours = (d) => d.etat === 'en_attente' || d.etat === 'en_cours';
@@ -58,6 +59,7 @@ export async function afficher(conteneur, ctx) {
 
   // ---- liste ----
   const miens = () => (echanges ?? []).filter((d) => d.uid === uid);
+  const numeroLibre = () => prochainNumero(miens().filter((d) => d.jour === ctx.today()));   // la limite est par jour
   const visibles = () => (tous ? echanges ?? [] : miens());
 
   function majFiltres() {
@@ -72,7 +74,8 @@ export async function afficher(conteneur, ctx) {
 
   function carteEchange(d, etat) {
     return C.el('article', { class: 'carte discu-echange', data: { id: d.id, etat } },
-      C.el('p', { class: 'texte-discret', text: t('discu.meta', { auteur: d.uid === uid ? t('discu.moi') : d.auteurNom, heure: C.isoler(formatHeure(d.creeLe)) }) }),
+      C.el('p', { class: 'texte-discret', text: t('discu.meta', { auteur: d.uid === uid ? t('discu.moi') : d.auteurNom,
+        heure: C.isoler([d.jour === ctx.today() ? null : formatDate(d.jour), formatHeure(d.creeLe)].filter(Boolean).join(' ')) }) }),
       C.el('p', { class: 'discu-question', attrs: { dir: 'auto' }, text: d.question }),
       C.el('p', { class: `discu-etat ton-${TONS[etat]}`, text: t(`discu.etat.${etat}`) }),
       etat === 'repondu' ? C.el('p', { class: 'discu-reponse', attrs: { dir: 'auto' }, text: d.reponse ?? '' }) : null);
@@ -81,15 +84,15 @@ export async function afficher(conteneur, ctx) {
   function dessiner(forcer = false) {
     if (echanges === null) return;
     const lignes = visibles().map((d) => [d, etatAffichage(d, ctx.now())]);
-    const cle = JSON.stringify(lignes.map(([d, e]) => [d.id, e, d.reponse ?? '']));
+    const cle = JSON.stringify([ctx.today(), lignes.map(([d, e]) => [d.id, e, d.reponse ?? ''])]);
     if (!forcer && cle === empreinte) return;
     empreinte = cle;
     C.vider(zone).append(...(lignes.length
       ? lignes.map(([d, e]) => carteEchange(d, e))
       : [C.etatVide({ titre: t('discu.aucun'), icone: 'info' })]));
-    const libre = prochainNumero(miens()) !== null;
-    restantes.textContent = libre ? t('discu.restantes', { n: MAX_QUESTIONS_JOUR - prochainNumero(miens()) + 1 }) : t('discu.atteinte');
-    envoyer.disabled = envoiEnCours || !libre;
+    const n = numeroLibre();
+    restantes.textContent = n !== null ? t('discu.restantes', { n: MAX_QUESTIONS_JOUR - n + 1 }) : t('discu.atteinte');
+    envoyer.disabled = envoiEnCours || n === null;
   }
 
   function stopper() {
@@ -103,7 +106,8 @@ export async function afficher(conteneur, ctx) {
     stopper();
     jourEcoute = jour;
     if (echanges === null) C.vider(zone).append(C.chargement());
-    arreter = M.ecouterJour({ uid, jour, tous: ctx.estAdmin }, (liste, depuisLeCache) => {
+    // La veille aussi : la réponse à une question posée avant minuit doit encore apparaître.
+    arreter = M.ecouterJours({ uid, jours: [ajouterJours(jour, -1), jour], tous: ctx.estAdmin }, (liste, depuisLeCache) => {
       if (!actif) return;
       echanges = liste;
       dessiner();
@@ -130,7 +134,7 @@ export async function afficher(conteneur, ctx) {
     envoiEnCours = true;
     C.occuper(envoyer, true, t('discu.envoi'));
     try {
-      await M.envoyerQuestion({ question: texte, clientId: client.lire(), session: ctx.session, today: ctx.today(), langue: ctx.langue });
+      await M.envoyerQuestion({ question: texte, clientId: client.lire(), session: ctx.session, now: ctx.now, langue: ctx.langue });
       if (!actif) return;
       question.ecrire('');
       client.ecrire('');
@@ -142,13 +146,16 @@ export async function afficher(conteneur, ctx) {
     } finally {
       envoiEnCours = false;
       C.occuper(envoyer, false);
-      if (actif) { envoyer.disabled = echanges !== null && prochainNumero(miens()) === null; suivre(); }
+      if (actif) { envoyer.disabled = echanges !== null && numeroLibre() === null; suivre(); }
     }
   });
 
   majFiltres();
   suivre();
   // « PC éteint » et « plus long que prévu » dépendent de l'heure : redessiné seulement si un état change.
-  const minuterie = setInterval(() => dessiner(), 5000);
+  const minuterie = setInterval(() => {
+    if (ctx.today() !== jourEcoute) suivre();   // minuit : nouvelle veille, nouvelle limite
+    dessiner();
+  }, 5000);
   return () => { actif = false; clearInterval(minuterie); stopper(); };
 }

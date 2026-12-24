@@ -66,6 +66,8 @@ export function filtrerContexte(brut, role) {
     clientsPossibles: (Array.isArray(b.clientsPossibles) ? b.clientsPossibles : []).slice(0, 10).map((n) => texte(n)).filter(Boolean),
     compteurs: sansVide({ sponsorsActifs: entier(k.sponsorsActifs), sponsorsOuvertsActifs: entier(k.sponsorsOuvertsActifs) }),
     mesPaiements: liste(b.mesPaiements, MAX_PAIEMENTS).map(paiement),
+    // « Mes paiements » sont cherchés parmi les derniers de la société : la liste peut être incomplète, et c'est dit.
+    mesPaiementsPartiels: b.mesPaiementsPartiels === true ? true : null,
     societe: s && sansVide({
       nbClientsEnDette: entier(s.nbClientsEnDette), totalDettesDzd: entier(s.totalDettesDzd),
       plusGrosDebiteurs: liste(s.plusGrosDebiteurs, MAX_DEBITEURS).map(debiteur),

@@ -30,6 +30,9 @@ async function semer() {
     pages: [{ plateforme: 'facebook', pageId: '123', nom: 'Perle Officiel', principale: true }], siteWeb: 'https://perle.example' });
   await client('cli_zed', 'Zed Shop', { soldeDzd: 7000, detteDepuis: today });
   await client('cli_ward', 'مطعم الورود', { soldeDzd: 3000, detteDepuis: today });
+  await client('cli_olive', 'L’Olivier', { soldeDzd: 100, detteDepuis: today });
+  await client('cli_olive_b', 'Olive B', { archive: true, fusionneDans: 'cli_olive', fusionneLe: now, soldeDzd: 20, detteDepuis: today });
+  await client('cli_olive_a', 'Olive A', { archive: true, fusionneDans: 'cli_olive_b', fusionneLe: now, soldeDzd: 3, detteDepuis: today });
   await client('cli_gros', 'Gros Débiteur', { soldeDzd: 990000, detteDepuis: today });
   const op = (id, clientId, extra) => adminSet(`operations/${id}`, {
     clientId, clientNom: 'La Perle', offreId: null, libelle: 'Pack Été', plateforme: 'meta', comptePubId: null, prixDzd: 12000,
@@ -58,7 +61,7 @@ async function semer() {
 }
 
 const echange = (page, id) => page.locator(`.discu-echange[data-id="${id}"]`);
-const idQ = (uid, n) => `${uid}_${S.today}_${n}`;
+const idQ = (uid, n, jour = S.today) => `${uid}_${jour}_${n}`;
 
 async function poser(page, uid, n, question) {
   await page.locator('#discu-question').fill(question);
@@ -170,6 +173,22 @@ describe('Demander à l\'assistante (navigateur + émulateurs)', { skip: SAUTER,
     await controlesMiseEnPage(page);
     await capture(page, 'discussion-1280');
 
+    // Nom à apostrophe (tapé droit, enregistré courbe) et fusion en chaîne A → B → fiche gardée
+    const d5 = await poser(page, uid, 5, "Combien doit l'Olivier ?");
+    assert.deepEqual(d5.ctx.clients.map((x) => [x.nom, x.soldeDzd]), [['L’Olivier', 123]]);
+    assert.equal(d5.ctx.mesPaiementsPartiels, undefined);
+
+    // Question d'hier : encore visible, datée, et sa réponse arrive ; elle ne compte pas dans la limite d'aujourd'hui
+    const hier = new Date(Date.parse(`${S.today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const restantesAvant = await page.locator('#discu-restantes').textContent();
+    await adminSet(`discussions/${idQ(uid, 20, hier)}`, { uid, auteurNom: 'Douaa', jour: hier, question: 'Posée hier soir', contexte: '{}', langue: 'fr',
+      etat: 'en_attente', creeLe: Date.now() - 86_400_000 });
+    await echange(page, idQ(uid, 20, hier)).waitFor();
+    assert.match(await echange(page, idQ(uid, 20, hier)).textContent(), /\d\d\/\d\d\/\d{4}/);
+    assert.equal(await page.locator('#discu-restantes').textContent(), restantesAvant);
+    await repondre(idQ(uid, 20, hier), { etat: 'repondu', reponse: 'Réponse du lendemain', reponduLe: Date.now() });
+    await echange(page, idQ(uid, 20, hier)).locator('.discu-reponse').waitFor();
+
     // Limite : la 20e question posée, le bouton est désactivé et c'est expliqué
     await adminSet(`discussions/${idQ(uid, 20)}`, { uid, auteurNom: 'Douaa', jour: S.today, question: 'Vingtième', contexte: '{}', langue: 'fr',
       etat: 'erreur', erreur: 'delai', creeLe: Date.now(), reponduLe: Date.now() });
@@ -200,15 +219,15 @@ describe('Demander à l\'assistante (navigateur + émulateurs)', { skip: SAUTER,
     assert.ok(await page.locator('.discu-echange').count() >= 5);
     await controlesMiseEnPage(page);
     const d = await poser(page, uid, 2, 'Qui nous doit le plus ?');
-    assert.equal(d.ctx.societe.nbClientsEnDette, 4);
-    assert.equal(d.ctx.societe.totalDettesDzd, 25000 + 7000 + 3000 + 990000);
+    assert.equal(d.ctx.societe.nbClientsEnDette, 7);
+    assert.equal(d.ctx.societe.totalDettesDzd, 25000 + 7000 + 3000 + 990000 + 123);
     assert.equal(d.ctx.societe.plusGrosDebiteurs[0].nom, 'Gros Débiteur');
     assert.equal(d.ctx.societe.derniersPaiements.length, 2);
     assert.deepEqual(d.ctx.mesPaiements.map((p) => p.montantDzd), [8765]);
     assert.ok(!INTERDITS.test(d.contexte), d.contexte);
     await page.setViewportSize({ width: 390, height: 844 });
     await controlesMiseEnPage(page);
-    assert.equal((await adminList('discussions')).length, 7);
+    assert.equal((await adminList('discussions')).length, 9);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });
