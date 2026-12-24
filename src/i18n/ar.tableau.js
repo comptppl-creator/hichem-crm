@@ -1,0 +1,23 @@
+// Textes — « لوحة القيادة » (§50).
+export default {
+  'ecran.tableau': 'لوحة القيادة',
+  'dirigeant.titre': 'لوحة القيادة',
+  'dirigeant.bouton': 'لوحة القيادة',
+  'dirigeant.controle': 'إعلانات يجب مراقبتها',
+  'dirigeant.controle_vide': 'لا شيء للمراقبة.',
+  'dirigeant.retard': 'ملفات متأخرة',
+  'dirigeant.retard_vide': 'لا يوجد ملف متأخر.',
+  'dirigeant.motif.ecart': 'يجب التصحيح (المساعدة)',
+  'dirigeant.motif.sans_reponse': 'طلب تحقق بدون رد منذ أكثر من ساعتين',
+  'dirigeant.motif.lance': 'أُطلق ولم يُتحقق منه بعد',
+  'dirigeant.motif.probleme': 'تم الإبلاغ عن مشكلة',
+  'dirigeant.motif.non_lance': 'في الانتظار منذ أكثر من 24 ساعة',
+  'dirigeant.caisse.fait': 'أنجزه {nom} · الفارق {ecart}',
+  'dirigeant.caisse.manque': 'لم يُنجز بعد',
+  'dirigeant.caisse.pas_encore': 'لم يحن الوقت بعد',
+  'dirigeant.caisse.ecarts': 'عمليات العد ذات الفارق خلال 7 أيام: {n}',
+  'dirigeant.activite': 'نشاط الفريق اليوم',
+  'dirigeant.activite_aide': 'وقت النشاط تقريبي: لا تُحسب فترات التوقف التي تتجاوز 5 دقائق.',
+  'dirigeant.activite_aucune': 'لا يوجد نشاط اليوم',
+  'dirigeant.activite_ligne': 'من {debut} إلى {fin} · {min} دقيقة نشاط · {n} عملية إدخال',
+};

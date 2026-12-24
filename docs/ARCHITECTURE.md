@@ -2295,3 +2295,16 @@ Unit `ciblage.test.js` (9), `verification.test.js` (10) ; règles `ciblage.test.
 - Une demande d'un collègue n'est pas lisible par l'équipe : si deux employés demandent en même temps pour le même sponsor, le second reçoit « déjà demandée » (écriture refusée proprement).
 - Les ids `ver_x_2` (2e demande du sponsor `x`) et `ver_x_2` (1re demande d'un sponsor nommé `x_2`) seraient ambigus : les ids de sponsors réels (`ope_…`, `so_…`) ne le permettent pas.
 - Le texte des écarts écrit par l'assistante est borné (≤ 10 lignes, affichées à 120 caractères) mais pas chaque ligne côté règles.
+
+## 50. Compteurs d'activité légers, tableau de bord du dirigeant, relais PC de vérification (décision D58)
+
+### 50.1 Compteurs d'activité
+- `activiteJour/{uid}_{AAAA-MM-JJ}` : `{uid, jour, premiereLe, derniereLe (horodatages serveur), actifMin, saisies}`. **Aucun nom, aucune page, aucune frappe.** Rôle `equipe` seulement (ni admin ni assistante). Modules `core/activite.js`, `data/activite.js`.
+- Temps actif = intervalles ≤ 5 min entre deux clics / touches ; écriture au premier geste puis au plus toutes les 5 min (le reste est perdu si l'onglet se ferme). « Saisies » = actions écrites au journal (hors génération / clôture automatiques des sponsors ouverts) ; les écritures non journalisées (relances, comptages, vérifications) ne comptent pas.
+- Règles : l'employé crée / augmente seulement ses compteurs du jour (pas ≤ 6 min et ≤ 200 saisies, jamais à la baisse) ; lecture soi (get), admin, assistante ; jamais de suppression. ⚠ Ce sont des compteurs **indicatifs** envoyés par le navigateur, pas une pointeuse.
+
+### 50.2 Tableau de bord du dirigeant (`#/tableau`, admin, bouton sur l'accueil)
+Lecture seule : sponsors à contrôler (écart de l'assistante, demande sans réponse depuis 2 h, sponsor lancé non vérifié), dossiers en retard (« problème », en attente depuis plus de 24 h), clôture de caisse du jour + écarts sur 7 jours, activité de l'équipe du jour. `core/tableau-dirigeant.js`.
+
+### 50.3 Relais PC
+`outils/relais-assistant/` (voir son README) : répond aux demandes du §49.2 depuis le PC du dirigeant (compte assistant, `claude -p`, outils Meta / TikTok en lecture seule). Aucune donnée lisible → aucun verdict. Il ne compte pas comme écart un âge « sans limite » ni l'absence de placements cochés.

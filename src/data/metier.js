@@ -24,6 +24,7 @@
 //  - journaliser(tx, action, col, refId, details) : `tx` en 1er argument (transaction
 //    ou lot), pour ne rien garder en état global.
 // =============================================================================
+import { noterSaisie } from './activite.js';
 import { db } from './firebase.js';
 import * as S from './sdk.js';
 import { sessionRequise } from './session.js';
@@ -123,6 +124,7 @@ function resume(details) {
 /** Ajoute la ligne de journal à la transaction (ou au lot) `tx`. */
 export function journaliser(tx, action, col, refId, details = {}) {
   const s = sessionRequise();
+  noterSaisie(action);
   tx.set(ref('journal', nouvelId('jrn')), versFirestore({
     ts: Date.now(), uid: s.uid, action, col, refId, details: resume(details),
   }));
