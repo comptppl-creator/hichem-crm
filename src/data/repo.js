@@ -83,7 +83,8 @@ export function creerRepo(nomCollection) {
 const NOMS = ['users', 'settings', 'clients', 'offres', 'operations', 'encaissements', 'ventes', 'depenses',
   'achatsUsd', 'mouvementsCaisse', 'remboursements', 'chargesFixes', 'comptesPub', 'pubPaiements', 'pixels', 'services',
   'reclamations', 'employes', 'contratsPaie', 'avancesSalaire', 'absences', 'tachesPerf', 'paieMois',
-  'evaluationsPrimes', 'sponsorsOuverts', 'lignesSponsorOuvert', 'journal', 'imports'];
+  'evaluationsPrimes', 'sponsorsOuverts', 'lignesSponsorOuvert', 'journal', 'imports',
+  'cloturesMois', 'cloturesMoisPrive'];   // LOT4
 
 export const repos = Object.fromEntries(NOMS.map((n) => [n, creerRepo(n)]));
 export const NOMS_COLLECTIONS = NOMS;

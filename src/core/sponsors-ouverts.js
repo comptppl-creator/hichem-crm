@@ -170,7 +170,7 @@ export function libelleRecap(sponsor, recap) {
  * jamais facturables). `recap.totalDzd` = Σ dzd des lignes (la dette ne bouge pas d'un dinar à la clôture).
  * `saisieOperation` : saisie prête pour core/operations.nouvelleOperation (null si total 0 $ et 0 DA : clôture sans opération).
  */
-export function recapCloture(sponsor, lignes, { depuis = null, today, now, maxJours = SPONSOR_OUVERT.maxJoursCloture } = {}) {
+export function recapCloture(sponsor, lignes, { depuis = null, verrou = null, today, now, maxJours = SPONSOR_OUVERT.maxJoursCloture } = {}) {
   const s = sponsor ?? {};
   if (!estJour(s.debut) || !estJour(s.fin) || s.fin < s.debut) throw new ErreurMetier('date_invalide', { champ: 'fin' });
   if (!estJour(today)) throw new ErreurMetier('date_invalide', { champ: 'today' });
@@ -186,7 +186,8 @@ export function recapCloture(sponsor, lignes, { depuis = null, today, now, maxJo
   }
   if (manquants.length) throw new ErreurMetier('requis', { champ: 'lignes', jours: manquants.slice(0, 10).join(','), n: manquants.length });
   const tot = totauxSponsor(retenues);
-  const jourRecap = !estJour(depuis) || s.fin >= depuis ? s.fin : today;
+  // LOT4 : fin dans un mois clos → le récapitulatif est daté d'aujourd'hui (les lignes restent toutes exigées).
+  const jourRecap = (estJour(depuis) && s.fin < depuis) || (estJour(verrou) && s.fin < verrou) ? today : s.fin;
   const recap = {
     du: s.debut, au: s.fin, nbJours: tot.n, nbEstimes: tot.nbEstimes,
     totalUsdCents: tot.usdCents, totalDzd: tot.dzd, jourRecap,
