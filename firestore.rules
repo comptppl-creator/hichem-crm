@@ -85,6 +85,8 @@ service cloud.firestore {
           && nouv().updatedBy == request.auth.uid && ms(nouv().updatedAt);
     }
     function metaCreationSelonSource() { return estImport() ? metaCreationImport() : metaCreation(); }
+    // Saisie d'argent de l'équipe : createdAt à moins de 24 h de l'heure serveur (l'admin, donc l'import, est libre).
+    function saisieRecente() { return nouv().createdAt >= request.time.toMillis() - 86400000 || estAdmin(); }
     function metaMaj() {
       return inchanges(['createdBy', 'createdAt', 'source'])
           && nouv().updatedBy == request.auth.uid && ms(nouv().updatedAt);
@@ -404,6 +406,8 @@ service cloud.firestore {
           && d.get('source', '') in ['app', 'import'] && (!imp || admin)
           // `ope_so_…` : opération récapitulative d'une clôture de sponsor ouvert, réservée à l'admin
           && (admin || !id.matches('^ope_so_.*'))
+          // Horodatage de saisie : l'équipe ne l'antidate pas de plus de 24 h (admin et import non concernés)
+          && (admin || d.createdAt >= request.time.toMillis() - 86400000)
           && operationValide(d)
           && (imp ? metaCreationImport() : metaCreation())
           // Enregistré par = la personne connectée (automatique)
@@ -512,7 +516,7 @@ service cloud.firestore {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && encaissementValide(nouv()) && sansInverse(nouv())
                     && metaCreationSelonSource() && dateOuverte(nouv().date)
-                    && (estImport() || debutJourMs(nouv().date) <= request.time.toMillis() + 86400000);
+                    && (estImport() || debutJourMs(nouv().date) <= request.time.toMillis() + 86400000) && saisieRecente();
       // LOT4 début — lecture comptable, écriture inverse (admin)
       allow read: if estComptable();
       allow create: if estAdmin() && inverseEncaissement(id, nouv());
@@ -530,7 +534,7 @@ service cloud.firestore {
     // =====================================================================
     match /ventes/{id} {
       allow read: if estEquipe() || estAssistant();
-      allow create: if estEquipe() && sourceValide() && metaCreationSelonSource()
+      allow create: if estEquipe() && sourceValide() && metaCreationSelonSource() && saisieRecente()
                     && texteRequis(nouv().clientId, 128) && estJour(nouv().date)
                     && nouv().type in ['studio', 'shooting', 'autre']
                     && texteRequis(nouv().libelle, 80) && entierStrict(nouv().prixDzd)
@@ -659,7 +663,7 @@ service cloud.firestore {
     }
     match /remboursements/{id} {
       allow read: if estEquipe() || estAssistant() || estComptable();   // LOT4 : comptable
-      allow create: if estEquipe() && metaCreation() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
+      allow create: if estEquipe() && metaCreation() && saisieRecente() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
                     && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv())
                          && (estAdmin() || texteRequis(nouv().motif, 200))
                          && getAfter(/databases/$(database)/documents/clients/$(nouv().clientId)).data.soldeDzd
