@@ -13,6 +13,7 @@ import { filtrerRelance, lireTraces } from './relance.js';
 
 export const TAILLE_LOT = 400;
 export const MAX_LISTE_RAPPORT = 200;
+const SEUIL_LECTURE_ENTIERE = 90;
 
 /** Rapport réduit pour imports/{id} : listes tronquées à 200 éléments, nombres totaux conservés. */
 export function rapportTronque(rapport) {
@@ -82,10 +83,19 @@ async function depsParDefaut() {
         await b.commit();
       } catch (e) { throw outils.traduireErreur(e); }
     },
-    /** Documents existants d'une collection : Map id → données (lecture par lots de 30 ids, aucun écrasement ensuite). */
+    /**
+     * Documents existants d'une collection : Map id → données. Au-delà de quelques lots de 30 ids, la collection est lue
+     * en UNE requête (des centaines de requêtes `in` à la suite rendaient un gros import bien trop lent).
+     */
     async lireDocs(col, ids) {
       const m = new Map();
       try {
+        if (ids.length > SEUIL_LECTURE_ENTIERE) {
+          const voulus = new Set(ids);
+          const snap = await S.getDocs(S.collection(fb.db, col));
+          snap.forEach((x) => { if (voulus.has(x.id)) m.set(x.id, outils.depuisFirestore(x.data())); });
+          return m;
+        }
         for (let i = 0; i < ids.length; i += 30) {
           const snap = await S.getDocs(S.query(S.collection(fb.db, col), S.where(S.documentId(), 'in', ids.slice(i, i + 30))));
           snap.forEach((x) => m.set(x.id, outils.depuisFirestore(x.data())));
@@ -97,6 +107,12 @@ async function depsParDefaut() {
     async lirePaiementsOperations(ids) {
       const l = [];
       try {
+        if (ids.length > SEUIL_LECTURE_ENTIERE) {
+          const voulus = new Set(ids);
+          const snap = await S.getDocs(S.collection(fb.db, 'encaissements'));
+          snap.forEach((x) => { if (voulus.has(x.data().operationId)) l.push(outils.versDoc(x)); });
+          return l;
+        }
         for (let i = 0; i < ids.length; i += 30) {
           const snap = await S.getDocs(S.query(S.collection(fb.db, 'encaissements'), S.where('operationId', 'in', ids.slice(i, i + 30))));
           snap.forEach((x) => l.push(outils.versDoc(x)));
