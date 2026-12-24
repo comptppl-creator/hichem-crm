@@ -6,7 +6,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  SAUTER, playwright, adminSet, adminGet, adminList, creerCompte, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran,
+  SAUTER, playwright, FS, PROJET, adminSet, adminGet, adminList, creerCompte, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran,
   controlesMiseEnPage, capture,
 } from './lot-ui-c-outils.mjs';
 import { bornesSemaine, heureDe } from '../../src/core/dates.js';
@@ -126,6 +126,16 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     assert.deepEqual(e.nonLues, []);
     await o.page.getByText('Registre des problèmes').waitFor();
     assert.ok(!(await o.page.locator('#app').innerText()).includes('import.coll.'));
+    // Restauration (docs/restauration-lots.md) : on efface le registre et les fiches, puis on les recrée depuis le fichier.
+    const avant = await adminList('problemes');
+    for (const col of ['problemes', 'fichesJour']) {
+      for (const d of e.collections[col]) await fetch(`http://${FS}/v1/projects/${PROJET}/databases/(default)/documents/${col}/${d.id}`, { method: 'DELETE', headers: { authorization: 'Bearer owner' } });
+    }
+    const bilan = await o.page.evaluate(async (sauvegarde) => (await import('/src/data/restauration-lots.js')).restaurerLots(sauvegarde), e);
+    assert.deepEqual(bilan.refuses, []);
+    assert.equal(bilan.ecrits, e.collections.problemes.length + e.collections.fichesJour.length);
+    assert.ok(bilan.presents > 0);
+    assert.deepEqual(await adminList('problemes'), avant);
     await fin(o, 'sauvegarde');
   });
 

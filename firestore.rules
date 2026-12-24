@@ -1908,7 +1908,8 @@ service cloud.firestore {
     }
     match /problemes/{id} {
       allow read: if estEquipe() || estAssistant();
-      allow create: if estEquipe() && problemeNeuf(nouv());
+      allow create: if (estEquipe() && problemeNeuf(nouv()))
+                    || (estAdmin() && champsExacts(nouv(), ['titre', 'detail', 'urgence', 'etat', 'responsableUid', 'creeParUid', 'creeLe', 'resoluLe', 'historique']));   // restauration
       allow update: if estEquipe() && suiviValide(anc(), nouv());
       allow delete: if false;
     }
@@ -1921,7 +1922,9 @@ service cloud.firestore {
                     && nouv().uid == request.auth.uid && id == nouv().jour + '_' + request.auth.uid
                     && maintenant(nouv().creeLe) && jourDe(nouv().creeLe, nouv().jour)
                     && texte(nouv().fait, 500) && texte(nouv().reste, 500)
-                    && champsExacts(nouv().registre, ['ouverts', 'urgents', 'enRetard']);
+                    && champsExacts(nouv().registre, ['ouverts', 'urgents', 'enRetard'])
+                    && nouv().registre.ouverts is int && nouv().registre.urgents is int && nouv().registre.enRetard is int;
+      allow create: if estAdmin() && champsExacts(nouv(), ['jour', 'uid', 'fait', 'reste', 'registre', 'creeLe']);   // restauration
       allow update, delete: if false;
     }
 
@@ -1935,6 +1938,7 @@ service cloud.firestore {
                     && maintenant(nouv().creeLe) && jourDe(nouv().creeLe, nouv().jour)
                     && texte(nouv().notes, 500) && nouv().problemeIds is list && nouv().problemeIds.size() <= 100
                     && nouv().confirmeeLe == null;
+      allow create: if estAdmin() && champsExacts(nouv(), ['jour', 'deUid', 'versUid', 'notes', 'problemeIds', 'creeLe', 'confirmeeLe']);   // restauration
       allow update: if estEquipe() && anc().versUid == request.auth.uid && anc().confirmeeLe == null
                     && changes().hasOnly(['confirmeeLe']) && maintenant(nouv().confirmeeLe);
       allow delete: if false;
@@ -1955,6 +1959,7 @@ service cloud.firestore {
                  || (estEquipe() && id.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + request.auth.uid));
       allow list: if estAdmin() || estAssistant();
       allow create, update: if estEquipe() && ficheValide(id, nouv());
+      allow create: if estAdmin() && champsExacts(nouv(), ['jour', 'uid', 'faits', 'note', 'majLe']);   // restauration
       allow delete: if false;
     }
     // ===== FIN lots 9, 10 et planning =====

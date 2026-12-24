@@ -4,9 +4,7 @@ Les règles sont dans le bloc « lots 9, 10 et planning » de `firestore.rules`.
 `#/planning` ; fiche du jour sur Aujourd'hui. Données : `src/data/organisation.js` ; logique : `src/core/planning.js`,
 `problemes.js`, `passation-soir.js`, `fiche-jour.js`.
 
-**Reste à faire : la restauration** (`src/import/index.js`, `COLLECTIONS_N` et `ORDRE_COLLECTIONS`, après le 27/12 ;
-`majLe` est un horodatage serveur à réécrire, et les règles n'acceptent que des heures récentes : prévoir une branche
-« import admin » dans le bloc de règles) et la section correspondante de `docs/ARCHITECTURE.md`.
+**Reste à faire : brancher la restauration** à l'écran d'import après le 27/12 (voir `docs/restauration-lots.md`).
 
 ## Format du planning (lot 7)
 

@@ -86,3 +86,24 @@ describe('rapport de mi-journée, passation, fiche', () => {
     await oui(getDoc(ref(U.admin, 'fichesJour', id)));
   });
 });
+
+describe('restauration (admin)', () => {
+  it('l\'admin recrée un ancien problème, rapport, passation et fiche ; l\'équipe ne peut pas', async () => {
+    const vieux = Date.UTC(2026, 0, 5, 10);
+    const docs = [
+      ['problemes', 'r1', { ...creerProbleme({ titre: 'ancien', urgence: 'normal', uid: U.douaa, now: vieux }), etat: 'resolu', resoluLe: vieux }],
+      ['rapportsMidi', `2026-01-05_${U.douaa}`, { jour: '2026-01-05', uid: U.douaa, fait: 'ok', reste: '', registre: { ouverts: 0, urgents: 0, enRetard: 0 }, creeLe: vieux }],
+      ['passationsSoir', `2026-01-05_${U.douaa}`, { jour: '2026-01-05', deUid: U.douaa, versUid: U.ryma, notes: '', problemeIds: [], creeLe: vieux, confirmeeLe: vieux }],
+      ['fichesJour', `2026-01-05_${U.douaa}`, { jour: '2026-01-05', uid: U.douaa, faits: { messages: vieux }, note: '', majLe: serverTimestamp() }],
+    ];
+    for (const [col, id, data] of docs) {
+      await non(setDoc(ref(U.ryma, col, id), data));
+      await oui(setDoc(ref(U.admin, col, id), data));
+      await non(setDoc(ref(U.admin, col, id), { ...data, autre: 1 }));
+    }
+  });
+  it('rapport de 15:00 : les compteurs sont des nombres', async () => {
+    const r = { jour: TODAY, uid: U.ryma, fait: 'ok', reste: '', registre: { ouverts: 'x'.repeat(100), urgents: 0, enRetard: 0 }, creeLe: Date.now() };
+    await non(setDoc(ref(U.ryma, 'rapportsMidi', `${TODAY}_${U.ryma}`), r));
+  });
+});
