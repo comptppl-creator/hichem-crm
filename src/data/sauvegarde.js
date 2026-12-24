@@ -24,5 +24,6 @@ export async function exporterTout() {
     const codes = lus.trackingLiens.map((d) => d.data.code).filter((c) => typeof c === 'string' && c);
     lus.trackingPublic = await unParUn('trackingPublic', [...new Set(codes)]);
   } catch (e) { throw traduireErreur(e); }
-  return construireSauvegarde(Object.fromEntries(COLLECTIONS_SAUVEGARDE.map((n) => [n, lus[n]])), Date.now());
+  // `nonLues` : l'écran de sauvegarde l'affiche ; ici tout est lu sur le serveur (une collection refusée arrête l'export), donc toujours vide.
+  return { ...construireSauvegarde(Object.fromEntries(COLLECTIONS_SAUVEGARDE.map((n) => [n, lus[n]])), Date.now()), nonLues: [] };
 }
