@@ -2477,7 +2477,15 @@ Unit `journal-modifs.test.js` (12 : filtres montant / statut, création et suppr
 ### 56.5 Tests
 Unit `controle-sponsor.test.js` (9 : états et 5 points, contrôleur à la création, parcours conforme, anomalie → correction → revérification, jamais l'exécutant, entrée de l'assistante, D57 inchangé, états actifs) ; règles `controle-sponsor.test.mjs` (7 : parcours complet par un collègue, 5 points de l'assistante et réponse D57, exécutant jamais contrôleur, refus de verdict incohérent / note absente / champ figé / saut d'état / compte désactivé, demande sans contrôleur, réaffectation, lecture) ; e2e `ui-controle-sponsors.test.mjs` (contrôleur trouve une anomalie puis demande la correction, l'exécutant ne peut pas juger, correction signalée puis validée).
 
-## 57. Gamification : « Bravooo <prénom> ! », effets, sons et badges
+## 57. Prolonger et mettre en pause un sponsor à date fixe (lot 11, décision D66)
+
+- **Prolongation = paiement.** Tous les employés. C'est une LIGNE `operations/pro_{origine}_{…}` (saisie par le formulaire habituel : offre ou personnalisée, paiement ou dette), reconnue à son identifiant ; aucun nouveau champ à la création (le budget d'expressions de la règle de création est épuisé).
+- **Même sponsor** : l'origine porte un seul champ `suite` = `{jours, dzd, usd, derniere, pause, pauseLe, pausePar}`, écrit dans le même lot que la ligne. La fin recule, le lien de suivi est le même (durée et budget cumulés) ; la ligne n'apparaît ni comme campagne, ni au renouvellement, ni au suivi client.
+- **Pause** : `suite.pause` seulement ; ni la date de fin ni le prix ne changent. Le lien de suivi client n'affiche pas la pause.
+- **Règles** : l'équipe ne change `suite` que par la pause ou par un cumul égal à la ligne créée (jours, prix, budget, même client) ; elle n'annule pas une ligne `pro_` ; l'admin corrige ou supprime (le cumul suit ; un sponsor prolongé ne se supprime qu'après ses prolongations). Une ligne `pro_` écrite sans cumul (hors application) reste facturée mais n'apparaît pas comme campagne.
+- **Limites** : sponsors ouverts non concernés (ils ont arrêter / reprendre) ; une prolongation compte comme un sponsor de plus dans les statistiques de la fiche.
+
+## 58. Gamification : « Bravooo <prénom> ! », effets, sons et badges
 
 Demande du dirigeant. **Aucune lecture ni écriture Firestore en plus, aucun calcul ni règle modifiés.**
 
