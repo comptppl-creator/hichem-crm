@@ -1,0 +1,117 @@
+/* =============================================================================
+   assets/fete.css — Célébration d'une tâche accomplie (« éclats de zellige »).
+   Statique par défaut : rien ne bouge sans la classe .fete-anime (posée par
+   src/ui/fete-effets.js, jamais en mouvement réduit). Variables de app.css.
+   ============================================================================= */
+
+/* ---- Racine et couches ----------------------------------------------------- */
+.fete {
+  position: fixed; inset: 0; z-index: 300; /* au-dessus du tutoriel (201) */
+  pointer-events: none; /* ne bloque jamais la saisie : seule la carte reçoit les clics */
+  box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  place-items: center; overflow: hidden; background: transparent; color: var(--texte);
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+}
+.fete-effets { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.fete-scene { position: absolute; inset: 0; overflow: hidden; contain: strict; }
+.fete-piece { position: absolute; display: block; opacity: 0; will-change: transform, opacity; }
+.fete-piece svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* ---- Carte ------------------------------------------------------------------ */
+.fete-carte {
+  position: relative; z-index: 1; box-sizing: border-box; pointer-events: auto;
+  background: var(--surface); box-shadow: var(--ombre-forte); border: 1px solid var(--bord);
+  max-width: 100%; max-height: 100%; min-width: 0; overflow: hidden auto; overscroll-behavior: contain;
+}
+.fete-badge { display: grid; place-items: center; }
+.fete-badge svg { display: block; width: 100%; height: 100%; }
+.fete-badge:empty { display: none; }
+.fete-bravo {
+  margin: 0; min-width: 0; color: var(--primaire-fonce); font-weight: 800; line-height: 1.25;
+  letter-spacing: -.015em; overflow-wrap: anywhere; unicode-bidi: plaintext;
+}
+.fete-message { margin: 0; min-width: 0; color: var(--texte-doux); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.fete:lang(ar) .fete-bravo, .fete-bravo:lang(ar), [dir="rtl"] .fete-bravo { letter-spacing: 0; line-height: 1.5; font-family: var(--police-ar); }
+.fete-textes { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fete-badge-nom { color: var(--primaire); font-weight: 800; }
+.fete-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+/* Sélecteurs à deux classes : passent devant .btn et ses variantes (survol compris). */
+.fete-actions .fete-fermer, .fete-actions .fete-son {
+  box-sizing: border-box; width: auto; min-width: 48px; min-height: 48px; margin: 0; padding: 8px 16px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: var(--rayon-petit); box-shadow: none; font: inherit; font-size: 1rem; font-weight: 700; line-height: 1.2; cursor: pointer;
+}
+.fete-actions .fete-fermer { border: 0; background: var(--degrade); color: var(--sur-primaire); }
+.fete-actions .fete-son { border: 2px solid var(--bord-fort); background: var(--surface); color: var(--texte); }
+.fete-actions button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.fete-actions button svg { width: 22px; height: 22px; }
+
+/* ---- Tâche : petite carte en haut ----------------------------------------- */
+.fete-niveau-tache { align-items: start; }
+.fete-niveau-tache .fete-carte {
+  width: min(440px, 100%); display: grid; align-items: center; column-gap: 12px; row-gap: 6px;
+  grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "badge textes" "actions actions";
+  padding: 10px 12px; border-radius: 20px; border-block-start: 4px solid var(--primaire);
+}
+.fete-niveau-tache .fete-carte:not(:has(.fete-badge)) { grid-template-areas: "textes textes" "actions actions"; column-gap: 0; }
+.fete-niveau-tache .fete-badge { grid-area: badge; width: 64px; height: 64px; }
+.fete-niveau-tache .fete-textes { grid-area: textes; }
+.fete-niveau-tache .fete-bravo { font-size: 1.25rem; }
+.fete-niveau-tache .fete-message { font-size: .9375rem; }
+.fete-niveau-tache .fete-actions { grid-area: actions; justify-content: flex-end; gap: 6px; }
+.fete-niveau-tache .fete-actions :is(.fete-fermer, .fete-son) { min-width: 48px; min-height: 48px; padding: 6px 12px; font-size: .875rem; }
+
+/* ---- Jour et semaine : grande carte centrée ------------------------------- */
+.fete-niveau-jour { background: radial-gradient(circle at 50% 48%, rgba(255, 255, 255, .97) 0%, rgba(238, 242, 255, .95) 38%, rgba(199, 210, 254, .92) 100%); }
+.fete-niveau-semaine { background: radial-gradient(circle at 50% 46%, rgba(79, 70, 229, .95) 0%, rgba(49, 46, 129, .97) 45%, rgba(23, 20, 66, .98) 100%); }
+.fete:is(.fete-niveau-jour, .fete-niveau-semaine) .fete-carte {
+  width: min(380px, 100%); display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 24px 20px 20px; border-radius: 28px; text-align: center;
+}
+.fete:is(.fete-niveau-jour, .fete-niveau-semaine) .fete-carte > * { flex-shrink: 0; max-width: 100%; }
+.fete:is(.fete-niveau-jour, .fete-niveau-semaine) .fete-textes { align-items: center; gap: 8px; }
+.fete:is(.fete-niveau-jour, .fete-niveau-semaine) .fete-badge { width: 120px; height: 120px; }
+.fete:is(.fete-niveau-jour, .fete-niveau-semaine) .fete-bravo { font-size: clamp(1.75rem, 8vw, 2.25rem); }
+.fete:is(.fete-niveau-jour, .fete-niveau-semaine) .fete-message { font-size: 1.0625rem; }
+.fete:is(.fete-niveau-jour, .fete-niveau-semaine) .fete-actions { align-self: stretch; margin-top: 10px; flex-wrap: wrap; }
+.fete:is(.fete-niveau-jour, .fete-niveau-semaine) .fete-actions .fete-fermer { flex: 1 1 140px; }
+.fete-niveau-semaine .fete-carte { width: min(420px, 100%); border: 3px solid #FFD08A; box-shadow: 0 0 0 7px rgba(255, 255, 255, .14), 0 24px 60px rgba(10, 8, 40, .5); }
+.fete:is(.fete-niveau-semaine) .fete-badge { width: 136px; height: 136px; }
+
+/* ---- Mouvement (rythme : élan, éclat, rebond, repos) ---------------------- */
+@media (prefers-reduced-motion: no-preference) {
+  .fete-anime:is(.fete-niveau-jour, .fete-niveau-semaine) { animation: fete-voile .3s ease-out both; }
+  .fete-anime.fete-niveau-tache .fete-carte { animation: fete-glisse .55s ease-out both; }
+  .fete-anime.fete-niveau-jour .fete-carte { animation: fete-rebond .75s .24s ease-out both; }
+  .fete-anime.fete-niveau-semaine .fete-carte { animation: fete-rebond .9s .38s ease-out both; }
+  .fete-anime.fete-niveau-tache .fete-badge { animation: fete-pop .6s .15s ease-out both; }
+  .fete-anime.fete-niveau-jour .fete-badge { animation: fete-pop .8s .45s ease-out both; }
+  .fete-anime.fete-niveau-semaine .fete-badge { animation: fete-pop .9s .65s ease-out both; }
+}
+@keyframes fete-voile { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fete-glisse {
+  0% { opacity: 0; transform: translateY(-40px) scale(.94); }
+  45% { opacity: 1; transform: translateY(6px) scale(1.02, .97); }
+  70% { transform: translateY(-3px) scale(.995, 1.01); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes fete-rebond {
+  0% { opacity: 0; transform: translateY(24px) scale(.55); }
+  42% { opacity: 1; transform: translateY(-6px) scale(1.04, 1.06); }
+  63% { transform: translateY(2px) scale(1.01, .97); }
+  82% { transform: translateY(-1px) scale(.997, 1.008); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes fete-pop {
+  0% { opacity: 0; transform: scale(.2) rotate(-18deg); }
+  50% { opacity: 1; transform: scale(1.18) rotate(6deg); }
+  72% { transform: scale(.93) rotate(-3deg); }
+  100% { opacity: 1; transform: none; }
+}
+
+@media (forced-colors: active) {
+  .fete-carte, .fete-actions .fete-fermer, .fete-actions .fete-son { border: 2px solid CanvasText; }
+  .fete-niveau-jour, .fete-niveau-semaine { background: Canvas; }
+  .fete-effets { display: none; }
+}

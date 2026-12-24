@@ -13,6 +13,7 @@ import { listePaginee } from './pagination.js';
 import { relancerClient } from './clients-commun.js';
 import { libelleBadgeRetour, marquerIssueRelance } from './relances.js';
 import { peutMarquerIssue } from '../core/relances.js';
+import { feter } from './fete.js';
 
 const TONS = { fins: 'alerte', retours: 'alerte', relances: 'alerte', liens: 'info', rappels: 'neutre' };
 
@@ -44,12 +45,12 @@ function groupe(ctx, g, getMetier, recharger, memoire) {
     const ligneBrute = C.ligneCliquable({
       titre, detail, badge: marque, ton: l.type === 'rappels' && l.niveau === 'urgent' ? 'danger' : TONS[g.type], lien: l.lien, id: `tableau-${l.id.replace(/[^A-Za-z0-9_-]/g, '_')}`,
       action: (g.type === 'relances' || g.type === 'retours') && l.client ? { libelle: t('bouton.relancer'), variante: 'secondaire',
-        onClick: async () => { if (await relancerClient(ctx, l.client, getMetier())) await recharger(); } } : null,
+        onClick: async () => { if (await relancerClient(ctx, l.client, getMetier())) { feter(ctx, { type: 'tache', cle: l.id, genre: 'relance' }); await recharger(); } } } : null,
     });
     if (g.type !== 'retours' || !l.relance) return ligneBrute;
     const peut = peutMarquerIssue(l.relance, { uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin });
     return C.el('div', { class: 'pile' }, ligneBrute, badgeRetour ? C.el('div', { class: 'retour-badge' }, badgeRetour) : null, peut ? C.bouton({ libelle: t('relances.bouton_issue'), variante: 'discret', plein: true,
-      id: `tableau-issue-${l.relance.id}`, onClick: async () => { if (await marquerIssueRelance(ctx, l.relance)) await recharger(); } }) : null);
+      id: `tableau-issue-${l.relance.id}`, onClick: async () => { if (await marquerIssueRelance(ctx, l.relance)) { feter(ctx, { type: 'tache', cle: l.id }); await recharger(); } } }) : null);
   });
   // Pages numérotées (D42) ; `memoire` garde la page quand l'accueil se recharge après une relance.
   const pagination = listePaginee({ id: `tableau-${g.type}`, items: lignes, rendreLigne: (x) => x, etiquette: t(`tableau.groupe.${g.type}`), memoire });

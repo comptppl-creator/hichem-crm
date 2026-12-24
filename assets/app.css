@@ -810,3 +810,13 @@ select[size] { height: auto; }
 
 /* Listes « libellé — valeur » (supervision, clôtures du tableau de bord) : jamais collés. */
 .ligne-compteur { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+
+/* ---- Mes badges (gamification) -------------------------------------------------- */
+.fete-grille { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.fete-case { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 12px 8px;
+  border: 1px solid var(--bord); border-radius: var(--rayon-petit); background: var(--surface); }
+.fete-case-gagnee { border-color: var(--primaire); }
+.fete-case-nom { font-weight: 800; }
+.fete-case-comment { color: var(--texte-doux); font-size: 1rem; }
+.fete-case-etat { font-size: 1rem; font-weight: 700; color: var(--texte-doux); }
+.fete-case-gagnee .fete-case-etat { color: var(--bon); }

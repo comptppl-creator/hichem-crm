@@ -2476,3 +2476,12 @@ Unit `journal-modifs.test.js` (12 : filtres montant / statut, création et suppr
 
 ### 56.5 Tests
 Unit `controle-sponsor.test.js` (9 : états et 5 points, contrôleur à la création, parcours conforme, anomalie → correction → revérification, jamais l'exécutant, entrée de l'assistante, D57 inchangé, états actifs) ; règles `controle-sponsor.test.mjs` (7 : parcours complet par un collègue, 5 points de l'assistante et réponse D57, exécutant jamais contrôleur, refus de verdict incohérent / note absente / champ figé / saut d'état / compte désactivé, demande sans contrôleur, réaffectation, lecture) ; e2e `ui-controle-sponsors.test.mjs` (contrôleur trouve une anomalie puis demande la correction, l'exécutant ne peut pas juger, correction signalée puis validée).
+
+## 57. Gamification : « Bravooo <prénom> ! », effets, sons et badges
+
+Demande du dirigeant. **Aucune lecture ni écriture Firestore en plus, aucun calcul ni règle modifiés.**
+
+- Déclencheurs (accueil) : tâche marquée « Fait » (fin de journée), relance ou issue notée depuis « Mon tableau du jour », lancer / vérifier / clôturer depuis « À faire » ; **journée bouclée** (toutes les tâches « Fait », ou tableau vidé après y avoir travaillé) ; **objectif de la semaine** atteint (calculé avec ce que l'accueil lit déjà).
+- Logique pure : `core/fete.js`. Affichage : `ui/fete.js` + `ui/fete-effets.js`, `ui/fete-sons.js` (Web Audio, aucun fichier son), `ui/fete-badges.js` (SVG), `assets/fete.css`.
+- Une tâche n'est fêtée qu'une fois par jour. Rien ne bloque la saisie ; fermeture seule, par bouton ou Échap ; bouton couper le son ; `prefers-reduced-motion` : carte fixe.
+- **Confidentialité** : aucun score, courbe, classement ni montant. « Mes badges » ne montre que les badges du compte, **gardés sur l'appareil** (`localStorage`) : ils ne suivent pas la personne d'un appareil à l'autre.
