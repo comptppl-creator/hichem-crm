@@ -1115,7 +1115,16 @@ RapportImport = {
 - **`clientRequests`** (demandes de sponsoring en ligne de l'ancien CRM) : non repris et non affichés ; ils ne figurent pas dans la liste « non repris » de l'écran.
 
 ### 10.7 Écriture (`ecrire.js`)
-Écriture par lots `writeBatch` de 400 documents (`set` complet, idempotent : relancer l'import réécrit les mêmes ids). Ordre : `settings` (fusion des taux, de `caisses` si `remplacerCaisses`), `employes`, `contratsPaie`, `clients`, `offres`, `comptesPub`, `pixels`, `operations`, `encaissements`, `ventes`, `depenses`, `achatsUsd`, `chargesFixes`, `absences`, `avancesSalaire`, `tachesPerf`, **puis le studio** (`studioReglages`, `rdvStudio`, `shootingsStudio`, `rdvStudioJours` : jamais d'écrasement, lecture préalable des documents présents, §41), puis `imports/{id}` (rapport tronqué), puis `recalculerSoldesClients()`. En cas d'échec d'un lot, l'écriture s'arrête et `imports/{id}.etat = 'erreur'` (relancer est sans risque).
+Écriture par lots `writeBatch` de 400 documents (`set` complet, idempotent : mêmes ids à chaque relance ; règles de relance ci-dessous). Ordre : `settings` (fusion des taux, de `caisses` si `remplacerCaisses`), `employes`, `contratsPaie`, `clients`, `offres`, `comptesPub`, `pixels`, `operations`, `encaissements`, `ventes`, `depenses`, `achatsUsd`, `chargesFixes`, `absences`, `avancesSalaire`, `tachesPerf`, **puis le studio** (`studioReglages`, `rdvStudio`, `shootingsStudio`, `rdvStudioJours` : jamais d'écrasement, lecture préalable des documents présents, §41), puis `imports/{id}` (rapport tronqué), puis `recalculerSoldesClients()`. En cas d'échec d'un lot, l'écriture s'arrête et `imports/{id}.etat = 'erreur'` (relancer est sans risque).
+
+**Relance / import delta** (`relance.js`) : ce qui a été saisi, modifié ou supprimé dans le CRM n'est jamais touché.
+- Chaque import note `imports/{id}.horodatage` (= `updatedAt` posé sur ses documents) et, dans des documents `imports/{id}_{n}` (`type: 'ids'`, écrits dans le même lot que les données), les ids passés par lui.
+- Un document présent n'est réécrit que si son `updatedAt` est un de ces horodatages (intact). Sinon il est **gardé** (y compris une fiche dont seul le solde a changé, ou un document déjà là avant tout import).
+- Un id déjà importé mais absent a été supprimé : **pas recréé**. **Non importés, à vérifier** : les lignes d'un client supprimé ; le paiement d'une opération supprimée ou déjà encaissée dans le CRM ; le versement / la vente d'une fiche studio modifiée qui porte déjà une saisie du CRM.
+- Réglages modifiés dans le CRM : gardés (les caisses ne sont remplacées que si on le demande à l'écran).
+- Après un import de l'ancienne version (sans trace) : rien d'existant n'est réécrit, et un document daté d'avant cet import et absent n'est pas recréé.
+- Limites : un même paiement saisi des deux côtés sans lien avec une opération reste en double ; une saisie faite **pendant** l'écriture peut être écrasée (importer quand personne ne saisit).
+- La remise à zéro du CRM de test vide `imports` ; les collections qu'elle garde (`employes`, `offres`, `comptesPub`) ne sont donc pas réécrites par l'import suivant.
 
 ---
 
@@ -2088,7 +2097,7 @@ Champ explicite de l'écran et de la CLI (`--depuis`). Il **n'est pas lu dans le
 - Client : `clientId`, sinon téléphone (`telKey`), sinon nom normalisé, sinon client comptoir `cli_studio_comptoir`.
 
 ### Pas d'écrasement : « ignorés » et « conflits »
-Avant d'écrire, l'import **lit** les documents studio de mêmes ids (`lireDocs`, `documentId in` par 30). Contenu identique (hors `createdAt/By`, `updatedAt/By`) → **ignoré** ; différent (modifié depuis dans ce CRM) → **conflit** : non écrit, listé (ids) à l'écran et dans le rapport. L'index d'un jour est **complété** (entrées manquantes ajoutées, aucune entrée existante modifiée ; entrée de mêmes ids mais autres minutes = conflit). Les autres catégories (clients, opérations…) gardent l'écriture complète idempotente du §10.7 (limite connue : un client modifié à la main est réécrit si on réimporte le même fichier).
+Avant d'écrire, l'import **lit** les documents studio de mêmes ids (`lireDocs`, `documentId in` par 30). Contenu identique (hors `createdAt/By`, `updatedAt/By`) → **ignoré** ; différent (modifié depuis dans ce CRM) → **conflit** : non écrit, listé (ids) à l'écran et dans le rapport. L'index d'un jour est **complété** (entrées manquantes ajoutées, aucune entrée existante modifiée ; entrée de mêmes ids mais autres minutes = conflit). Les autres catégories (clients, opérations…) suivent les règles de relance du §10.7.
 
 ### Chevauchements et refus
 Les RDV qui se chevauchent dans l'ancien CRM (confirmé/terminé, ou plus d'un par jour si `unParJour`) sont importés quand même, `importe: true` + `chevauche: true`, avertissement `studio_chevauchement` : **non bloquant**. Refus (avec raison, par catégorie) : `date_invalide`, `heure_invalide`, `produit_manquant`, `date_remise_manquante`, doublon d'id, supprimé, `montant_invalide` (ligne de versement). Corrections avec avertissement : durée, statut inconnu, dates de shooting inversées, horaires illisibles.
@@ -2142,7 +2151,7 @@ Section « Corrections » : une ligne par correction — **« client n°k » par
 `node tools/controle-import.mjs sauvegarde.json --corrections corrections.json [--noms]` : mêmes chiffres que l'import réel (même code), section Corrections, dettes et caisses comparées **après** corrections (contre-épreuve sur la base sans les clients exclus). `--noms` affiche les noms (local). Code de sortie inchangé.
 
 ### Idempotence et non-destruction
-Plan déterministe : même sauvegarde + même fichier = mêmes documents, mêmes ids (test unit + e2e : relance sans doublon, soldes identiques). L'import réécrit les mêmes ids (§10.7) ; il **ne supprime rien** : relancer avec une exclusion n'efface pas les documents d'un client déjà importé avant (à archiver à la main) ; le journal existant n'est jamais modifié.
+Plan déterministe : même sauvegarde + même fichier = mêmes documents, mêmes ids (test unit + e2e : relance sans doublon, soldes identiques). L'import garde les mêmes ids (§10.7) ; il **ne supprime rien** : relancer avec une exclusion n'efface pas les documents d'un client déjà importé avant (à archiver à la main) ; le journal existant n'est jamais modifié.
 
 ### Règles Firestore
 **Aucune règle modifiée, aucun index** : le client est écrit avec ses champs habituels (`soldeOuvertureDzd`, `soldeDzd`, `detteDepuis`), l'import tourne en admin, le rapport (`imports/{id}`) accepte un champ de plus.
