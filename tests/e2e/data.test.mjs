@@ -923,7 +923,7 @@ describe('chargements et sauvegarde', () => {
     assert.equal(eq.contratsPaie, undefined);
     assert.equal(eq.paieMois, undefined);
   });
-  it('exporterTout : admin, toutes les collections sauf imports', async () => {
+  it('exporterTout : admin, toutes les collections, imports compris', async () => {
     await login('admin');
     const e = await sauv.exporterTout();
     assert.equal(e.format, 'hichem-crm');
@@ -933,7 +933,7 @@ describe('chargements et sauvegarde', () => {
     assert.ok(e.collections.operations.length > 0);
     assert.ok(e.collections.journal.length > 0);
     assert.ok(e.collections.settings.length === 1);
-    assert.equal('imports' in e.collections, false);
+    assert.ok(Array.isArray(e.collections.imports));
     assert.ok(Object.values(e.collections).every(Array.isArray));
     JSON.stringify(e);
     await login('douaa');
