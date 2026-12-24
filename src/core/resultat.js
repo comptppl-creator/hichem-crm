@@ -5,6 +5,7 @@ import { entier, arrondi, usdCentsVersDzd } from './money.js';
 import { estJour, dansPeriode } from './dates.js';
 import { STATUTS_REALISES } from './constants.js';
 import { soldesClients } from './debts.js';
+import { construireAliases, rattacher } from './fusion-clients.js';
 
 const liste = (v) => (Array.isArray(v) ? v : []);
 /** round1(a × 100 / b) calculé en une seule division entière : arrondi(a × 1000 / b) / 10. */
@@ -134,10 +135,12 @@ export function beneficesEncaisseEtAvecDettes({ operations = [], ventes = [], de
  */
 export function creancesFinPeriode({ clients = [], operations = [], ventes = [], encaissements = [], remboursements = [] } = {}, au) {
   const apres = (x) => !!x && estJour(x.date) && x.date > au;
+  // D59 : un mouvement d'un client fusionné compte sur la fiche principale (là où son solde est affiché)
+  const alias = construireAliases(clients);
+  const retenus = (l) => rattacher(liste(l).filter(apres), alias);
   const zeros = liste(clients).filter((c) => c && c.id !== undefined && c.id !== null).map((c) => ({ id: c.id, soldeOuvertureDzd: 0 }));
   // D61 : les avances rendues après `au` font remonter le solde actuel ; on les retire aussi (remboursement +, annulation −)
-  const delta = soldesClients(zeros, liste(operations).filter(apres), liste(ventes).filter(apres), liste(encaissements).filter(apres), [],
-    liste(remboursements).filter(apres));
+  const delta = soldesClients(zeros, retenus(operations), retenus(ventes), retenus(encaissements), [], retenus(remboursements));
   let creancesDzd = 0;
   let nbClients = 0;
   for (const c of liste(clients)) {

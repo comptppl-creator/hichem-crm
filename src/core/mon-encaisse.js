@@ -3,6 +3,7 @@
 // Montants en entiers (dinars ; dollars en centimes) ; un montant invalide est ignoré dans les totaux.
 import { CAISSES } from './constants.js';
 import { bornesMois, bornesSemaine, moisDe } from './dates.js';
+import { estAnnule } from './remboursements.js';
 
 export const PERIODES_ENCAISSE = ['jour', 'semaine', 'mois'];
 
@@ -28,15 +29,24 @@ export function encaissementsDe(encaissements, uid) {
 
 const entier = (v) => (Number.isSafeInteger(v) ? v : 0);
 
-/** Total, total par mode (caisse) et lignes (plus récentes d'abord) des encaissements de `uid` entre du et au. */
-export function monEncaisse(encaissements, { uid, du, au } = {}) {
-  const lignes = encaissementsDe(encaissements, uid)
-    .filter((e) => typeof e.date === 'string' && e.date >= du && e.date <= au)
+/**
+ * Total, total par mode (caisse) et lignes (plus récentes d'abord) de `uid` entre du et au.
+ * Les remboursements que CE compte a payés (hors annulés) sont DÉDUITS : totaux nets, lignes marquées `rendu: true`.
+ * `n` reste le nombre d'encaissements ; `renduDzd` = total déduit.
+ */
+export function monEncaisse(encaissements, { uid, du, au, remboursements = [] } = {}) {
+  const dansPeriode = (e) => typeof e.date === 'string' && e.date >= du && e.date <= au;
+  const recus = encaissementsDe(encaissements, uid).filter(dansPeriode);
+  const rendus = encaissementsDe(remboursements, uid).filter((r) => r.type === 'remboursement' && !estAnnule(r, remboursements))
+    .filter(dansPeriode).map((r) => ({ ...r, rendu: true }));
+  const lignes = [...recus, ...rendus]
     .sort((a, b) => (b.date === a.date ? entier(b.createdAt) - entier(a.createdAt) : (b.date > a.date ? 1 : -1)));
+  const somme = (l, champ) => l.reduce((s, e) => s + entier(e[champ]), 0);
   const parMode = CAISSES.map((caisse) => {
-    const l = lignes.filter((e) => e.caisse === caisse);
-    return { caisse, n: l.length, totalDzd: l.reduce((s, e) => s + entier(e.montantDzd), 0),
-      totalUsdCents: l.reduce((s, e) => s + entier(e.montantUsdCents), 0) };
+    const r = recus.filter((e) => e.caisse === caisse);
+    return { caisse, n: r.length, totalDzd: somme(r, 'montantDzd') - somme(rendus.filter((e) => e.caisse === caisse), 'montantDzd'),
+      totalUsdCents: somme(r, 'montantUsdCents') };
   });
-  return { lignes, n: lignes.length, parMode, totalDzd: lignes.reduce((s, e) => s + entier(e.montantDzd), 0) };
+  const renduDzd = somme(rendus, 'montantDzd');
+  return { lignes, n: recus.length, parMode, renduDzd, totalDzd: somme(recus, 'montantDzd') - renduDzd };
 }
