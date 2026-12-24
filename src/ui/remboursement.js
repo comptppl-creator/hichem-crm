@@ -15,7 +15,7 @@ import { formatDzd } from '../core/money.js';
 import { estJour } from '../core/dates.js';
 import { lignesCaisse, ouvertureDepuisReglages, soldes as calculerSoldes } from '../core/ledger.js';
 import {
-  avanceDisponibleDzd, controleRemboursement, validerRemboursement, validerAnnulation, CAISSES_REMBOURSEMENT, MAX_MOTIF_REMBOURSEMENT,
+  avanceDisponibleDzd, avanceFusionDzd, controleRemboursement, validerRemboursement, validerAnnulation, CAISSES_REMBOURSEMENT, MAX_MOTIF_REMBOURSEMENT,
 } from '../core/remboursements.js';
 import { modaleSaisie, saisieDzd } from './clients-commun.js';
 
@@ -37,9 +37,15 @@ export async function soldesCaissesActuels(ctx) {
  * Fenêtre « Rendre l'avance ». `client` : fiche du client (solde en cache < 0). Renvoie true si une écriture a été faite
  * (puis appelle `apres(message)`).
  */
-export async function rendreAvance(ctx, { client, apres }) {
+export async function rendreAvance(ctx, { client: clientFiche, apres, sources = [] }) {
   const equipe = !ctx.estAdmin;     // D61 : l'employé rend l'avance aussi, avec un motif obligatoire
-  const avance = avanceDisponibleDzd(client);
+  // D59 : fiche FUSIONNÉE → avance = somme des avances du principal et des absorbés (soldes propres) ; le montant est réparti
+  // sur le(s) client(s) d'origine par data/metier (un remboursement par client, chacun ≤ son avance).
+  const sourcesIds = (sources ?? []).map((x) => x.id);
+  const composants = [{ id: clientFiche.id, nom: clientFiche.nom, soldeDzd: clientFiche.soldePropreDzd ?? clientFiche.soldeDzd }, ...(sources ?? [])];
+  const avance = sourcesIds.length ? avanceFusionDzd(composants) : avanceDisponibleDzd(clientFiche);
+  const client = sourcesIds.length ? { ...clientFiche, soldeDzd: -avance } : clientFiche;   // plafond de saisie = avance totale
+
   if (avance <= 0) { ctx.toast(t('rb.aucune_avance'), 'erreur'); return false; }
   const metier = await import('../data/metier.js');
   // Employé : on ne lit ni n'affiche les soldes des caisses (le théorique reste caché jusqu'au comptage à l'aveugle)
@@ -54,7 +60,7 @@ export async function rendreAvance(ctx, { client, apres }) {
     aide: t(equipe ? 'rb.motif_equipe_aide' : 'rb.motif_aide') });
   const toutRendre = C.bouton({ libelle: t('rb.tout', { montant: montant(avance) }), variante: 'secondaire', plein: true, id: 'btn-rb-tout',
     onClick: () => { champMontant.ecrire(String(avance)); champMontant.erreur(null); } });
-  const saisie = (v) => ({ clientId: client.id, date: v.date ?? '', caisse: v.caisse ?? '', montantDzd: saisieDzd(v.montantDzd), motif: v.motif ?? '' });
+  const saisie = (v) => ({ clientId: client.id, date: v.date ?? '', caisse: v.caisse ?? '', montantDzd: saisieDzd(v.montantDzd), motif: v.motif ?? '', ...(sourcesIds.length ? { sourcesIds } : {}) });
   let resultat = null;
   const ok = await modaleSaisie({
     titre: t('rb.titre', { client: client.nom }), ok: t('rb.ok'), champs: [champMontant, champCaisse, champDate, champMotif],

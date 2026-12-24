@@ -220,6 +220,46 @@ describe('Fusion de doublons clients + Nouveau client en ligne (navigateur + ém
     await contexte.close();
   });
 
+  // D59 : « Rendre l'avance » sur une fiche fusionnée = somme des avances du principal et des absorbés ; un remboursement PAR client d'origine
+  for (const [role, email, pre, motif] of [['admin', 'admin@test.dz', 'ra', ''], ['équipe', 'douaa@test.dz', 'rb', 'Client parti']]) {
+    it(`${role} : « Rendre l'avance » d'une fiche fusionnée — plafond = somme, un remboursement par client d'origine, soldes et journal`, async () => {
+      const meta = { createdAt: S.now, createdBy: S.uids.admin, updatedAt: S.now, updatedBy: S.uids.admin };
+      const client = (id, nom, soldeDzd, plus = {}) => adminSet(`clients/${id}`, { nom, nomRecherche: nom.toLowerCase(), telephone: '', telKey: '', instagram: '', notes: '',
+        studio: false, archive: false, soldeOuvertureDzd: 0, soldeDzd, detteDepuis: null, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta, ...plus });
+      const P = `cli_${pre}p`, A = `cli_${pre}a`, B = `cli_${pre}b`;
+      await client(P, `Principal ${pre}`, -200);
+      await client(A, `Absorbé ${pre} un`, -600, { archive: true, fusionneDans: P, fusionneLe: S.now });
+      await client(B, `Absorbé ${pre} deux`, 300, { archive: true, fusionneDans: P, fusionneLe: S.now });   // débiteur : ne compte pas dans l'avance
+      const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email, hash: `#/clients/${P}`, titre: 'Fiche client' });
+      await page.locator('#btn-rendre-avance').click();
+      await page.locator('#rb-avance').waitFor();
+      assert.match(await page.locator('#rb-avance').textContent(), SOMME(800), 'avance = 200 + 600 (le débiteur ne compte pas)');
+      const enregistrer = () => dlg(page).getByRole('button', { name: 'Enregistrer le remboursement' }).click();
+      if (motif) await page.getByLabel('Motif (obligatoire)').fill(motif);
+      await page.getByLabel('Montant rendu', { exact: false }).fill('801');
+      await enregistrer();
+      await page.getByText('Le montant dépasse l’avance du client', { exact: false }).waitFor();
+      assert.equal((await adminList('remboursements')).filter((x) => [P, A, B].includes(x.clientId)).length, 0);
+      await page.getByLabel('Montant rendu', { exact: false }).fill('700');
+      await enregistrer();
+      await page.locator('.toast', { hasText: 'Avance rendue' }).waitFor();
+      const l = (await adminList('remboursements')).filter((x) => [P, A, B].includes(x.clientId));
+      const parClient = Object.fromEntries(l.map((x) => [x.clientId, x]));
+      assert.equal(l.length, 2);
+      assert.deepEqual([parClient[P]?.montantDzd, parClient[A]?.montantDzd, parClient[B]], [200, 500, undefined]);
+      for (const x of l) assert.deepEqual([x.type, x.caisse, x.source, x.annuleId], ['remboursement', 'liquide', 'app', null]);
+      assert.equal((await adminGet(`clients/${P}`)).soldeDzd, 0);
+      assert.equal((await adminGet(`clients/${A}`)).soldeDzd, -100);
+      assert.equal((await adminGet(`clients/${B}`)).soldeDzd, 300, 'le client débiteur n\'est pas touché');
+      const jrn = (await adminList('journal')).filter((x) => x.action === 'remboursement.creer' && l.some((r) => r.id === x.refId));
+      assert.equal(jrn.length, 2);
+      await page.locator(`#h-${parClient[A].id}`).waitFor();   // historique de la fiche principale
+      await page.locator('#btn-rendre-avance').waitFor();     // reste 100 d'avance (client absorbé)
+      assert.deepEqual(erreurs, []);
+      await contexte.close();
+    });
+  }
+
   it('arabe : écran Doublons traduit (RTL), aucune clé affichée', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients?vue=doublons', titre: 'Doublons de clients' });
     await page.locator('#btn-langue').click();
