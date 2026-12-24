@@ -878,6 +878,9 @@ service cloud.firestore {
       allow create: if estEquipe() && nouv().uid == request.auth.uid && ms(nouv().ts)
                     && nouv().ts >= request.time.toMillis() - 86400000
                     && texteRequis(nouv().action, 60) && nouv().keys().size() <= 8
+                    // Heure du serveur à côté de l'heure du poste (`ts`) : une saisie hors ligne ou antidatée se voit
+                    && (estAdmin() || nouv().get('recuLe', null) == request.time)
+                    && nouv().ts <= request.time.toMillis() + 86400000
                     // >>> LOT 5 : valeurs avant / après d'une modification (liste bornée)
                     && (!('changements' in nouv()) || (nouv().changements is list && nouv().changements.size() <= 30));
                     // <<< LOT 5
@@ -1750,6 +1753,8 @@ service cloud.firestore {
       return a.uid == request.auth.uid && changes().hasOnly(['derniereLe', 'actifMin', 'saisies'])
           && jourDe(request.time.toMillis(), a.jour) && n.derniereLe == request.time
           && n.actifMin is int && n.actifMin >= a.actifMin && n.actifMin <= a.actifMin + 6 && n.actifMin <= 1440
+          // jamais plus que le temps écoulé depuis la première saisie du jour (marge de 10 min)
+          && n.actifMin <= (request.time.toMillis() - a.premiereLe.toMillis()) / 60000 + 10
           && n.saisies is int && n.saisies >= a.saisies && n.saisies <= a.saisies + 200;
     }
     match /activiteJour/{id} {
@@ -2166,6 +2171,19 @@ service cloud.firestore {
     }
 
     // fichesJour/{jour}_{uid} : la sienne, du jour. Aucun score ; l'admin lit.
+    // Heure d'une ligne cochée : jamais réécrite ; une nouvelle heure tombe dans le jour de la fiche et pas dans le futur.
+    function heureLigne(f, av, k, debut) {
+      return !(k in f) || (k in av && f[k] == av[k])
+          || (!(k in av) && f[k] is int && f[k] >= debut && f[k] <= request.time.toMillis() + 3600000);
+    }
+    function heuresFiche(f, av, debut) {
+      return heureLigne(f, av, 'comptes_pub', debut) && heureLigne(f, av, 'rappels_clients', debut) && heureLigne(f, av, 'messages', debut)
+          && heureLigne(f, av, 'sponsors_veille', debut) && heureLigne(f, av, 'retour_clients', debut)
+          && heureLigne(f, av, 'lancement_modification', debut) && heureLigne(f, av, 'reverification', debut)
+          && heureLigne(f, av, 'story', debut) && heureLigne(f, av, 'credits', debut) && heureLigne(f, av, 'sponsors_ouverts', debut)
+          && heureLigne(f, av, 'fin_messages', debut) && heureLigne(f, av, 'fin_crm', debut)
+          && heureLigne(f, av, 'fin_passation', debut) && heureLigne(f, av, 'fin_soir', debut);
+    }
     function ficheValide(id, d) {
       return champsExacts(d, ['jour', 'uid', 'faits', 'note', 'majLe'])
           && d.uid == request.auth.uid && id == d.jour + '_' + request.auth.uid
@@ -2173,7 +2191,8 @@ service cloud.firestore {
           && texte(d.note, 140)
           && d.faits.keys().hasOnly(['comptes_pub', 'rappels_clients', 'messages', 'sponsors_veille', 'retour_clients',
                                      'lancement_modification', 'reverification', 'story', 'credits', 'sponsors_ouverts',
-                                     'fin_messages', 'fin_crm', 'fin_passation', 'fin_soir']);
+                                     'fin_messages', 'fin_crm', 'fin_passation', 'fin_soir'])
+          && heuresFiche(d.faits, resource == null ? {} : resource.data.faits, debutJourMs(d.jour));
     }
     match /fichesJour/{id} {
       allow get: if estAdmin() || estAssistant()
