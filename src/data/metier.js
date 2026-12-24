@@ -44,7 +44,7 @@ import {
   validerClient, validerOperation, validerEncaissement, validerVente, validerDepense, validerAchatUsd,
   validerMouvementCaisse, validerService, validerReclamation,
 } from '../core/validation.js';
-import { nouveauSolde, soldesClients } from '../core/debts.js';
+import { nouveauSolde, soldeClient, soldesClients } from '../core/debts.js';
 import {
   validerRemboursement, validerAnnulation, repartirAvance, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde, rendusParCompte,
 } from '../core/remboursements.js';
@@ -736,6 +736,19 @@ export async function enregistrerMouvementCaisse(saisie) {
 // ---------------------------------------------------------------------------
 // Remboursement d'une avance client (admin et équipe, D51 / §44 / D61) : écriture APPEND-ONLY, jamais supprimée ni modifiée.
 // ---------------------------------------------------------------------------
+async function avanceCalculee(clientId) {
+  try {
+    const filtre = { where: [['clientId', '==', clientId]] };
+    const [client, operations, ventes, encaissements, { lignesOuvertes }, remboursements] = await Promise.all([
+      repos.clients.get(clientId), repos.operations.list(filtre), repos.ventes.list(filtre), repos.encaissements.list(filtre),
+      chargerLignesOuvertes(clientId), repos.remboursements.list(filtre),
+    ]);
+    return client ? Math.max(0, -soldeClient(client, operations, ventes, encaissements, lignesOuvertes, remboursements)) : 0;
+  } catch (e) {
+    throw traduireErreur(e);
+  }
+}
+
 /**
  * « Rendre l'avance » (admin ou équipe) : écrit `remboursements/{id}`, fait REMONTER le solde du client (son avance diminue) et journalise,
  * dans UNE transaction. Refuse un montant supérieur à l'avance relue DANS la transaction. L'avertissement « la caisse
@@ -746,12 +759,15 @@ export async function enregistrerRemboursement(saisie) {
   const id = idChoisi(saisie?.id, 'rmb');
   const sourcesIds = Array.isArray(saisie?.sourcesIds) ? [...new Set(saisie.sourcesIds.filter((x) => typeof x === 'string' && x && x !== saisie?.clientId))] : [];
   if (sourcesIds.length) return enregistrerRemboursementFusion(ctx, id, saisie, sourcesIds);
+  // Le solde en cache n'est pas une preuve : l'avance à rendre est recalculée à partir des écritures du client.
+  const avance = saisie?.clientId ? await avanceCalculee(saisie.clientId) : 0;
   return transaction(async (tx) => {
     if ((await tx.get(ref('remboursements', id))).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerRemboursement(r, { client, depuis, motifRequis: !ctx.s.estAdmin }));
+    if (r.montantDzd > avance) throw new ErreurMetier('trop_grand', { champ: 'montantDzd', raison: 'solde_a_reparer' });
     const doc = documentRemboursement({ client, saisie: r });
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);
@@ -768,6 +784,9 @@ export async function enregistrerRemboursement(saisie) {
  * Id du 1er remboursement = `id` ; les suivants `<id>_2`, `<id>_3`… (rejouer la même saisie ne double rien).
  */
 async function enregistrerRemboursementFusion(ctx, id, saisie, sourcesIds) {
+  // Comme pour un client seul : l'avance de chaque client est RECALCULÉE à partir de ses écritures (le solde en cache n'est pas une preuve).
+  const ordre = [saisie.clientId, ...sourcesIds.slice(0, 20)];
+  const avances = new Map(await Promise.all(ordre.map(async (cid) => [cid, await avanceCalculee(cid)])));
   return transaction(async (tx) => {
     if ((await tx.get(ref('remboursements', id))).exists()) return id;
     const principal = await lireClient(tx, saisie.clientId);
@@ -781,7 +800,7 @@ async function enregistrerRemboursementFusion(ctx, id, saisie, sourcesIds) {
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie.date ?? ctx.today };
     const composants = [principal, ...sources];
-    const { parts, resteDzd } = repartirAvance(composants, r.montantDzd);
+    const { parts, resteDzd } = repartirAvance(composants.map((c) => ({ ...c, soldeDzd: -(avances.get(c.id) ?? 0) })), r.montantDzd);
     // validation structurelle (date, caisse, motif, montant entier) sur le principal ; plafond = avance TOTALE de la fiche fusionnée
     const erreurs = validerRemboursement(r, { client: principal, depuis, motifRequis: !ctx.s.estAdmin, plafond: false }).erreurs;
     if (!erreurs.some((e) => e.champ === 'montantDzd') && (resteDzd > 0 || !parts.length)) erreurs.push({ champ: 'montantDzd', code: 'trop_grand' });
