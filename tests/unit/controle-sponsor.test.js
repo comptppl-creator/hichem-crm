@@ -1,3 +1,4 @@
+import { etatDemande } from '../../src/core/verification.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -78,4 +79,21 @@ test('demandesVerification : les états de correction bloquent une nouvelle dema
   }
   assert.equal(etatDemande([{ id: 'ver_ope_1', sponsorId: 'ope_1', etat: 'valide_apres_correction' }], 'ope_1').peutDemander, true);
   for (const etat of ETATS) assert.notEqual(badgeDemande({ etat }).cle, 'aucune', etat);
+});
+
+test('une anomalie ouverte n’est pas effacée par une nouvelle demande (D57 sans contrôleur inchangé)', () => {
+  const d = { id: 'ver_s1', sponsorId: 's1', etat: 'ecart', demandeLe: 1 };
+  assert.equal(etatDemande([{ ...d, controleur: 'assistant' }], 's1').peutDemander, false);
+  assert.equal(etatDemande([d], 's1').peutDemander, true);
+  assert.equal(etatDemande([{ ...d, etat: 'valide_apres_correction', controleur: 'assistant' }], 's1').peutDemander, true);
+});
+
+test('entrée de l’assistante : l’admin demande la correction et revérifie, sauf son propre lancement', () => {
+  const d = { controleur: 'assistant', executant: 'u_e', demandePar: 'u_e' };
+  const admin = { uid: 'u_a', role: 'admin' };
+  assert.deepEqual(actionsPossibles({ ...d, etat: 'ecart' }, admin), ['demander_correction']);
+  assert.deepEqual(actionsPossibles({ ...d, etat: 'a_reverifier' }, admin), ['juger']);
+  assert.deepEqual(actionsPossibles({ ...d, etat: 'en_attente' }, admin), []);
+  assert.deepEqual(actionsPossibles({ ...d, etat: 'a_reverifier', executant: 'u_a' }, admin), []);
+  assert.deepEqual(actionsPossibles({ ...d, etat: 'ecart' }, { uid: 'u_x', role: 'equipe' }), []);
 });

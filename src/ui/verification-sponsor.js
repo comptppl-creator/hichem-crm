@@ -76,7 +76,7 @@ export function presentation(ctx, ver) {
   }
   if (der?.etat === 'verifie' && typeof der.note === 'string' && der.note) lignes.push({ id: 'ver-note', libelle: t('ver.note'), valeur: coupe(der.note, 500) });
   const peutDemander = ver ? ver.etat.peutDemander : true;
-  const message = peutDemander ? null : (der?.etat === 'en_cours' ? t('ver.en_cours_msg') : t('ver.deja', { delai: delaiTexte(ctx) }));
+  const message = peutDemander ? null : der?.etat === 'ecart' ? t('ctl.anomalie_ouverte') : (der?.etat === 'en_cours' ? t('ver.en_cours_msg') : t('ver.deja', { delai: delaiTexte(ctx) }));
   return { badge: C.badge(t(`ver.badge.${b.cle}`), b.ton), lignes, message, peutDemander, etat: der?.etat ?? null,
     libelleBouton: der?.etat === 'ecart' ? t('ver.redemander') : t('ver.demander') };
 }

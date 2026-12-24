@@ -105,3 +105,21 @@ test('création : exécutant = auteur ; contrôleur humain existant, jamais celu
   await ko(creer(U.ryma, p, d(U.ryma, U.inactif)));
   await ok(creer(U.ryma, p, d(U.ryma, 'assistant')));
 });
+
+test('anomalie : pas de nouvelle demande ; l’admin fait corriger puis revérifie l’entrée de l’assistante', async () => {
+  const c = await posee('assistant');
+  await ok(agir(c, U.assistant, 'juger', { criteres: KO, note: 'budget différent' }));
+  await seed(`operations/${c.doc.sponsorId}`, { clientId: 'cli_1', enregistrePar: U.douaa });
+  const suivante = { ...c.doc, etat: 'en_attente', demandeLe: Date.now() };
+  for (const k of ['verdict', 'criteres', 'note', 'verifieLe', 'verifiePar']) delete suivante[k];
+  await ko(creer(U.douaa, `${c.chemin}_2`, suivante));
+  const admin = async (action, o = {}) => {
+    const patch = preparerAction(c.doc, { action, uid: U.admin, role: 'admin', now: Date.now(), ...o });
+    await modifier(U.admin, c.chemin, patch);
+    c.doc = { ...c.doc, ...patch };
+  };
+  await ok(admin('demander_correction', { note: 'à remettre' }));
+  await ok(agir(c, U.douaa, 'signaler_corrige'));
+  await ok(admin('juger', { criteres: OK }));
+  await ok(creer(U.douaa, `${c.chemin}_2`, suivante));
+});

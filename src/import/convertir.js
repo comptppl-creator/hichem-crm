@@ -7,6 +7,7 @@ import { jourDe, msDe, ajouterJours, estJour } from '../core/dates.js';
 import { normaliser, telKey, instagramPropre } from '../core/text.js';
 import { idSur } from '../core/ids.js';
 import { nombre, msValide, jourValide, moisValide, caisseDepuisMoyen, estObjet } from './nettoyer.js';
+import { compteDansDette } from '../core/debts.js';
 import { anciennesDettes, tauxRedotpay, idsPaieLiee } from './ancien-calcul.js';
 import {
   DEPART_COMPTABLE_DEFAUT, PREFIXE_RDV, PREFIXE_SHOOTING, reglagesStudioDepuis, ficheRdv, ficheShooting,
@@ -396,6 +397,8 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
       ancien: {
         id: t.id, collection: col, status: t.status ?? null, paid: !!t.paid,
         paidAccount: t.paidAccount ?? null, employeeName: t.employeeName ?? null,
+        // pas encore consommé par l'ancien CRM : la sortie USDT comptera quand il sera lancé ici
+        ...(statut === 'en_attente' || statut === 'probleme' ? { aConsommer: true } : {}),
       },
       ...meta(t, date),
     };
@@ -419,12 +422,21 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
       encaissementVente(t, op, 'transactions');
     });
   }
+  // Comme l'ancien CRM : une commande « à faire » impayée n'est pas dans la dette ; elle est facturée à son lancement.
+  const commandesEnAttente = { nb: 0, dzd: 0 };
   for (const t of base.todoTransactions ?? []) {
     proteger('todoTransactions', t, () => {
       const enAttente = t.status !== 'completed';
       const { op, prixBrut } = construireOperation(t, 'todoTransactions', enAttente);
       if (!ajouter('operations', op, 'todoTransactions', t.id)) return;
-      if (!t.paid || t.paidAccount === 'avance') noterArrondi(op.clientId, prixBrut, op.prixDzd);
+      if (!t.paid || t.paidAccount === 'avance') {
+        noterArrondi(op.clientId, prixBrut, op.prixDzd);
+        if (enAttente && op.prixDzd > 0) {
+          op.ancien.aFacturer = true;
+          commandesEnAttente.nb += 1;
+          commandesEnAttente.dzd += op.prixDzd;
+        }
+      }
       encaissementVente(t, op, 'todoTransactions');
     });
   }
@@ -716,7 +728,7 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
   // ----------------------------------------------------------------- alignement des soldes (§10.5)
   const delta = new Map();
   const ajouterDelta = (id, v) => delta.set(id, (delta.get(id) ?? 0) + v);
-  for (const o of C.operations.values()) if (o.statut !== 'probleme') ajouterDelta(o.clientId, o.prixDzd);
+  for (const o of C.operations.values()) if (compteDansDette(o)) ajouterDelta(o.clientId, o.prixDzd);
   for (const v of C.ventes.values()) if (!resteVentes.has(v.id)) ajouterDelta(v.clientId, v.prixDzd);   // la dette studio créée reste une vraie dette
   for (const e of C.encaissements.values()) ajouterDelta(e.clientId, -e.montantDzd);
   for (const c of C.clients.values()) {
@@ -808,7 +820,7 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
     collections,
     reglages,
     studio,
-    rapport: { aImporter, ignores, avertissements, doublonsClients, ecartsAnciens, totaux, studio: rapportStudio },
+    rapport: { aImporter, ignores, avertissements, doublonsClients, ecartsAnciens, totaux, studio: rapportStudio, commandesEnAttente },
   };
 }
 

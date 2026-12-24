@@ -1584,7 +1584,9 @@ service cloud.firestore {
     function cheminVer(id) { return /databases/$(database)/documents/demandesVerification/$(id); }
     function verPrecedenteJugee(sid, n) {
       let pid = n == 2 ? 'ver_' + sid : 'ver_' + sid + '_' + string(n - 1);
-      return exists(cheminVer(pid)) && get(cheminVer(pid)).data.etat in ['verifie', 'ecart', 'valide_apres_correction'];
+      // Lot 7 : une anomalie d'une entrée contrôlée reste ouverte jusqu'à la validation après correction.
+      return exists(cheminVer(pid)) && (get(cheminVer(pid)).data.etat in ['verifie', 'valide_apres_correction']
+          || (get(cheminVer(pid)).data.etat == 'ecart' && get(cheminVer(pid)).data.get('controleur', '') == ''));
     }
     function verIdValide(id, sid) {
       let pre = 'ver_' + sid + '_';
@@ -1682,14 +1684,18 @@ service cloud.firestore {
       let exec = a.get('executant', '');
       let controle = ctl == 'assistant' ? role == 'assistant'
           : (role in ['admin', 'equipe'] && ctl == moi && moi != exec && moi != a.demandePar);
+      // Le compte assistant n'ouvre pas le CRM : sur ses entrées, l'admin demande la correction et revérifie (jamais la sienne).
+      let relais = ctl == 'assistant' && role == 'admin';
       return ctl != '' && (
         (controle && (
           (a.etat == 'en_attente' && n.etat == 'en_cours' && changes().hasOnly(['etat', 'priseEnChargeLe']) && ms(n.priseEnChargeLe))
           || (a.etat == 'en_cours' && n.etat == 'en_attente' && changes().hasOnly(['etat']))
           || (a.etat in ['en_attente', 'en_cours', 'a_reverifier'] && ctlVerdict(n, a))
-          || (a.etat == 'ecart' && n.etat == 'correction_demandee' && changes().hasOnly(['etat', 'consigne', 'correctionDemandeeLe'])
-              && texteRequis(n.consigne, 500) && ms(n.correctionDemandeeLe))
         ))
+        || ((controle || relais) && a.etat == 'ecart' && n.etat == 'correction_demandee'
+            && changes().hasOnly(['etat', 'consigne', 'correctionDemandeeLe'])
+            && texteRequis(n.consigne, 500) && ms(n.correctionDemandeeLe))
+        || (relais && a.etat == 'a_reverifier' && moi != exec && moi != a.demandePar && ctlVerdict(n, a))
         || (a.etat == 'correction_demandee' && n.etat == 'a_reverifier' && role in ['admin', 'equipe']
             && (moi == exec || moi == a.demandePar) && changes().hasOnly(['etat', 'corrigeLe']) && ms(n.corrigeLe))
         || (role == 'admin' && !(a.etat in ['verifie', 'valide_apres_correction']) && changes().hasOnly(['controleur'])

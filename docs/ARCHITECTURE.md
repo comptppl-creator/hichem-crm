@@ -1084,6 +1084,8 @@ Fonctions de correspondance (exportées pour les tests) :
 
 ### 10.5 Alignement des soldes (le résultat reste celui de l'ancien CRM)
 - **Clients** : pour chaque client importé, `soldeOuvertureDzd = soldeDzd(importé) − (Σ prix des opérations importées comptant dans la dette + Σ ventes importées − Σ encaissements importés)`. Après l'import, `soldeClient()` redonne exactement l'ancien `unpaid` arrondi, quels que soient le « nouveau départ », les sponsors ouverts ou les réservations studio de l'ancien CRM. En complément, le rapport liste `ecartsAnciens` : les clients dont l'ancien `unpaid` diffère de plus de 1 DA du recalcul de l'ancienne formule (§3.1 de l'ancien CRM, sans nouveau départ). C'est une information, rien de plus.
+- **Commandes « à faire » impayées** : hors de la dette reprise, comme dans l'ancien CRM. Elles sont marquées `ancien.aFacturer` et ne comptent dans le solde (§6.1) qu'à partir de leur lancement.
+- **Sponsorings pas encore faits** (`en_attente`, `probleme`) : marqués `ancien.aConsommer`, leurs dollars sortent de la caisse USDT quand ils sont lancés (exception à `source: 'import'`, §6.2).
 - **Caisses** : `settings.caisses = ouvertureCaisses` (§10.3), avec `depuis` = jour de l'import, appliqué seulement si `remplacerCaisses` (par défaut `true` au premier import, `false` si un import `termine` existe déjà). Les documents importés étant exclus des caisses (§6.2), on ne compte rien deux fois.
 - Après l'écriture, `ecrire.js` appelle `metier.recalculerSoldesClients()`. Si de nouvelles données existent déjà dans le nouveau CRM, elles s'ajoutent correctement au solde repris.
 
