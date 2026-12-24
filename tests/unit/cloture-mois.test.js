@@ -7,6 +7,7 @@ import {
 import { lignesCaisse, soldes, flux } from '../../src/core/ledger.js';
 import { soldeClient } from '../../src/core/debts.js';
 import { recapCloture } from '../../src/core/sponsors-ouverts.js';
+import { tauxActuel, tauxMoyen } from '../../src/core/usd-purchases.js';
 
 test('premierJourApres : passe l\'année', () => {
   assert.equal(premierJourApres('2026-11'), '2026-12-01');
@@ -119,4 +120,26 @@ test('récapitulatif d\'un sponsor ouvert dont la fin tombe dans un mois clos : 
   const opts = { depuis: '2026-01-01', verrou: '2026-12-01', today: '2026-12-10', now: Date.parse('2026-12-10T12:00:00Z') };
   assert.equal(recapCloture(s, lignes, opts).recap.jourRecap, '2026-12-10');
   assert.throws(() => recapCloture(s, lignes.slice(1), opts), { code: 'requis' });
+});
+
+test('totauxMois : créances d\'un client fusionné — son avance ou sa dette compte chez la cible (D59)', () => {
+  const clients = [{ id: 'c1', soldeDzd: 10000 }, { id: 'c2', soldeDzd: -3000, fusionneDans: 'c1', archive: true }];
+  const { totaux } = totauxMois({ mois: '2026-11', clients, ouverture: { liquide: 0, baridimob: 0, usdt: 0 } });
+  assert.equal(totaux.creancesDzd, 7000);
+});
+
+test('contrepassation d\'un encaissement affecté à une page : l\'inverse garde la page', () => {
+  const e = { ...donnees().encaissements[0], pageId: 'facebook:123' };
+  assert.equal(contrepassation('encaissements', e, { date: '2026-12-02', motif: 'm' }).doc.pageId, 'facebook:123');
+  assert.ok(!('pageId' in contrepassation('encaissements', donnees().encaissements[0], { date: '2026-12-02', motif: 'm' }).doc));
+});
+
+test('achat contre-passé : ni l\'original ni l\'inverse ne comptent dans le taux actuel et le taux moyen', () => {
+  const bon = { id: 'a0', date: '2026-11-01', createdAt: 1, taux: 250, usdCents: 1000, totalDzd: 2500 };
+  const faux = { id: 'a1', date: '2026-11-07', createdAt: 2, taux: 300, usdCents: 1000, totalDzd: 3000 };
+  const inv = contrepassation('achatsUsd', faux, { date: '2026-12-02', motif: 'm' });
+  const achats = [bon, faux, { ...inv.doc, id: inv.id, createdAt: 3 }];
+  assert.equal(tauxActuel(achats, 255), 250);
+  assert.equal(tauxMoyen(achats, null, null), 250);
+  assert.equal(tauxMoyen(achats, '2026-11-01', '2026-11-30'), 250);
 });

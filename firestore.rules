@@ -1981,7 +1981,8 @@ service cloud.firestore {
     }
     function inverseEncaissement(id, d) {
       let o = get(/databases/$(database)/documents/encaissements/$(d.inverseDe)).data;
-      return d.keys().hasOnly(CHAMPS_ENCAISSEMENT().concat(['inverseDe'])) && d.keys().hasAll(CHAMPS_ENCAISSEMENT())
+      return d.keys().hasOnly(CHAMPS_ENCAISSEMENT().concat(['inverseDe', 'pageId'])) && d.keys().hasAll(CHAMPS_ENCAISSEMENT())
+          && d.get('pageId', null) == o.get('pageId', null)   // D45 : même page que l'original
           && inverseCommun(id, d, 'inv_') && origineClose(o)
           && d.clientId == o.clientId && texte(d.clientNom, 80) && d.caisse == o.caisse && d.operationId == o.operationId
           && d.montantDzd == -o.montantDzd && d.montantUsdCents == -o.montantUsdCents;

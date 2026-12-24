@@ -58,7 +58,7 @@ export async function creerSponsorOuvert(saisie) {
   const ctx = contexte();
   const s = saisie ?? {};
   const id = idChoisi(s.id, 'so');
-  const achats = await repos.achatsUsd.list({ orderBy: [['date', 'desc']], limit: 5 }).catch(() => []);
+  const achats = await repos.achatsUsd.list({ orderBy: [['date', 'desc']], limit: 20 }).catch(() => []);
   const cree = await transaction(async (tx) => {
     if ((await tx.get(refSo(id))).exists()) return false;
     const client = await lireClient(tx, s.clientId ?? '__absent__');
