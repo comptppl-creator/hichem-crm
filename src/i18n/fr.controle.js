@@ -1,5 +1,10 @@
 // Textes — contrôle 100 % des sponsors (lot 7).
 export default {
+  'ver.badge.correction': 'Correction demandée',
+  'ver.badge.reverifier': 'Correction à revérifier',
+  'ver.badge.valide': 'Validé après correction',
+  'ver.critere.statut': 'Statut',
+  'ver.critere.plateforme': 'Plateforme',
   'ctl.titre': 'Contrôle des sponsors',
   'ctl.bouton': 'Contrôle des sponsors',
   'ctl.vide': 'Aucun sponsor à contrôler.',

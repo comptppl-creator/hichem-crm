@@ -4,12 +4,13 @@ import { sessionCourante } from './session.js';
 import * as S from './sdk.js';
 import { db } from './firebase.js';
 import { CATEGORIES_PAIE } from '../core/constants.js';
-import { bornesMois, moisDe, ajouterJours } from '../core/dates.js';
+import { bornesMois, moisDe, ajouterJours, decalerMois } from '../core/dates.js';
 import { depuisFirestore, traduireErreur, lireAvecRepli } from './outils.js';
 import { lignesEnDette } from '../core/sponsors-ouverts.js';
 import { estErreurMetier } from '../core/erreurs.js';
 import { lecteurFirestore, fluxFirestore, totaux } from './pagination-curseur.js';
-import { comparerRecentsDabord, creerFlux, enchainerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
+import { comparerRecentsDabord, creerFlux, enchainerFlux, fusionnerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
+import { appliquerFusions, construireAliases } from '../core/fusion-clients.js';
 import { requetesStatsClient, statsClient } from '../core/etat-fin.js';
 import { dernierSponsor } from '../core/saisie-rapide.js';
 
@@ -88,7 +89,7 @@ export async function chargerAccueil(today, membre = null) {
   const vivants = new Set(sponsorsOuverts.map((x) => x.id));
   return {
     sponsorsOuverts, lignesSo: lignesEstimees.filter((l) => vivants.has(l.sponsorId)),
-    clients,
+    clients: appliquerFusions(clients),        // D59 : la dette d'un client fusionné (archivé) compte chez sa cible
     operations: sansDoublons(opsActives, opsDuJour),
     encaissements, comptesPub, reclamations, servicesDuJour,
     services: sansDoublons(servicesDuJour, servicesEcarts),
@@ -96,8 +97,14 @@ export async function chargerAccueil(today, membre = null) {
   };
 }
 
-export async function chargerClients() {
+/** D59 — clients tels qu'enregistrés (caches de solde et alias de fusion bruts) : écran « Doublons » et contrôles. */
+export async function chargerClientsBruts() {
   const clients = await repos.clients.list();
+  return { clients: clients.sort((a, b) => String(a.nomRecherche ?? '').localeCompare(String(b.nomRecherche ?? ''))) };
+}
+
+export async function chargerClients() {
+  const clients = appliquerFusions(await repos.clients.list());      // D59 : soldes affichés = cible + clients fusionnés en elle
   return { clients: clients.sort((a, b) => String(a.nomRecherche ?? '').localeCompare(String(b.nomRecherche ?? ''))) };
 }
 
@@ -141,7 +148,15 @@ export async function compterClients({ studio = false, archives = false } = {}) 
  * (souvent la majorité) ne sont pas lus. Index automatique (un seul champ).
  */
 export async function chargerClientsNonSoldes() {
-  const clients = await repos.clients.list({ where: [['soldeDzd', '!=', 0]] });
+  const lus = await repos.clients.list({ where: [['soldeDzd', '!=', 0]] });
+  // D59 : une cible à solde 0 qui a absorbé un client en dette n'est pas dans la requête : on la lit (au plus quelques fiches).
+  const presents = new Set(lus.map((c) => c.id));
+  for (let tour = 0; tour < 3; tour += 1) {
+    const manquantes = [...new Set([...construireAliases(lus).values()])].filter((id) => !presents.has(id));
+    if (manquantes.length === 0) break;
+    for (const id of manquantes) { presents.add(id); const c = await repos.clients.get(id).catch(() => null); if (c) lus.push(c); }
+  }
+  const clients = appliquerFusions(lus);
   return { clients: clients.sort((a, b) => String(a.nomRecherche ?? '').localeCompare(String(b.nomRecherche ?? ''))) };
 }
 
@@ -169,6 +184,35 @@ export async function chargerFicheClient(clientId) {
     chargerLignesOuvertes(clientId),
   ]);
   return { client, operations, ventes, encaissements, reclamations, ...ouverts };
+}
+
+/**
+ * D59 — Identifiants des clients fusionnés DANS `clientId` (directement ou en chaîne), lus par `fusionneDans ==` (index automatique d'un champ).
+ * Jamais bloquant : [] si la lecture échoue.
+ */
+export async function chargerSourcesFusion(clientId) {
+  const trouves = [];
+  let courants = [clientId];
+  try {
+    for (let niveau = 0; niveau < 4 && courants.length; niveau += 1) {
+      const lots = await Promise.all(courants.map((id) => repos.clients.list({ where: [['fusionneDans', '==', id]] })));
+      const nouveaux = lots.flat().filter((c) => c.id !== clientId && !trouves.some((x) => x.id === c.id));
+      trouves.push(...nouveaux);
+      courants = nouveaux.map((c) => c.id);
+    }
+  } catch { return []; }
+  return trouves;
+}
+
+/** D59 — Flux d'un client ET de ses clients fusionnés, mêlés par date (un seul flux si aucune fusion). */
+export function fluxClientFusion(col, clientId, sourcesIds = [], options = {}) {
+  return fusionnerFlux([clientId, ...sourcesIds].map((id) => fluxClient(col, id, options)), comparerRecentsDabord);
+}
+
+/** D59 — Total encaissé du client et de ses clients fusionnés (somme exacte). */
+export async function totalEncaisseClientFusion(clientId, sourcesIds = [], du = null) {
+  const r = await Promise.all([clientId, ...sourcesIds].map((id) => totalEncaisseClient(id, du)));
+  return r.reduce((t, x) => ({ ...t, n: (t.n ?? 0) + (x.n ?? 0), montantDzd: (t.montantDzd ?? 0) + (x.montantDzd ?? 0) }), { n: 0, montantDzd: 0 });
 }
 
 /**
@@ -318,6 +362,11 @@ export async function chargerEquipe(mois) {
       const snap = await S.getDoc(S.doc(db, 'paieMois', mois));
       res.paieMois = snap.exists() ? { id: snap.id, ...depuisFirestore(snap.data()) } : null;
     } catch (e) { throw traduireErreur(e); }
+    // Paie figée du mois précédent : porte le reste d'avance à reporter (avanceResteDzd). Absente/illisible → null (rien reporté).
+    try {
+      const prec = await S.getDoc(S.doc(db, 'paieMois', decalerMois(mois, -1)));
+      res.paieMoisPrec = prec.exists() ? { id: prec.id, ...depuisFirestore(prec.data()) } : null;
+    } catch { res.paieMoisPrec = null; }
     // Primes évaluées du mois (§7.20) : lues pour la paie (option « utiliser pour la paie »).
     // Une erreur de lecture (règles pas encore republiées) ne bloque pas la paie : null.
     res.evaluationPrimes = await repos.evaluationsPrimes.get(mois).catch(() => null);

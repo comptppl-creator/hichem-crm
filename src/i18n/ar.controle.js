@@ -1,5 +1,10 @@
 // Textes — contrôle 100 % des sponsors (lot 7).
 export default {
+  'ver.badge.correction': 'طُلب التصحيح',
+  'ver.badge.reverifier': 'تصحيح لإعادة المراقبة',
+  'ver.badge.valide': 'مقبول بعد التصحيح',
+  'ver.critere.statut': 'الحالة',
+  'ver.critere.plateforme': 'المنصة',
   'ctl.titre': 'مراقبة الإعلانات',
   'ctl.bouton': 'مراقبة الإعلانات',
   'ctl.vide': 'لا يوجد إعلان للمراقبة.',

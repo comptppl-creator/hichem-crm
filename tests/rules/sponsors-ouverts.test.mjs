@@ -24,6 +24,8 @@ const sponsorDoc = (uid, cid, over = {}) => ({
   clientId: cid, clientNom: 'Client SO', plateforme: 'meta', comptePubId: null, executePar: 'douaa', enregistrePar: uid,
   debut: J(-5), fin: null, statut: 'actif', paliers: [palier(uid, over.debut ?? J(-5))], tauxAchat: 255, note: '',
   arreteLe: null, arreteJour: null, arreteParUid: null, recapOperationId: null, recap: null, clotureLe: null, clotureParUid: null,
+  // D56 : un sponsor ouvert porte son ciblage attendu — toutes les opérations ci-dessous (palier, clôture…) doivent rester possibles
+  ciblageAttendu: { ageMin: 18, ageMax: 40, genre: 'femmes', placements: ['facebook'] },
   source: 'app', ...meta(uid), ...over,
 });
 const ligneDoc = (uid, sid, cid, jour, over = {}) => ({

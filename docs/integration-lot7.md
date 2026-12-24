@@ -12,11 +12,13 @@ Ces deux champs et la création automatique sont du lot « création auto » ; s
 - `firestore.rules` (à republier) : fonctions `ctlCriteres`, `ctlVerdict`, `ctlMaj` ; mise à jour = `verMaj` (sans `controleur`)
   ou `ctlMaj` ; lecture aussi par le contrôleur désigné ; `valide_apres_correction` compte comme verdict rendu.
 
-## Reste à faire après la publication du lot « création auto »
-- `verCreation` accepte `executant` et `controleur` (≠ exécutant) ; `controleur` = `controleurPourCreation`, contrôleurs du jour lus
-  avec `posteDe` (`core/planning.js`).
-- `core/verification.js` : les états `correction_demandee` et `a_reverifier` sont actifs ; badges et alertes des 7 états.
+## Fait après la publication du lot « création auto » (main 0133c80 fusionné)
+- `core/verification.js` : correction demandée / à revérifier = actifs ; validé après correction = jugé ; badges, détail, alerte.
+- L'assistante garde sa réponse D57 (3 critères) sur les entrées confiées à 'assistant' ; les 5 points sont aussi acceptés.
+
+## Reste à faire quand le planning sera sur main
+- Choisir un contrôleur humain à la création (`controleurPourCreation` avec `posteDe`, `core/planning.js`). En attendant :
+  toujours 'assistant'.
 
 ## Limite
 Les règles imposent contrôleur ≠ exécutant, pas « le contrôleur de la semaine » (calculé par l'application).
-L'assistante doit écrire les 5 points (statut, budget, dates, ciblage, plateforme) sur les demandes qui ont `controleur`.

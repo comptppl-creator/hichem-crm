@@ -37,12 +37,12 @@ test('parcours complet par un collègue jusqu’à « validé après correction 
   await ko(modifier(U.ryma, c.chemin, { etat: 'en_cours', priseEnChargeLe: Date.now() }));
 });
 
-test('l’assistante désignée contrôle avec les 5 points', async () => {
+test('l’assistante contrôle avec les 5 points, et sa réponse D57 à 3 critères reste acceptée', async () => {
   const c = await posee('assistant');
   await ok(agir(c, U.assistant, 'juger', { criteres: OK }));
   const d = await posee('assistant');
   const trois = { budget: { ok: true }, dates: { ok: true }, ciblage: { ok: true } };
-  await ko(modifier(U.assistant, d.chemin, verdict(U.assistant, 'verifie', trois)));
+  await ok(modifier(U.assistant, d.chemin, { etat: 'verifie', verdict: 'ok', criteres: trois, note: '', verifieLe: Date.now(), verifiePar: U.assistant }));
 });
 
 test('l’exécutant ne contrôle jamais, même désigné ; un autre compte non plus', async () => {

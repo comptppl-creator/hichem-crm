@@ -70,3 +70,12 @@ test('demande sans contrôleur (D57) : inchangée, aucune action ici', () => {
   const d = { ...base, controleur: undefined };
   assert.deepEqual(actionsPossibles(d, { uid: 'u_ctl', role: 'assistant' }), []);
 });
+
+test('demandesVerification : les états de correction bloquent une nouvelle demande et ont un badge', async () => {
+  const { etatDemande, badgeDemande } = await import('../../src/core/verification.js');
+  for (const etat of ['correction_demandee', 'a_reverifier']) {
+    assert.equal(etatDemande([{ id: 'ver_ope_1', sponsorId: 'ope_1', etat }], 'ope_1').peutDemander, false);
+  }
+  assert.equal(etatDemande([{ id: 'ver_ope_1', sponsorId: 'ope_1', etat: 'valide_apres_correction' }], 'ope_1').peutDemander, true);
+  for (const etat of ETATS) assert.notEqual(badgeDemande({ etat }).cle, 'aucune', etat);
+});
