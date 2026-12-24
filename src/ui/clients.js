@@ -404,7 +404,7 @@ export async function afficher(conteneur, ctx) {
       } else {
         const tri = etat.tri ?? 'nom';
         etat.absorbes = await etat.ch.chargerAbsorbes();
-        paginateur = creerPaginateur({ flux: etat.ch.fluxClients({ studio: filtre === 'studio', tri, archives: etat.archives }) });
+        paginateur = creerPaginateur({ flux: etat.ch.fluxClients({ studio: filtre === 'studio', tri, archives: etat.archives, absorbes: etat.absorbes }) });
         total = await etat.ch.compterClients({ studio: filtre === 'studio', archives: etat.archives });
         resume = t('clients.resume', { n: total });
       }

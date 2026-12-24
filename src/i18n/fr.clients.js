@@ -354,7 +354,7 @@ export default {
   'so.budget_jour': "Budget quotidien (USD)",
   'so.budget_jour_aide': "Exemple : 10 ou 7,50",
   'so.taux_client': "Taux USD → DZD",
-  'so.taux_client_aide': "Fixé par le responsable.",
+  'so.taux_client_aide': "Proposé automatiquement. Si vous le changez, le responsable le voit.",
   'so.taux_client_aide_admin': "Taux facturé au client pour ce sponsor.",
   'so.taux_dernier': "Dernier taux utilisé pour ce client : le {date}.",
   'so.apercu_vide': "Indiquez le budget par jour pour voir le montant.",

@@ -80,7 +80,10 @@ export async function creerSponsorOuvert(saisie) {
       ...metaCreation(ctx.uid, ctx.now),
     }));
     journaliser(tx, 'sponsor_ouvert.creer', 'sponsorsOuverts', id, {
-      client: client.id, budget: s.budgetUsdCents, taux: s.tauxVente, debut: s.debut, executePar: s.executePar,
+      client: client.id, budget: s.budgetUsdCents, taux: s.tauxVente,
+      // Trace (le journal garde 5 valeurs) : taux proposé automatiquement et taux finalement saisi, quand la personne l'a changé.
+      ...(Number.isFinite(s.tauxPropose) && s.tauxPropose !== s.tauxVente ? { tauxPropose: s.tauxPropose, tauxModifie: true } : {}),
+      debut: s.debut, executePar: s.executePar,
     });
     return true;
   });

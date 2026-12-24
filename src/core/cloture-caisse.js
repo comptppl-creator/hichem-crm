@@ -181,3 +181,12 @@ export function statsHistorique(comptages) {
   const l = liste(comptages).filter((c) => c && Number.isSafeInteger(c.ecartDzd));
   return { nb: l.length, nbEcarts: l.filter((c) => c.ecartDzd !== 0).length, cumulDzd: l.reduce((s, c) => s + c.ecartDzd, 0) };
 }
+
+/** Quota : les appels simultanés d'une même clé partagent une seule lecture. Rien n'est gardé une fois la lecture finie. */
+export function partagerEnCours(lire) {
+  const enCours = new Map();
+  return (cle) => {
+    if (!enCours.has(cle)) enCours.set(cle, Promise.resolve().then(() => lire(cle)).finally(() => enCours.delete(cle)));
+    return enCours.get(cle);
+  };
+}
