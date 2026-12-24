@@ -898,6 +898,20 @@ describe('utilisateurs', () => {
 
 // ---------------------------------------------------------------------------
 describe('chargements et sauvegarde', () => {
+  it('chargerAccueil : lit les débiteurs, les avances et les clients cités, pas les clients à jour (quota Spark)', async () => {
+    await login('admin');
+    const aJour = await client('A jour sans rien');
+    const cite = await client('A jour avec reclamation');
+    await M.ouvrirReclamation({ clientId: cite, motif: 'Essai' });
+    const a = await ch.chargerAccueil(today, 'douaa');
+    const tous = (await ch.chargerClients()).clients;
+    const ids = new Set(a.clients.map((c) => c.id));
+    assert.ok(!ids.has(aJour), 'un client à jour et non cité n’est pas lu');
+    assert.ok(ids.has(cite), 'le client d’une réclamation ouverte est lu (nom affiché)');
+    for (const c of tous.filter((x) => x.soldeDzd !== 0)) {
+      assert.equal(a.clients.find((x) => x.id === c.id)?.soldeDzd, c.soldeDzd, `solde de ${c.nom}`);
+    }
+  });
   it('chargerAccueil / Clients / FicheClient / Periode / Pub / Equipe (admin)', async () => {
     await login('admin');
     const a = await ch.chargerAccueil(today, 'douaa');
