@@ -24,6 +24,7 @@ import { EXECUTANTS } from '../core/constants.js';
 import { formatDzd, lireDzd } from '../core/money.js';
 import { ajouterJours, bornesMois, bornesSemaine, decalerMois, estJour, jourDe, moisDe } from '../core/dates.js';
 import { etatPassation } from '../core/services.js';
+import { rendusParCompte } from '../core/remboursements.js';
 import { indicateurs, performanceMembres } from '../core/operations.js';
 import { calculerPrimes, primeClassique, simulation, tachesParEmploye } from '../core/bonuses.js';
 import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance } from '../core/payroll.js';
@@ -199,17 +200,19 @@ async function ecranService(conteneur, ctx) {
     titre: t('equipe.service.titre'), sousTitre: t('equipe.service.sous_titre'),
     charger: async (d) => {
       const today = ctx.today();
-      const [services, enAttente, clients, comptesPub] = await Promise.all([
+      let rendusLecture = true;      // D61 : lecture des remboursements du jour (jamais avalée : sinon avertissement visible)
+      const [services, enAttente, clients, comptesPub, rendusJour] = await Promise.all([
         d.repos.services.list({ where: [['jour', '>=', ajouterJours(today, -2)]] }),
         d.repos.operations.list({ where: [['statut', '==', 'en_attente']] }),
         d.repos.clients.list().catch(() => []),          // le signalement reste possible sans ces listes
         d.repos.comptesPub.list().catch(() => []),
+        d.repos.remboursements.list({ where: [['date', '==', today]] }).catch(() => { rendusLecture = false; return []; }),
       ]);
       const clientsTries = clients.filter((c) => c.archive !== true)
         .sort((a, b) => String(a.nomRecherche ?? a.nom).localeCompare(String(b.nomRecherche ?? b.nom)));
-      return { services: services.sort((a, b) => parDateDesc(a, b) || String(a.membre).localeCompare(String(b.membre))), enAttente, clients: clientsTries, comptesPub };
+      return { services: services.sort((a, b) => parDateDesc(a, b) || String(a.membre).localeCompare(String(b.membre))), enAttente, clients: clientsTries, comptesPub, rendusJour, rendusLecture };
     },
-    rendre: ({ services, enAttente, clients, comptesPub }, d, recharger) => {
+    rendre: ({ services, enAttente, clients, comptesPub, rendusJour, rendusLecture }, d, recharger) => {
       const today = ctx.today();
       const mien = membreSession ? services.find((s) => s.jour === today && s.membre === membreSession) : null;
       const etat = etatPassation(ctx.now(), ctx.reglages.passation, !!mien);
@@ -257,6 +260,12 @@ async function ecranService(conteneur, ctx) {
       form.el.querySelector('.form-actions').before(blocPlus);
       form.el.addEventListener('submit', () => { if (blocPlus.querySelector('.champ-invalide')) blocPlus.open = true; });
 
+      // D61 : argent rendu aux clients par CE compte aujourd'hui (déjà déduit du théorique de la caisse) ; échec de lecture = avertissement
+      const rendus = rendusParCompte(rendusJour, { uid: ctx.session?.uid, jour: today });
+      const recapRendus = !rendusLecture
+        ? C.el('p', { class: 'texte-erreur', id: 'service-rendus-avert', attrs: { role: 'alert' }, text: t('rb.service_rendus_avert') })
+        : rendus.nb > 0 ? C.el('p', { class: 'texte-discret', id: 'service-rendus', text: t('rb.service_rendus', { n: rendus.nb, total: dzd(rendus.totalDzd) }) }) : null;
+
       // ----- En attente -----
       const attente = C.carte({
         id: 'carte-attente', titre: t('equipe.service.attente_titre'), sousTitre: t('equipe.service.attente_aide'),
@@ -275,7 +284,7 @@ async function ecranService(conteneur, ctx) {
             C.el('p', { class: 'texte-discret', text: t('equipe.service.heure', { heure: formatHeure(ctx.now()) }) })] }),
         attente,
         signalement({ d, ctx, clients, comptesPub }),
-        C.carte({ id: 'carte-rapport', titre: existant ? t('equipe.service.rapport_modifier') : t('equipe.service.rapport_titre'), enfants: [form.el] }),
+        C.carte({ id: 'carte-rapport', titre: existant ? t('equipe.service.rapport_modifier') : t('equipe.service.rapport_titre'), enfants: [recapRendus, form.el].filter(Boolean) }),
         C.carte({ id: 'carte-rapports', titre: t('equipe.service.recents'),
           enfants: [C.liste(lignesRapports, { vide: t('equipe.service.recents_vide'), etiquette: t('equipe.service.recents') })] }),
       ];
@@ -290,6 +299,7 @@ function ligneRapport(s, ctx, d, recharger) {
   const p = s.passation ?? {};
   const textes = [
     t('equipe.service.rapport_detail', { lances: s.nbLances ?? 0, attente: s.nbEnAttenteFin ?? 0 }),
+    s.rendusClients?.nb > 0 ? t('rb.service_rendus_ligne', { n: s.rendusClients.nb, total: dzd(s.rendusClients.totalDzd) }) : null,
     aEcart ? t('equipe.service.ecart', { liquide: ecL === null ? '—' : dzd(ecL), baridimob: ecB === null ? '—' : dzd(ecB) }) : null,
     p.versMembre ? t(p.confirmeeLe ? 'equipe.service.passation_confirmee' : 'equipe.service.passation_attente', { membre: C.libelleExecutant(p.versMembre) }) : null,
   ].filter(Boolean);
@@ -742,6 +752,7 @@ function ficheDe(e, mois, lu, primes, ctx) {
   return fichePaie({
     employeId: e.id, mois, salaireBaseDzd: contrat?.salaireBaseDzd ?? 0, primeEquipeDzd: primes.get(e.id)?.primeDzd ?? 0,
     depenses: lu.depenses, absences: lu.absences, avances: lu.avancesSalaire,
+    avanceReporteeDzd: lu.paieMoisPrec?.lignes?.[e.id]?.avanceResteDzd ?? 0,
   });
 }
 
@@ -823,7 +834,9 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     kv(t('equipe.paie.prime_equipe'), dzd(f.primeEquipeDzd)),
     f.primesManuellesDzd ? kv(t('equipe.paie.primes_manuelles'), dzd(f.primesManuellesDzd)) : null,
     f.joursAbsence ? kv(t('equipe.paie.absences', { n: f.joursAbsence }), `− ${dzd(f.retenueAbsenceDzd)}`) : null,
+    f.avanceReporteeDzd ? kv(t('equipe.paie.avance_reportee'), dzd(f.avanceReporteeDzd), `paie-avance-reportee-${e.id}`) : null,
     f.retenueAvancesDzd ? kv(t('equipe.paie.retenue_avances'), `− ${dzd(f.retenueAvancesDzd)}`) : null,
+    f.avanceResteDzd ? kv(t('equipe.paie.avance_reste'), dzd(f.avanceResteDzd), `paie-avance-reste-${e.id}`) : null,
     kv(t('equipe.paie.brut'), dzd(f.brutDzd)),
     kv(t('equipe.paie.net'), dzd(f.netDzd), `paie-net-${e.id}`),
     kv(t('equipe.paie.paye'), dzd(f.payeDzd), `paie-paye-${e.id}`),

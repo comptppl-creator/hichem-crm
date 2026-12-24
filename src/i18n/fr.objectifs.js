@@ -2,7 +2,7 @@
 export default {
   'objectifs.titre_employe': 'Mes objectifs de la semaine',
   'objectifs.titre_admin': 'Objectifs de la semaine',
-  'objectifs.sous_titre': 'Semaine {semaine} · du lundi {du} au dimanche {au}',
+  'objectifs.sous_titre': 'Semaine {semaine} · du dimanche {du} au samedi {au}',
   'objectifs.global': 'Toute l’équipe',
   'objectifs.par_employe': 'Par employé ({n})',
   'objectifs.vide_admin': 'Aucun objectif fixé cette semaine. Touchez « Régler les objectifs » pour en poser.',

@@ -77,7 +77,7 @@ describe('Réglages (navigateur + émulateurs)', { skip: SAUTER, timeout: 900_00
     await seConnecter(page, 'admin@test.dz');
     await page.getByRole('heading', { level: 1, name: 'Réglages' }).waitFor();
     await page.locator('#reglages-compte').waitFor();
-    assert.equal(await page.locator('[id^="reglages-lien-"]').count(), 18);   // (18 : + « Site de réservation », pont du site §39) (16 avant un lot antérieur : un lien de plus, constaté sans rapport avec la pagination) 11 + Infos légales, Paiements, Messages de relance, Modèles WhatsApp, Alertes clients
+    assert.equal(await page.locator('[id^="reglages-lien-"]').count(), 19);   // (19 : + « Journal des modifications », lot 5) (18 : + « Site de réservation », pont du site §39) (16 avant un lot antérieur : un lien de plus, constaté sans rapport avec la pagination) 11 + Infos légales, Paiements, Messages de relance, Modèles WhatsApp, Alertes clients
     assert.match(await texte(page, '#compte-role'), /Responsable \(admin\)/);
     await controlesMiseEnPage(page);
     await capture(page, 'reglages-01-accueil');

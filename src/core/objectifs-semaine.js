@@ -2,82 +2,44 @@
 // src/core/objectifs-semaine.js — « Objectifs de la semaine » (docs/ARCHITECTURE.md §47, décision D54).
 // Logique pure : aucun DOM, aucun réseau, aucune horloge (les dates sont des arguments), arguments jamais modifiés.
 //
-// Semaine ISO à l'heure d'Alger : du LUNDI au DIMANCHE, identifiant « AAAA-Sww » (ex. « 2026-S52 », année ISO).
+// Semaine à l'heure d'Alger : du DIMANCHE au SAMEDI (définition et identifiant « AAAA-Sww » : core/semaine-dimanche.js).
 // Objectifs = 4 nombres entiers (0 = pas d'objectif), type choisi dans une liste FIXE :
-//   sponsors     sponsors créés (opérations + sponsors ouverts, hors annulés/importés) dans la semaine
+//   sponsors     sponsors créés (opérations + sponsors ouverts, hors annulés / « probleme » (annulés par l'équipe) / importés)
 //   encaisseDzd  paiements encaissés en DA (somme de `montantDzd` des encaissements notés dans la semaine)
 //   relances     relances de paiement tracées (collection `relances`, type « paiement »)
 //   clients      clients contactés (clients distincts ayant une relance tracée, tous types)
 // Deux sortes de documents `objectifsSemaine/…` : GLOBAL (id = semaine, uid null, lisible par l'admin seul : il contient un
 // montant d'argent de la société) et PAR EMPLOYÉ (id = semaine_uid, lisible par cet employé). Aucun lien avec les primes.
 //
-//   semaineIso(jour)                → {id, annee, numero, du, au}  (du = lundi, au = dimanche)
+//   semaineObjectifs(jour)          → {id, annee, numero, du, au}  (du = dimanche, au = samedi)
 //   semaineDeMs(ms)                 → idem, à partir d'un instant (jour d'Alger)
 //   estIdSemaine(id) / bornesDeId(id)
 //   idDocument(semaine, uid)        → 'AAAA-Sww' ou 'AAAA-Sww_uid'
 //   validerObjectifs(brut)          → {ok, valeurs:{sponsors,encaisseDzd,relances,clients}, erreurs}
 //   progression({objectifs, uid, …données, du, au}) → lignes {type, objectif, fait, reste, pct, atteint} (types > 0 seulement)
 // =============================================================================
-import { ajouterJours, jourDe, msDe } from './dates.js';
+import { ajouterJours, msDe } from './dates.js';
 import { ErreurMetier } from './erreurs.js';
+import { semaineDimanche, semaineDeMsDimanche, estIdSemaineDimanche, bornesIdDimanche, idIsoHerite } from './semaine-dimanche.js';
 
 export const TYPES_OBJECTIF = Object.freeze(['sponsors', 'encaisseDzd', 'relances', 'clients']);
 export const PLAFONDS = Object.freeze({ sponsors: 200, encaisseDzd: 100_000_000, relances: 500, clients: 500 });
 /** Au plus 5 chiffres d'objectif sur l'accueil : un type = une ligne, donc 4 lignes au maximum par personne. */
 export const MAX_LIGNES_ACCUEIL = 5;
 
-const RE_ID = /^(\d{4})-S(0[1-9]|[1-4]\d|5[0-3])$/;
-const JOUR_MS = 86_400_000;
 const liste = (v) => (Array.isArray(v) ? v : []);
 const entier = (v) => (Number.isSafeInteger(v) ? v : 0);
 
-/** Jour 'AAAA-MM-JJ' → numéro de jour de la semaine ISO (lundi = 1 … dimanche = 7). */
-function jourSemaine(jour) {
-  const d = new Date(`${jour}T00:00:00Z`);
-  const n = d.getUTCDay();
-  return n === 0 ? 7 : n;
-}
+/** Semaine DIMANCHE → SAMEDI du jour donné : {id, annee, numero, du (dimanche), au (samedi)}. */
+export const semaineObjectifs = semaineDimanche;
+export const semaineDeMs = semaineDeMsDimanche;
+export const estIdSemaine = estIdSemaineDimanche;
+/** {du, au} (dimanche, samedi) d'une semaine « AAAA-Sww » ; lève `valeur_inconnue` si l'identifiant n'existe pas. */
+export const bornesDeId = bornesIdDimanche;
+export { idIsoHerite };
 
-export function semaineIso(jour) {
-  if (typeof jour !== 'string') throw new ErreurMetier('date_invalide', { jour });
-  msDe(jour); // valide le format (lève date_invalide)
-  const lundi = ajouterJours(jour, 1 - jourSemaine(jour));
-  const jeudi = ajouterJours(lundi, 3);                       // le jeudi décide de l'année ISO
-  const annee = Number(jeudi.slice(0, 4));
-  const premierJanvier = `${annee}-01-01`;
-  const jours = Math.round((Date.parse(`${jeudi}T00:00:00Z`) - Date.parse(`${premierJanvier}T00:00:00Z`)) / JOUR_MS);
-  const numero = Math.floor(jours / 7) + 1;
-  return { id: `${annee}-S${String(numero).padStart(2, '0')}`, annee, numero, du: lundi, au: ajouterJours(lundi, 6) };
-}
-
-export function semaineDeMs(ms) {
-  return semaineIso(jourDe(ms));
-}
-
-export function estIdSemaine(id) {
-  if (typeof id !== 'string') return false;
-  const m = RE_ID.exec(id);
-  if (!m) return false;
-  try { return semaineIso(bornesDeIdBrut(id).du).id === id; } catch { return false; }
-}
-
-function bornesDeIdBrut(id) {
-  const m = RE_ID.exec(id);
-  const annee = Number(m[1]);
-  const numero = Number(m[2]);
-  const lundi1 = semaineIso(`${annee}-01-04`).du;            // le 4 janvier est toujours dans la semaine 1
-  const du = ajouterJours(lundi1, (numero - 1) * 7);
-  return { du, au: ajouterJours(du, 6) };
-}
-
-/** {du, au} (lundi, dimanche) d'une semaine « AAAA-Sww » ; lève `valeur_inconnue` si l'identifiant n'existe pas. */
-export function bornesDeId(id) {
-  if (!estIdSemaine(id)) throw new ErreurMetier('valeur_inconnue', { champ: 'semaine' });
-  return bornesDeIdBrut(id);
-}
-
-export const semainePrecedente = (id) => semaineIso(ajouterJours(bornesDeId(id).du, -7));
-export const semaineSuivante = (id) => semaineIso(ajouterJours(bornesDeId(id).du, 7));
+export const semainePrecedente = (id) => semaineDimanche(ajouterJours(bornesDeId(id).du, -7));
+export const semaineSuivante = (id) => semaineDimanche(ajouterJours(bornesDeId(id).du, 7));
 
 export function idDocument(semaine, uid = null) {
   if (!estIdSemaine(semaine)) throw new ErreurMetier('valeur_inconnue', { champ: 'semaine' });
@@ -142,7 +104,7 @@ export function realise({ uid = null, du, au, operations = [], sponsorsOuverts =
   const fin = msDe(ajouterJours(au, 1));
   const siens = (x, champ) => (uid === null || x?.[champ] === uid);
   const dansSemaine = (x) => { const m = instant(x?.createdAt); return m !== null && m >= debut && m < fin; };
-  const creeCompte = (x) => x && x.source !== 'import' && x.statut !== 'annule' && dansSemaine(x) && siens(x, 'createdBy');
+  const creeCompte = (x) => x && x.source !== 'import' && x.statut !== 'annule' && x.statut !== 'probleme' && dansSemaine(x) && siens(x, 'createdBy');
   const sponsors = liste(operations).filter(creeCompte).length + liste(sponsorsOuverts).filter(creeCompte).length;
   const encaisseDzd = liste(encaissements)
     .filter((e) => e && e.source !== 'import' && typeof e.date === 'string' && e.date >= du && e.date <= au && siens(e, 'createdBy'))

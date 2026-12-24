@@ -217,7 +217,9 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
     taches.push(M.chargerCreancesFin(r.au, today).then((x) => { d.creancesBase = x; }, () => { d.creancesBase = null; }));
   }
   if (sous === 'caisses') {
-    taches.push(M.repos.journal.list({ orderBy: [['ts', 'desc']], limit: 25 }).then((x) => { d.journal = x; }));
+    // >>> LOT 5 : les entrées « valeurs » ont leur propre écran (Réglages › Journal des modifications)
+    taches.push(M.repos.journal.list({ orderBy: [['ts', 'desc']], limit: 80 }).then((x) => { d.journal = x.filter((j) => j.action !== 'valeurs').slice(0, 25); }));
+    // <<< LOT 5
   }
   await Promise.all(taches);
   return d;
@@ -515,7 +517,8 @@ function formulaireDepense(R) {
 }
 
 async function annulerDepense(R, x) {
-  const ok = await R.ctx.confirmer(t('argent.depenses.annuler_confirmer', { libelle: x.libelle || libCategorie(x.categorie), montant: iso(formatDzd(x.montantDzd)) }),
+  const cle = x.categorie === 'avance_salaire' && x.avanceId ? 'argent.depenses.annuler_avance_confirmer' : 'argent.depenses.annuler_confirmer';
+  const ok = await R.ctx.confirmer(t(cle, { libelle: x.libelle || libCategorie(x.categorie), montant: iso(formatDzd(x.montantDzd)) }),
     { titre: t('argent.annuler'), ok: t('argent.annuler_oui'), annuler: t('argent.garder'), danger: true });
   if (!ok) return;
   try {

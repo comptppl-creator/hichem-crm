@@ -53,6 +53,7 @@ export async function afficher(conteneur, ctx) {
     const m = await import('./clients-rentables.js');
     return m.afficher(conteneur, ctx);
   }
+  if (ctx.route?.params?.vue === 'doublons') return (await import('./clients-doublons.js')).afficher(conteneur, ctx);
   if (ctx.route?.params?.vue === 'studio') return (await import('./clients-studio.js')).afficher(conteneur, ctx);
   let actif = true;
   const etat = {
@@ -119,7 +120,8 @@ export async function afficher(conteneur, ctx) {
       actions: [
         C.lienBouton({ libelle: t('clients.studio_bouton'), lien: '#/clients?vue=studio', variante: 'secondaire', id: 'btn-studio' }),
         C.lienBouton({ libelle: t('histo.bouton'), lien: '#/clients?vue=historique', variante: 'discret', id: 'btn-historique' }),
-        ...(ctx.estAdmin ? [C.lienBouton({ libelle: t('rent.bouton'), lien: '#/clients?vue=rentables', variante: 'discret', id: 'btn-rentables' })] : []),
+        ...(ctx.estAdmin ? [C.lienBouton({ libelle: t('rent.bouton'), lien: '#/clients?vue=rentables', variante: 'discret', id: 'btn-rentables' }),
+          C.lienBouton({ libelle: t('fusion.bouton'), lien: '#/clients?vue=doublons', variante: 'discret', id: 'btn-doublons' })] : []),
         C.lienBouton({ libelle: t('clients.offres'), lien: '#/clients?vue=offres', variante: 'discret', id: 'btn-offres' }),
       ],
     });
@@ -172,6 +174,7 @@ export async function afficher(conteneur, ctx) {
   }
 
   async function reactiver(c) {
+    if (c.fusionneDans) { ctx.toast(t('fusion.reactiver_impossible'), 'alerte'); return; }       // D59 : un client fusionné se défusionne, il ne se « réactive » pas
     try {
       await etat.metier.modifierClient(c.id, { archive: false });
       c.archive = false;
@@ -289,7 +292,7 @@ export async function afficher(conteneur, ctx) {
   function ligne(c) {
     const s = entier(c.soldeDzd);
     const detail = [
-      c.archive ? t('clients.archive_badge') : null,
+      c.fusionneDans ? t('fusion.archive_badge') : (c.archive ? t('clients.archive_badge') : null),
       c.studio ? t('clients.studio') : null,
       c.telephone || null,
       c.promesse && c.promesse.date ? t('clients.promesse_court', { montant: C.isoler(formatDzd(entier(c.promesse.montantDzd))), date: C.varsLisibles({ date: c.promesse.date }).date }) : null,

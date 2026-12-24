@@ -31,8 +31,11 @@ import { validerReglages, validerUtilisateur } from '../core/validation.js';
 import { cleMessage, bloquer } from './mot-de-passe-oublie.js';
 import { nouvelId } from '../core/ids.js';
 import { ECRANS_SECTIONS } from './reglages-sections.js';
+// >>> LOT 5 : journal des modifications
+import { ecranJournal } from './journal-modifs.js';
+// <<< LOT 5
 
-const ADMIN_SOUS = new Set(['taux', 'entreprise', 'budgets', 'passation', 'caisses', 'primes', 'utilisateurs', 'membres', 'sauvegarde', 'import', 'controle', ...Object.keys(ECRANS_SECTIONS)]);
+const ADMIN_SOUS = new Set(['taux', 'entreprise', 'budgets', 'passation', 'caisses', 'primes', 'utilisateurs', 'membres', 'sauvegarde', 'import', 'controle', 'journal' /* LOT 5 */, ...Object.keys(ECRANS_SECTIONS)]);
 
 // -----------------------------------------------------------------------------
 // Aides
@@ -125,6 +128,7 @@ const ECRANS = {
   taux: ecranTaux, entreprise: ecranEntreprise, budgets: ecranBudgets, passation: ecranPassation, caisses: ecranCaisses, primes: ecranPrimes,
   utilisateurs: ecranUtilisateurs, membres: ecranMembres, sauvegarde: ecranSauvegarde, import: ecranImport, controle: ecranControle,
   ...ECRANS_SECTIONS,
+  journal: ecranJournal,   // LOT 5
 };
 
 export async function afficher(conteneur, ctx) {
@@ -164,7 +168,7 @@ async function ecranAccueil(conteneur, ctx) {
     ['argent', [['taux', 'reglages.taux'], ['budgets', 'reglages.budgets'], ['caisses', 'reglages.caisses']]],
     ['clients', [['relances', 'reglages.relances'], ['modeles_wa', 'reglages.modeles_wa'], ['assistant', 'reglages.assistant'], ['alertes', 'reglages.alertes'], ['site_studio', 'reglages.site_studio']]],
     ['equipe', [['passation', 'reglages.passation'], ['primes', 'reglages.primes'], ['utilisateurs', 'reglages.users'], ['membres', 'reglages.membres']]],
-    ['donnees', [['sauvegarde', 'reglages.sauvegarde'], ['import', 'import'], ['controle', 'reglages.controle']]],
+    ['donnees', [['sauvegarde', 'reglages.sauvegarde'], ['import', 'import'], ['controle', 'reglages.controle'], ['journal', 'reglages.journal'] /* LOT 5 */]],
   ];
   C.vider(conteneur).append(
     C.titreEcran(t('menu.reglages'), { sousTitre: ctx.estAdmin ? t('reglages.sous_titre') : t('reglages.sous_titre_equipe') }),

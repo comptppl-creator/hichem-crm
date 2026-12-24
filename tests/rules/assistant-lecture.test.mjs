@@ -49,8 +49,8 @@ const COLLECTIONS = [
   ['objectifsSemaine', '2027-S01', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   // D55 : clôture de caisse — l'équipe lit (get) seulement SES comptages (id absent permis) ; ici le document semé a un autre uid.
   ['comptagesCaisse', '2027-01-01_16h', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
-  // D51 : avances rendues aux clients — lues par l'admin et l'assistant ; l'équipe ne voit rien (écriture : remboursements.test.mjs).
-  ['remboursements', 'rm1', A],
+  // D51/D61 : avances rendues aux clients — lues par l'équipe, l'admin et l'assistant (écriture : remboursements.test.mjs).
+  ['remboursements', 'rm1', E],
   ['propositionsAssistant', 'pa_x1', A],
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],
