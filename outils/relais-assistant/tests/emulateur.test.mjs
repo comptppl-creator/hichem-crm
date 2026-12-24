@@ -74,7 +74,11 @@ async function jusqua(condition, quoi) {
 }
 const CHEMIN = 'demandesVerification/ver_ope_1';
 const etatEst = (etat, chemin = CHEMIN) => jusqua(async () => { const d = await lire(chemin); return d?.etat === etat && d; }, etat);
-const lancer = async (options = {}) => { relais = await demarrerRelais({ db, uid, config, journal, dossier, ...options }); };
+// « client hors ligne » juste après une coupure : en vrai, demarrer.bat relance le relais ; ici on réessaie le démarrage.
+const lancer = (options = {}) => jusqua(async () => {
+  try { relais = await demarrerRelais({ db, uid, config, journal, dossier, ...options }); return true; }
+  catch (e) { if (e.code === 'unavailable') return false; throw e; }
+}, 'démarrage du relais');
 
 test('une demande en attente reçoit un verdict « vérifié » (règles réelles respectées)', async () => {
   await vider(); jouer();
