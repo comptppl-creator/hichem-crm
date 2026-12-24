@@ -358,7 +358,7 @@ async function cloturerUn(sponsor, ctx) {
         if (snap.exists()) lignes.push(versDoc(snap));
       }
       const client = await lireClient(tx, sp.clientId);
-      const r = SO.recapCloture({ ...sp, clientNom: client.nom ?? sp.clientNom }, lignes, { depuis, today: ctx.today, now: ctx.now });
+      const r = SO.recapCloture({ ...sp, clientNom: client.nom ?? sp.clientNom }, lignes, { depuis, verrou: reglages.verrouCompta ?? null, today: ctx.today, now: ctx.now });
       recap = r.recap;
       if (r.saisieOperation) {
         const { id: _id, ...saisie } = r.saisieOperation;
@@ -384,6 +384,8 @@ async function cloturerUn(sponsor, ctx) {
 /** Clôture les sponsors arrêtés dont le délai est écoulé. {clotures, suspendus: [{id, code}]}. */
 export async function cloturerDus({ sponsorId = null } = {}) {
   const ctx = contexte();
+  // La clôture écrit l'opération récapitulative : réservée à l'admin (règles). L'équipe n'essaie pas.
+  if (!ctx.s.estAdmin) return { clotures: 0, suspendus: [] };
   const reglages = await reglagesCourants();
   const sponsors = sponsorId
     ? [await repos.sponsorsOuverts.get(sponsorId)].filter(Boolean)

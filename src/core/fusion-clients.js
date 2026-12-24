@@ -68,6 +68,21 @@ export function rattacher(lignes, aliases) {
   });
 }
 
+/**
+ * Données complètes de la fiche PRINCIPALE (reçu, relevé) : ses documents et ceux de ses clients fusionnés, rattachés à elle
+ * (`clientId` réécrit en mémoire seulement), ouvertures additionnées. `fiches` = [fiche de la cible, …fiches des sources] ;
+ * `remboursements` = ceux de la cible et des sources.
+ */
+export function ficheUnifiee(client, sources, fiches, remboursements = []) {
+  const alias = new Map(liste(sources).map((c) => [c.id, client.id]));
+  const reunir = (col) => rattacher(liste(fiches).flatMap((f) => liste(f?.[col])), alias);
+  return {
+    client: { ...client, soldeOuvertureDzd: [client, ...liste(sources)].reduce((t, c) => t + entier(c.soldeOuvertureDzd), 0) },
+    operations: reunir('operations'), ventes: reunir('ventes'), encaissements: reunir('encaissements'),
+    lignesOuvertes: reunir('lignesOuvertes'), remboursements: rattacher(remboursements, alias),
+  };
+}
+
 // -- Soldes -------------------------------------------------------------------------------------------------------------
 /**
  * Soldes AVEC fusion : Map idClient → solde (entier). Calcul brut par `soldesClients` (comme avant), puis le solde de chaque client

@@ -128,6 +128,7 @@ export async function afficher(conteneur, ctx) {
     actions: [
       C.lienBouton({ libelle: t('suivi.bouton_paiements'), lien: '#/argent/paiements', variante: 'secondaire', id: 'lien-suivi-paiements' }),
       admin ? C.lienBouton({ libelle: t('suivi.bouton_frais'), lien: '#/argent/frais', variante: 'secondaire', id: 'lien-suivi-frais' }) : null,
+      admin ? C.lienBouton({ libelle: t('cm.lien'), lien: '#/cloture', variante: 'secondaire', id: 'lien-cloture' }) : null,   // LOT4
       C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: recharger, id: 'btn-actualiser' })].filter(Boolean),
   });
 
@@ -200,6 +201,9 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
     // existante, sans nouvel index) ; ceux des autres ne sont jamais gardés en mémoire de l'écran.
     taches.push(M.repos.encaissements.list({ where: [['date', '>=', debutChargementEncaisse(today)]] })
       .then((x) => { d.periode = { encaissements: encaissementsDe(x, uid) }; }));
+    // Remboursements (déduits de « Mon encaissé ») : un échec de lecture est signalé à l'écran, jamais avalé en silence.
+    if (!admin) taches.push(M.repos.remboursements.list({ where: [['date', '>=', debutChargementEncaisse(today)]] })
+      .then((x) => { d.remboursements = x; }, () => { d.remboursements = null; }));
   }
   if (sous === 'recus') taches.push(M.chargerClients().then((x) => { d.clients = x.clients; }));
   if (sous === 'depenses') {
@@ -316,12 +320,16 @@ function ongletMonEncaisse(R) {
   const zoneTotaux = C.el('div', { id: 'mon-enc-totaux' });
   const liste = listePaginee({ id: 'mon-enc', etiquette: t('argent.moi.liste'),
     vide: C.etatVide({ titre: t('argent.moi.vide'), texte: t('argent.moi.vide_texte'), icone: 'vide' }),
-    rendreLigne: (e) => C.ligneCliquable({
+    rendreLigne: (e) => (e.rendu ? C.ligneCliquable({
+      id: `rmb-${e.id}`,
+      titre: e.clientNom || t('commun.aucun'),
+      detail: [formatDate(e.date), libCaisse(e.caisse), t('argent.moi.rendu'), e.motif || null].filter(Boolean).join(' · '),
+      badge: C.badge(`−${formatDzd(e.montantDzd)}`, 'alerte') }) : C.ligneCliquable({
       id: `enc-${e.id}`,
       titre: e.clientNom || t('commun.aucun'),
       detail: [formatDate(e.date), libCaisse(e.caisse), e.caisse === 'usdt' ? iso(formatUsd(e.montantUsdCents)) : null,
         e.operationId ? t('argent.recus.avec_sponsoring') : null, e.note || null].filter(Boolean).join(' · '),
-      badge: C.badge(formatDzd(e.montantDzd), 'bon') }) });
+      badge: C.badge(formatDzd(e.montantDzd), 'bon') })) });
   const boutons = PERIODES_ENCAISSE.map((p) => C.bouton({ libelle: t(`argent.moi.periode.${p}`), variante: 'secondaire', plein: true,
     id: `mon-enc-periode-${p}`, onClick: () => { periode = p; maj(); } }));
   const maj = () => {
@@ -331,10 +339,10 @@ function ongletMonEncaisse(R) {
       b.classList.toggle('btn-principal', oui);
       b.classList.toggle('btn-secondaire', !oui);
     }
-    const r = monEncaisse(mes, { uid: R.uid, ...bornesPeriodeEncaisse(periode, today) });
+    const r = monEncaisse(mes, { uid: R.uid, ...bornesPeriodeEncaisse(periode, today), remboursements: d.remboursements ?? [] });
     C.vider(zoneTotaux).append(C.grilleChiffres([
       C.grosChiffre({ id: 'mon-enc-total', libelle: t('argent.moi.total'), valeur: formatDzd(r.totalDzd), ton: 'bon', large: true,
-        detail: t('argent.recus.nombre', { n: r.n }) }),
+        detail: [t('argent.recus.nombre', { n: r.n }), r.renduDzd ? t('argent.moi.rendu_total', { montant: iso(formatDzd(r.renduDzd)) }) : null].filter(Boolean).join(' · ') }),
       ...r.parMode.map((m) => C.grosChiffre({ id: `mon-enc-${m.caisse}`, libelle: libCaisse(m.caisse),
         valeur: m.caisse === 'usdt' ? formatUsd(m.totalUsdCents) : formatDzd(m.totalDzd),
         detail: m.caisse === 'usdt' ? `${iso(formatDzd(m.totalDzd))} · ${t('argent.recus.nombre', { n: m.n })}` : t('argent.recus.nombre', { n: m.n }) })),
@@ -346,7 +354,8 @@ function ongletMonEncaisse(R) {
     C.carte({ id: 'mon-encaisse', titre: t('argent.moi.titre'), sousTitre: t('argent.moi.aide'), enfants: [
       C.el('div', { attrs: { role: 'group', style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px' },
         aria: { label: t('argent.moi.periode') } }, boutons),
-      zoneTotaux] }),
+      d.remboursements === null ? C.el('p', { class: 'texte-discret', id: 'mon-enc-avert', attrs: { role: 'alert' }, text: t('rb.avert_lecture') }) : null,
+      zoneTotaux].filter(Boolean) }),
     formulaireRecu(R).el,
     C.carte({ titre: t('argent.moi.liste'), enfants: [liste.el] }));
 }
@@ -907,8 +916,8 @@ function detailsCaisses(R, depuis) {
     return C.blocDetails(t('argent.livre.caisse', { caisse: libCaisse(c) }), [
       C.liste(l.map((x) => C.ligneCliquable({
         titre: [t(`argent.livre.type.${x.type}`), x.libelle].filter(Boolean).join(' · '),
-        detail: [formatDate(x.date), x.entree > 0 ? `+${iso(fmt(c, x.entree))}` : `−${iso(fmt(c, x.sortie))}`].join(' · '),
-        ton: x.entree > 0 ? 'bon' : 'alerte',
+        detail: [formatDate(x.date), x.entree - x.sortie > 0 ? `+${iso(fmt(c, x.entree - x.sortie))}` : `−${iso(fmt(c, x.sortie - x.entree))}`].join(' · '),   // LOT4
+        ton: x.entree - x.sortie > 0 ? 'bon' : 'alerte',
         badge: C.badge(fmt(c, x.solde), x.solde < 0 ? 'danger' : 'neutre'),
       })), { etiquette: t('argent.livre.caisse', { caisse: libCaisse(c) }), vide: C.etatVide({ titre: t('argent.livre.vide'), icone: 'vide' }) }),
     ]);

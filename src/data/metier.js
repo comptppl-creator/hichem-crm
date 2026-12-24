@@ -24,6 +24,7 @@
 //  - journaliser(tx, action, col, refId, details) : `tx` en 1er argument (transaction
 //    ou lot), pour ne rien garder en état global.
 // =============================================================================
+import { noterSaisie } from './activite.js';
 import { db } from './firebase.js';
 // >>> LOT 5 : journal des modifications
 import { transactionSuivie, consignerEcritures } from './journal-modifs.js';
@@ -43,7 +44,7 @@ import {
   validerClient, validerOperation, validerEncaissement, validerVente, validerDepense, validerAchatUsd,
   validerMouvementCaisse, validerService, validerReclamation,
 } from '../core/validation.js';
-import { nouveauSolde, soldesClients } from '../core/debts.js';
+import { nouveauSolde, soldeClient, soldesClients } from '../core/debts.js';
 import {
   validerRemboursement, validerAnnulation, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde, rendusParCompte,
 } from '../core/remboursements.js';
@@ -116,6 +117,8 @@ export async function lireReglagesTx(tx) {
   return fusionnerReglages(snap.exists() ? depuisFirestore(snap.data()) : null);
 }
 const depuisDe = (reglages) => reglages?.caisses?.depuis ?? null;
+// LOT4 — premier jour où l'on peut écrire : départ des caisses ou verrou de clôture (depuisDe reste pour les soldes).
+import { depuisEcriture } from '../core/cloture-mois.js';
 
 function resume(details) {
   const sortie = {};
@@ -128,6 +131,7 @@ function resume(details) {
 /** Ajoute la ligne de journal à la transaction (ou au lot) `tx`. */
 export function journaliser(tx, action, col, refId, details = {}) {
   const s = sessionRequise();
+  noterSaisie(action);
   tx.set(ref('journal', nouvelId('jrn')), versFirestore({
     ts: Date.now(), uid: s.uid, action, col, refId, details: resume(details),
   }));
@@ -352,7 +356,7 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
     if ((await tx.get(opRef)).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const reglages = await lireReglagesTx(tx);
-    const depuis = depuisDe(reglages);
+    const depuis = depuisEcriture(reglages);
 
     const { id: _i, paiement: _p, pageFacultative, ...base } = saisie ?? {};
     const pageId = pageDuSponsor(client, base.pageId, { facultatif: pageFacultative === true });      // D45
@@ -389,7 +393,7 @@ export async function changerStatut(opId, vers, params = {}) {
       ...params, uid: ctx.uid, now: ctx.now, membreConnecte: ctx.s.membre ?? null,
     });
     if (vers === 'lance') {
-      const depuis = depuisDe(await lireReglagesTx(tx));
+      const depuis = depuisEcriture(await lireReglagesTx(tx));
       if (depuis && patch.jourExecution < depuis) {
         throw new ErreurMetier('date_verrouillee', { champ: 'dateExecution' });
       }
@@ -519,7 +523,7 @@ export async function enregistrerEncaissement(saisie) {
   return transaction(async (tx) => {
     if ((await tx.get(ref('encaissements', id))).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const e = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerEncaissement(e, { depuis }));
     // D45 : affectation à une page FACULTATIVE ; si elle est donnée, elle doit appartenir à la fiche du client
@@ -570,7 +574,7 @@ export async function enregistrerVente(saisie, { paiement = null } = {}) {
   return transaction(async (tx) => {
     if ((await tx.get(ref('ventes', id))).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const v = { ...saisie, date: saisie?.date ?? ctx.today };
     delete v.id;
     exiger(validerVente({ ...v, paiement: paiement ?? undefined }, { depuis }));
@@ -629,7 +633,7 @@ export async function enregistrerDepense(saisie) {
   const id = idChoisi(saisie?.id, 'dep');
   return transaction(async (tx) => {
     if ((await tx.get(ref('depenses', id))).exists()) return id;
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const d = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerDepense(d, { depuis, estAdmin: ctx.s.estAdmin }));
     tx.set(ref('depenses', id), versFirestore(documentDepense(d, ctx)));
@@ -664,7 +668,7 @@ export async function genererChargesFixes(mois) {
   if (!estMois(mois)) throw new ErreurMetier('mois_invalide', { champ: 'mois' });
   const charges = await repos.chargesFixes.list();
   return transaction(async (tx) => {
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const existantes = [];
     for (const c of charges) {
       const id = `cf_${c.id}_${mois}`;
@@ -686,7 +690,7 @@ export async function enregistrerAchatUsd(saisie) {
   const id = idChoisi(saisie?.id, 'ach');
   return transaction(async (tx) => {
     if ((await tx.get(ref('achatsUsd', id))).exists()) return id;
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const a = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerAchatUsd(a, { depuis }));
     // Lot 35 : un total payé réel (déjà contrôlé cohérent par validerAchatUsd) prime sur usd × taux arrondi.
@@ -717,7 +721,7 @@ export async function enregistrerMouvementCaisse(saisie) {
   const id = idChoisi(saisie?.id, 'mvt');
   return transaction(async (tx) => {
     if ((await tx.get(ref('mouvementsCaisse', id))).exists()) return id;
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const m = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerMouvementCaisse(m, { depuis }));
     const doc = m.type === 'ajustement'
@@ -732,6 +736,19 @@ export async function enregistrerMouvementCaisse(saisie) {
 // ---------------------------------------------------------------------------
 // Remboursement d'une avance client (admin et équipe, D51 / §44 / D61) : écriture APPEND-ONLY, jamais supprimée ni modifiée.
 // ---------------------------------------------------------------------------
+async function avanceCalculee(clientId) {
+  try {
+    const filtre = { where: [['clientId', '==', clientId]] };
+    const [client, operations, ventes, encaissements, { lignesOuvertes }, remboursements] = await Promise.all([
+      repos.clients.get(clientId), repos.operations.list(filtre), repos.ventes.list(filtre), repos.encaissements.list(filtre),
+      chargerLignesOuvertes(clientId), repos.remboursements.list(filtre),
+    ]);
+    return client ? Math.max(0, -soldeClient(client, operations, ventes, encaissements, lignesOuvertes, remboursements)) : 0;
+  } catch (e) {
+    throw traduireErreur(e);
+  }
+}
+
 /**
  * « Rendre l'avance » (admin ou équipe) : écrit `remboursements/{id}`, fait REMONTER le solde du client (son avance diminue) et journalise,
  * dans UNE transaction. Refuse un montant supérieur à l'avance relue DANS la transaction. L'avertissement « la caisse
@@ -740,12 +757,15 @@ export async function enregistrerMouvementCaisse(saisie) {
 export async function enregistrerRemboursement(saisie) {
   const ctx = contexte();   // D61 : admin ET équipe (l'annulation, elle, reste admin seul) ; l'équipe doit écrire un motif
   const id = idChoisi(saisie?.id, 'rmb');
+  // Le solde en cache n'est pas une preuve : l'avance à rendre est recalculée à partir des écritures du client.
+  const avance = saisie?.clientId ? await avanceCalculee(saisie.clientId) : 0;
   return transaction(async (tx) => {
     if ((await tx.get(ref('remboursements', id))).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerRemboursement(r, { client, depuis, motifRequis: !ctx.s.estAdmin }));
+    if (r.montantDzd > avance) throw new ErreurMetier('trop_grand', { champ: 'montantDzd', raison: 'solde_a_reparer' });
     const doc = documentRemboursement({ client, saisie: r });
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);
@@ -767,7 +787,7 @@ export async function annulerRemboursement(remboursementId, { date, motif, id: i
     const original = await lireDoc(tx, 'remboursements', remboursementId, new ErreurMetier('inconnue', { col: 'remboursements', id: remboursementId }));
     if ((await tx.get(ref('remboursements', id))).exists()) throw new ErreurMetier('doublon', { champ: 'annuleId' });
     const client = await lireClient(tx, original.clientId);
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const a = { date: date ?? ctx.today, motif };
     exiger(validerAnnulation(a, { original, depuis }));
     const doc = documentAnnulation({ original, saisie: a });
@@ -804,7 +824,7 @@ export async function payerSalaire(saisie) {
   const id = idChoisi(saisie?.id, 'dep');
   return transaction(async (tx) => {
     if ((await tx.get(ref('depenses', id))).exists()) return id;
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const d = {
       date: date ?? ctx.today, categorie, libelle: libelle ?? `${categorie} ${periode}`, caisse, montantDzd,
       montantUsdCents, employeId, periode, note: saisie.note ?? '',
@@ -824,7 +844,7 @@ export async function creerAvance({ employeId, montantDzd, mois, debut, caisse, 
   const idDep = nouvelId('dep');
   return transaction(async (tx) => {
     if ((await tx.get(ref('avancesSalaire', id))).exists()) return id;
-    const depuis = depuisDe(await lireReglagesTx(tx));
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
     const d = {
       date: date ?? ctx.today, categorie: 'avance_salaire', libelle: 'Avance sur salaire', caisse, montantDzd,
       montantUsdCents, employeId, periode: debut, avanceId: id, note: '',

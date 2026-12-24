@@ -30,12 +30,13 @@ jobs:
       PROJET: new-crm-2027
       PHRASE: ${{ inputs.phrase }}
       COLLECTIONS: >-
-        absences achatsUsd alertes auditAssistant avancesSalaire bilansJour campagnesPub chargesFixes
+        absences achatsUsd activiteJour alertes auditAssistant avancesSalaire bilansJour campagnesPub chargesFixes
         clients compteursAssistant conges contratsPaie demandesActualisation depenses dossiersRh
         encaissements evaluationsPrimes imports journal lignesSponsorOuvert mouvementsCaisse
         observationsPub operations paieAssistant paieMois pixels propositionsAssistant pubPaiements
         rdvStudio rdvStudioJours reclamations relances services shootingsStudio sponsorsOuverts
-        tachesPerf trackingLiens trackingPublic ventes
+        tachesPerf trackingLiens trackingPublic ventes remboursements comptagesCaisse objectifsSemaine
+        demandesVerification cloturesMois cloturesMoisPrive
     steps:
       - name: Vérifier la phrase de confirmation
         run: |
