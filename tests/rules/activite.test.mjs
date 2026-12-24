@@ -1,4 +1,4 @@
-// Règles activiteJour (§50) : chacun écrit SEULEMENT ses compteurs du jour, qui ne peuvent que monter, avec des bornes ;
+// Règles activiteJour (§52) : chacun écrit SEULEMENT ses compteurs du jour, qui ne peuvent que monter, avec des bornes ;
 // lecture : soi (get), admin et assistant ; jamais de suppression.
 import { test } from 'node:test';
 import { env, U, ROLES, ROLE_UID, ok, ko, seed, creer, modifier, lire, supprimer, db, getDocs, collection, query, where, TODAY } from './helpers.mjs';

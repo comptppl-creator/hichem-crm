@@ -1,5 +1,5 @@
 // =============================================================================
-// src/core/activite.js — Compteurs d'activité LÉGERS par employé (ARCHITECTURE §50). Logique pure.
+// src/core/activite.js — Compteurs d'activité LÉGERS par employé (ARCHITECTURE §52). Logique pure.
 //
 // Un document `activiteJour/{uid}_{AAAA-MM-JJ}` : {uid, jour, premiereLe, derniereLe, actifMin, saisies}. Aucun nom, aucune
 // page visitée, aucune frappe : seulement la première et la dernière activité, le temps actif et le nombre de saisies.

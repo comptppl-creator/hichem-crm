@@ -1,5 +1,5 @@
 // =============================================================================
-// src/data/activite.js — Compteurs d'activité légers (ARCHITECTURE §50). Jamais bloquant : une panne est ignorée en silence.
+// src/data/activite.js — Compteurs d'activité légers (ARCHITECTURE §52). Jamais bloquant : une panne est ignorée en silence.
 //
 // demarrerSuivi({ document })  → arrêter()   (rôle « equipe » seulement ; écoute les clics et les touches, sans rien lire d'eux)
 // noterSaisie(action)          → une saisie de plus (appelé par le journal des actions ; les générations automatiques ne comptent pas)

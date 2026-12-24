@@ -1,4 +1,7 @@
 // Lecture/écriture de settings/general (§8.7).
+// >>> LOT 5 : journal des modifications
+import { transactionSuivie } from './journal-modifs.js';
+// <<< LOT 5
 import { db } from './firebase.js';
 import * as S from './sdk.js';
 import { DEFAUTS_REGLAGES, fusionnerReglages } from '../core/constants.js';
@@ -26,7 +29,7 @@ export async function ecrireReglages(patch) {
   const s = sessionRequise();
   const now = Date.now();
   try {
-    await S.runTransaction(db, async (tx) => {
+    await transactionSuivie(async (tx) => {   // LOT 5 : + journal
       const snap = await tx.get(ref());
       const courant = snap.exists() ? depuisFirestore(snap.data()) : null;
       const fusion = fusionnerReglages(fusionProfonde(courant ?? {}, patch ?? {}));

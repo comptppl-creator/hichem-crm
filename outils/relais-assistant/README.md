@@ -28,11 +28,9 @@ Il utilise ton abonnement Claude. Aucune clé API, aucun service en plus. Si le 
 cd $HOME
 git clone https://github.com/comptppl-creator/hichem-crm
 cd hichem-crm
-git switch claude/relais-pc
 cd outils\relais-assistant
 npm install
 ```
-(Si le relais est déjà dans la version principale, saute la ligne `git switch`.)
 
 **5. Remplir tes réglages**
 ```

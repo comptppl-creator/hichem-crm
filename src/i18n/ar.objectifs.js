@@ -2,7 +2,7 @@
 export default {
   'objectifs.titre_employe': 'أهدافي لهذا الأسبوع',
   'objectifs.titre_admin': 'أهداف الأسبوع',
-  'objectifs.sous_titre': 'الأسبوع {semaine} · من الاثنين {du} إلى الأحد {au}',
+  'objectifs.sous_titre': 'الأسبوع {semaine} · من الأحد {du} إلى السبت {au}',
   'objectifs.global': 'كل الفريق',
   'objectifs.par_employe': 'حسب الموظف ({n})',
   'objectifs.vide_admin': 'لا يوجد هدف لهذا الأسبوع. اضغط «ضبط الأهداف» لوضع أهداف.',

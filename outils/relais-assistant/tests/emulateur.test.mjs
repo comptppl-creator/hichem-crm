@@ -147,3 +147,12 @@ test('un compte qui n\'est pas l\'assistant est refusé', async () => {
   await assert.rejects(demarrerRelais({ db, uid, config, journal, dossier }), /assistant/);
   await semer(`users/${uid}`, { role: 'assistant', actif: true, membre: null });
 });
+test('une demande confiée à un contrôleur humain n\'est pas prise par le relais', async () => {
+  await vider(); jouer();
+  await semer(CHEMIN, { ...DEMANDE, controleur: 'u_controleur', executant: 'u_equipe', demandeLe: DEMANDE.demandeLe - 1 });
+  await semer('demandesVerification/ver_ope_2', { ...DEMANDE, sponsorId: 'ope_2', controleur: 'assistant', executant: 'u_equipe' });
+  await lancer();
+  await etatEst('verifie', 'demandesVerification/ver_ope_2');
+  assert.equal((await lire(CHEMIN)).etat, 'en_attente');
+  assert.equal(appels().length, 1);
+});

@@ -1,5 +1,5 @@
 // =============================================================================
-// src/core/tableau-dirigeant.js — Tableau de bord RÉDUIT du dirigeant (ARCHITECTURE §50). Logique pure, aucune écriture.
+// src/core/tableau-dirigeant.js — Tableau de bord RÉDUIT du dirigeant (ARCHITECTURE §52). Logique pure, aucune écriture.
 //   à contrôler : écart signalé par l'assistante, demande sans réponse depuis 2 h, sponsor lancé pas encore vérifié
 //   en retard   : sponsor « problème », sponsor en attente depuis plus de 24 h
 //   caisse      : les deux comptages du jour et les écarts des 7 derniers jours

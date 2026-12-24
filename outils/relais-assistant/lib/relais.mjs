@@ -12,6 +12,8 @@ const COL = 'demandesVerification';
 const MAX_ESSAIS = 3;
 const PRISE_ABANDONNEE_MS = 30 * 60_000;
 const NOTE = 'Vérifié automatiquement par le relais.';
+// D58 : une demande confiée à un contrôleur humain reste à cette personne.
+const pourLeRelais = (d) => (d.controleur ?? 'assistant') === 'assistant';
 const code = (e) => String(e?.code ?? e?.message ?? 'erreur').slice(0, 80);
 
 export async function demarrerRelais({ db, uid, config, journal, dossier, pauseMs = 30 * 60_000, surPanne = () => {}, interroger = interrogerClaude }) {
@@ -46,7 +48,7 @@ export async function demarrerRelais({ db, uid, config, journal, dossier, pauseM
     noter(id, true);
     const demande = await runTransaction(db, async (tx) => {
       const d = (await tx.get(ref(id))).data();
-      if (d?.etat !== 'en_attente') return null;
+      if (d?.etat !== 'en_attente' || !pourLeRelais(d)) return null;
       tx.update(ref(id), { etat: 'en_cours', priseEnChargeLe });
       return { ...d, etat: 'en_cours', priseEnChargeLe };
     });
@@ -138,7 +140,7 @@ export async function demarrerRelais({ db, uid, config, journal, dossier, pauseM
   }
 
   const stop = onSnapshot(query(collection(db, COL), where('etat', '==', 'en_attente')), (snap) => {
-    for (const d of [...snap.docs].sort((a, b) => (a.data().demandeLe ?? 0) - (b.data().demandeLe ?? 0))) ajouter(d.id);
+    for (const d of snap.docs.filter((x) => pourLeRelais(x.data())).sort((a, b) => (a.data().demandeLe ?? 0) - (b.data().demandeLe ?? 0))) ajouter(d.id);
   }, (e) => { journal(`écoute interrompue : ${code(e)}`); surPanne(e); });
   journal('relais prêt');
 

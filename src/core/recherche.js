@@ -13,7 +13,7 @@ export function filtrerParNom(clients, requete) {
   if (mots.length === 0) return liste.slice();
   return liste.filter((c) => {
     if (!c) return false;
-    const texte = `${normaliser(c.nomRecherche ?? c.nom)} ${normaliser(c.instagram)} ${normaliser(c.tel)}`;
+    const texte = `${normaliser(c.nomRecherche ?? c.nom)} ${normaliser(c.instagram)} ${normaliser(c.tel)} ${normaliser(Array.isArray(c.autresNoms) ? c.autresNoms.join(' ') : '')}`;
     const nums = chiffres(c.tel);
     return mots.every((m) => texte.includes(m) || (/^\d+$/.test(m) && nums.includes(m)));
   });

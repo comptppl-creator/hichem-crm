@@ -1,5 +1,5 @@
 // =============================================================================
-// src/ui/tableau-dirigeant.js — « Tableau de bord » du dirigeant (#/tableau, admin ; ARCHITECTURE §50). Lecture seule.
+// src/ui/tableau-dirigeant.js — « Tableau de bord » du dirigeant (#/tableau, admin ; ARCHITECTURE §52). Lecture seule.
 //   1. Sponsors à contrôler  2. Dossiers en retard  3. Clôture de caisse  4. Activité de l'équipe aujourd'hui
 // =============================================================================
 import * as C from './composants.js';

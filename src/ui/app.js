@@ -56,7 +56,7 @@ export const ROUTES = {
   'alertes': { module: () => import('./alertes.js'), menu: 'aujourdhui', titre: 'ecran.alertes', sousRoutes: true },
   'argent': { module: () => import('./argent.js'), menu: 'argent', titre: 'menu.argent', sousRoutes: true },
   'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
-  // Tableau de bord du dirigeant (§50) : #/tableau, admin ; pas de 7e entrée de menu.
+  // Tableau de bord du dirigeant (§52) : #/tableau, admin ; pas de 7e entrée de menu.
   'tableau': { module: () => import('./tableau-dirigeant.js'), menu: 'aujourdhui', titre: 'ecran.tableau', admin: true },
   'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },
   'reglages': { module: () => import('./reglages.js'), menu: 'reglages', titre: 'menu.reglages', sousRoutes: true },
@@ -69,6 +69,7 @@ export const SOUS_ROUTES_ADMIN = new Set([
   'reglages/legal', 'reglages/paiements', 'reglages/relances', 'reglages/alertes', 'reglages/assistant',
   'reglages/membres', 'reglages/sauvegarde', 'reglages/import', 'reglages/controle', 'reglages/site_studio',
   'alertes/supervision', 'alertes/a-valider',
+  'reglages/journal',   // LOT 5
   'argent/dollars', 'argent/caisses', 'argent/resultat', 'argent/dollars-achat', 'argent/ajustement',
 ]);
 
@@ -379,7 +380,7 @@ async function lancerRappelVendredi(relire) {
   } catch (e) { console.error(e); } finally { rappelOuvert = false; }
 }
 
-// Compteurs d'activité légers (§50) : employés seulement, en arrière-plan, jamais bloquants.
+// Compteurs d'activité légers (§52) : employés seulement, en arrière-plan, jamais bloquants.
 let arreterSuiviActivite = null;
 async function lancerSuiviActivite() {
   if (etat.session?.role !== 'equipe' || arreterSuiviActivite) return;

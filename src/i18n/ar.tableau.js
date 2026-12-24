@@ -1,4 +1,4 @@
-// Textes — « لوحة القيادة » (§50).
+// Textes — « لوحة القيادة » (§52).
 export default {
   'ecran.tableau': 'لوحة القيادة',
   'dirigeant.titre': 'لوحة القيادة',

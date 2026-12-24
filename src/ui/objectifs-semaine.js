@@ -11,17 +11,17 @@ import * as C from './composants.js';
 import { t } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
 import {
-  semaineIso, progression, objectifsDe, validerObjectifs, TYPES_OBJECTIF, PLAFONDS,
+  semaineObjectifs, progression, objectifsDe, validerObjectifs, TYPES_OBJECTIF, PLAFONDS,
 } from '../core/objectifs-semaine.js';
 
 export async function preparerObjectifs(ctx, { today, relances = [] } = {}) {
   try {
-    const semaine = semaineIso(today);
+    const semaine = semaineObjectifs(today);
     const D = await import('../data/objectifs.js');
     const uid = ctx.session?.uid ?? null;
     const [realise, docs, utilisateurs] = await Promise.all([
       D.chargerRealise(semaine),
-      ctx.estAdmin ? D.chargerObjectifsSemaine(semaine.id) : D.lireObjectifsDe(semaine.id, uid).then((d) => (d ? [d] : [])),
+      ctx.estAdmin ? D.chargerObjectifsAvecReprise(semaine.id, today) : D.lireObjectifsAvecReprise(semaine.id, uid, today).then((d) => (d ? [d] : [])),
       ctx.estAdmin ? import('../data/utilisateurs.js').then((M) => M.listerUtilisateurs()).catch(() => []) : Promise.resolve([]),
     ]);
     const donnees = { du: semaine.du, au: semaine.au, ...realise, relances };

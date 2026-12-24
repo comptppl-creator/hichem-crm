@@ -1,4 +1,4 @@
-// e2e §50 : compteurs d'activité d'un employé puis tableau de bord du dirigeant (navigateur 390 px + émulateurs).
+// e2e §52 : compteurs d'activité d'un employé puis tableau de bord du dirigeant (navigateur 390 px + émulateurs).
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { SAUTER, playwright, adminSet, adminGet, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, controlesMiseEnPage } from './lot-ui-c-outils.mjs';

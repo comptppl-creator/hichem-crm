@@ -1,4 +1,4 @@
-// src/data/tableau-dirigeant.js — lectures du tableau de bord du dirigeant (ARCHITECTURE §50). Aucune écriture.
+// src/data/tableau-dirigeant.js — lectures du tableau de bord du dirigeant (ARCHITECTURE §52). Aucune écriture.
 import { repos } from './repo.js';
 import { chargerVerificationsRecentes } from './verifications.js';
 import { chargerComptages } from './comptages-caisse.js';

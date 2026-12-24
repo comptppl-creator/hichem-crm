@@ -1,4 +1,4 @@
-// Textes — « Tableau de bord » du dirigeant (§50).
+// Textes — « Tableau de bord » du dirigeant (§52).
 export default {
   'ecran.tableau': 'Tableau de bord',
   'dirigeant.titre': 'Tableau de bord',
