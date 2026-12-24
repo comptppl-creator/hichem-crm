@@ -25,6 +25,9 @@
 //    ou lot), pour ne rien garder en état global.
 // =============================================================================
 import { db } from './firebase.js';
+// >>> LOT 5 : journal des modifications
+import { transactionSuivie, consignerEcritures } from './journal-modifs.js';
+// <<< LOT 5
 import * as S from './sdk.js';
 import { sessionRequise } from './session.js';
 import { repos } from './repo.js';
@@ -79,7 +82,7 @@ export function exiger(res) {
 
 export async function transaction(corps) {
   try {
-    return await S.runTransaction(db, corps, { maxAttempts: 30 });
+    return await transactionSuivie(corps, { maxAttempts: 30 });   // LOT 5 : + journal des montants / statuts
   } catch (e) {
     throw traduireErreur(e);
   }
@@ -1108,6 +1111,10 @@ export async function recalculerSoldesClients() {
       }
       await lot.commit();
     }
+    // >>> LOT 5 : « Réparer » change des soldes hors transaction
+    const avant = new Map(clients.map((c) => [c.id, c]));
+    await consignerEcritures(corrections.map((c) => ({ col: 'clients', id: c.id, avant: avant.get(c.id), apres: { ...avant.get(c.id), ...c } })));
+    // <<< LOT 5
     const lotJournal = S.writeBatch(db);
     journaliser(lotJournal, 'client.recalcul', 'clients', 'tous', { corriges: corrections.length, total: clients.length });
     await lotJournal.commit();

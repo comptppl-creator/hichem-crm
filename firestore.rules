@@ -792,7 +792,10 @@ service cloud.firestore {
     match /journal/{id} {
       allow read: if estAdmin() || estAssistant();
       allow create: if estEquipe() && nouv().uid == request.auth.uid && ms(nouv().ts)
-                    && texteRequis(nouv().action, 60) && nouv().keys().size() <= 8;
+                    && texteRequis(nouv().action, 60) && nouv().keys().size() <= 8
+                    // >>> LOT 5 : valeurs avant / après d'une modification (liste bornée)
+                    && (!('changements' in nouv()) || (nouv().changements is list && nouv().changements.size() <= 30));
+                    // <<< LOT 5
       allow update, delete: if false;
     }
 
