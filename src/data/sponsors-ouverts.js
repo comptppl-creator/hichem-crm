@@ -353,7 +353,7 @@ async function cloturerUn(sponsor, ctx) {
         if (snap.exists()) lignes.push(versDoc(snap));
       }
       const client = await lireClient(tx, sp.clientId);
-      const r = SO.recapCloture({ ...sp, clientNom: client.nom ?? sp.clientNom }, lignes, { depuis, today: ctx.today, now: ctx.now });
+      const r = SO.recapCloture({ ...sp, clientNom: client.nom ?? sp.clientNom }, lignes, { depuis, verrou: reglages.verrouCompta ?? null, today: ctx.today, now: ctx.now });
       recap = r.recap;
       if (r.saisieOperation) {
         const { id: _id, ...saisie } = r.saisieOperation;

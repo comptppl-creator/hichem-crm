@@ -58,6 +58,7 @@ export const ROUTES = {
   'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
   'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },
   'reglages': { module: () => import('./reglages.js'), menu: 'reglages', titre: 'menu.reglages', sousRoutes: true },
+  'cloture': { module: () => import('./cloture-mois.js'), menu: 'argent', titre: 'cm.titre', admin: true },   // LOT4
 };
 
 /** Sous-routes réservées à l'admin (« entrée/sous »). À compléter par chaque écran. */
@@ -193,6 +194,13 @@ async function surChangementSession(s) {
     (await import('./alertes.js')).afficherCompteAssistant(racine, { deconnexion: () => etat.data.session.deconnexion() });
     return;
   }
+  // LOT4 début — le comptable a son écran en lecture seule (ni réglages, ni CRM).
+  if (s.role === 'comptable') {
+    nettoyer(); etat.vue = 'comptable';
+    (await import('./comptable.js')).afficherComptable(racine, { deconnexion: () => etat.data.session.deconnexion() });
+    return;
+  }
+  // LOT4 fin
   if (memeCompte && etat.vue === 'app') {
     if (ancienne.langue !== s.langue || ancienne.role !== s.role || ancienne.nom !== s.nom) monterCoquille();
     return;

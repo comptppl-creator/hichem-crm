@@ -20,7 +20,7 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, aCle, formatDate } from '../i18n/index.js';
-import { EXECUTANTS, TAUX_PLAUSIBLE, CATEGORIES, CATEGORIES_PAIE, ROLES_COMPTES } from '../core/constants.js';
+import { EXECUTANTS, TAUX_PLAUSIBLE, CATEGORIES, CATEGORIES_PAIE, ROLES_COMPTES, ROLES_SANS_MEMBRE } from '../core/constants.js';
 import { csvClients, csvEncaissements, csvDepenses, csvOperations } from '../core/csv.js';
 import { formatDzd, formatUsd, formatTaux, lireDzd, lireTaux, lireUsdCents } from '../core/money.js';
 import { estJour } from '../core/dates.js';
@@ -505,10 +505,10 @@ async function ecranUtilisateurs(conteneur, ctx) {
       const cDeja = C.champ({ nom: 'deja', libelle: t('reglages.users.deja'), aide: t('reglages.users.deja_aide'), type: 'select', valeur: 'non', options: [{ valeur: 'non', libelle: t('reglages.users.deja_non') }, { valeur: 'oui', libelle: t('reglages.users.deja_oui') }] });
       const form = C.formulaire({
         id: 'form-utilisateur', champs: [cNom, cEmail, cMdp, cRole, cMembre, cLangue, cDeja], libelleEnvoyer: t('reglages.users.creer'),
-        valider: (v) => validerUtilisateur({ ...v, membre: v.role === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: true }).erreurs,
+        valider: (v) => validerUtilisateur({ ...v, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: true }).erreurs,
         onEnvoyer: async (v) => {
           // Compte assistant (« Alertes et suivi ») : jamais lié à un membre
-          await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: v.role === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr', rattacher: v.deja === 'oui' });
+          await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr', rattacher: v.deja === 'oui' });
           ctx.toast(t('reglages.users.cree', { nom: v.nom }), 'succes');
           await recharger();
         },
@@ -533,10 +533,10 @@ async function modifier(u, d, ctx, recharger) {
   const ok = await modaleFormulaire({
     titre: t('reglages.users.modifier', { nom: u.nom }), champs, ok: t('bouton.enregistrer'),
     intro: moi ? t('reglages.users.moi_aide') : u.email,
-    valider: (v) => validerUtilisateur({ ...u, ...v, role: v.role ?? u.role, membre: (v.role ?? u.role) === 'assistant' ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: false }).erreurs,
+    valider: (v) => validerUtilisateur({ ...u, ...v, role: v.role ?? u.role, membre: ROLES_SANS_MEMBRE.includes(v.role ?? u.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: false }).erreurs,
     enregistrer: (v) => d.utilisateurs.modifierUtilisateur(u.id, moi
       ? { nom: v.nom, membre: v.membre ?? null, langue: v.langue ?? 'fr' }
-      : { nom: v.nom, role: v.role, membre: v.role === 'assistant' ? null : (v.membre ?? null), actif: v.actif === 'oui', langue: v.langue ?? 'fr' }),
+      : { nom: v.nom, role: v.role, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), actif: v.actif === 'oui', langue: v.langue ?? 'fr' }),
   });
   if (ok) { ctx.toast(t('reglages.enregistre'), 'succes'); await recharger(); }
 }
