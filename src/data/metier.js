@@ -24,6 +24,7 @@
 //  - journaliser(tx, action, col, refId, details) : `tx` en 1er argument (transaction
 //    ou lot), pour ne rien garder en état global.
 // =============================================================================
+import { peutProlonger, peutPauser, cumulProlongation, estProlongation, estEnPause, idProlongation, origineDe } from '../core/prolongation.js';
 import { noterSaisie } from './activite.js';
 import { db } from './firebase.js';
 // >>> LOT 5 : journal des modifications
@@ -349,7 +350,9 @@ export async function corrigerSoldeOuverture(clientId, nouveauDzd) {
 // ---------------------------------------------------------------------------
 export async function enregistrerOperation(saisie, { paiement = null } = {}) {
   const ctx = contexte();
-  const id = idChoisi(saisie?.id, 'ope');
+  const prolonge = saisie?.prolongeDe ?? null;
+  const base_ = idChoisi(saisie?.id, 'ope');
+  const id = prolonge ? idProlongation(prolonge, base_.replace(/_/g, '-')) : base_;
   const idEnc = paiement ? nouvelId('enc') : null;
   const opId = await transaction(async (tx) => {
     const opRef = ref('operations', id);
@@ -363,6 +366,12 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
     const entree = { ...base, pageId, clientNom: base.clientNom ?? client.nom, paiement: paiement ?? undefined };
     exiger(validerOperation(entree, { today: ctx.today, now: ctx.now, depuis }));
     const op = nouvelleOperation(entree, { uid: ctx.uid, now: ctx.now, today: ctx.today });
+    // Lot 11 : prolongation = ligne liée + cumul sur le sponsoring d'origine (lu avant toute écriture).
+    let origine = null;
+    if (prolonge) {
+      origine = await lireOperation(tx, prolonge);
+      if (!peutProlonger(origine) || origine.clientId !== client.id) throw new ErreurMetier('transition_interdite', { champ: 'statut', statut: origine.statut });
+    }
 
     let paye = 0;
     if (paiement) {
@@ -374,6 +383,10 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
       })));
     }
     tx.set(opRef, versFirestore(op));
+    if (origine) {
+      tx.update(ref('operations', prolonge), versFirestore({ suite: cumulProlongation(origine, { ...op, id }), ...metaMaj(ctx.uid, ctx.now) }));
+      journaliser(tx, 'operation.prolonger', 'operations', prolonge, { client: client.id, jours: op.dureeJours, prix: op.prixDzd });
+    }
     appliquerSolde(tx, client, op.prixDzd - paye, ctx);
     journaliser(tx, 'operation.creer', 'operations', id, {
       client: client.id, prix: op.prixDzd, statut: op.statut, paye,
@@ -496,9 +509,33 @@ export async function modifierOperation(opId, patch) {
     const apres = { ...op, ...propre };
     const delta = dansDette(apres) - dansDette(op);
     const client = delta ? await lireClient(tx, op.clientId) : null;
+    const origine = estProlongation({ id: opId }) ? await lireOperation(tx, origineDe(opId)) : null;
     tx.update(ref('operations', opId), versFirestore({ ...propre, ...metaMaj(ctx.uid, ctx.now) }));
+    if (origine) corrigerCumul(tx, origineDe(opId), origine, op, apres, ctx);
     if (client) appliquerSolde(tx, client, delta, ctx);
     journaliser(tx, 'operation.modifier', 'operations', opId, { champs: Object.keys(propre).join(','), delta });
+  });
+}
+
+/** Lot 11 (admin) : une ligne de prolongation corrigée ou supprimée ajuste le cumul de son origine. */
+function corrigerCumul(tx, origineId, origine, avant, apres, ctx) {
+  const suite = cumulProlongation({ suite: cumulProlongation(origine, avant, -1) }, apres, 1);
+  if (origine.suite?.derniere) suite.derniere = origine.suite.derniere;
+  else delete suite.derniere;
+  tx.update(ref('operations', origineId), versFirestore({ suite, ...metaMaj(ctx.uid, ctx.now) }));
+}
+
+/** Lot 11 — mettre en pause / reprendre : ni la date de fin ni le prix ne changent. Tous les employés. */
+export async function pauserOperation(opId, enPause) {
+  const ctx = contexte();
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    if (!peutPauser(op)) throw new ErreurMetier('transition_interdite', { champ: 'statut', statut: op.statut });
+    if (estEnPause(op) === enPause) return false;
+    const suite = { ...(op.suite ?? {}), pause: enPause, pauseLe: ctx.now, pausePar: ctx.uid };
+    tx.update(ref('operations', opId), versFirestore({ suite, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, enPause ? 'operation.pause' : 'operation.reprendre', 'operations', opId, { client: op.clientId });
+    return true;
   });
 }
 
@@ -508,7 +545,10 @@ export async function supprimerOperation(opId) {
     const op = await lireOperation(tx, opId);
     const delta = -dansDette(op);
     const client = delta ? await lireClient(tx, op.clientId) : null;
+    if (op.suite?.jours > 0) throw new ErreurMetier('transition_interdite', { champ: 'statut', raison: 'prolonge' });
+    const origine = estProlongation({ id: opId }) ? await lireOperation(tx, origineDe(opId)) : null;
     tx.delete(ref('operations', opId));
+    if (origine) corrigerCumul(tx, origineDe(opId), origine, op, {}, ctx);
     if (client) appliquerSolde(tx, client, delta, ctx);
     journaliser(tx, 'operation.supprimer', 'operations', opId, { client: op.clientId, delta });
   });

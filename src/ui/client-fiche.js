@@ -29,6 +29,7 @@ import { estJour } from '../core/dates.js';
 import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE, STATUTS } from '../core/constants.js';
 import { etatOperation } from '../core/etat-fin.js';
 import { campagne } from '../core/operations.js';
+import { estProlongation, estEnPause, peutProlonger, peutPauser } from '../core/prolongation.js';
 import { PERIODES_HISTORIQUE, debutPeriode } from '../core/historique.js';
 import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
@@ -525,7 +526,7 @@ export async function afficher(conteneur, ctx) {
     const peutResultats = telephoneValide(d.client);
     const peutLier = (op.plateforme === 'meta' || op.plateforme === 'tiktok') && (ctx.estAdmin || op.statut !== 'termine');
     const k = await C.ouvrirModale({
-      titre: op.libelle || t('doc.sponsoring'),
+      titre: titreOperation(op),
       contenu: C.el('dl', { class: 'kv-liste' },
         kv(t('fsec.d_statut'), t(`statut.${op.statut}`)),
         kv(t('fsec.d_plateforme'), op.plateforme ? t(`plateforme.${op.plateforme}`) : ''),
@@ -539,6 +540,8 @@ export async function afficher(conteneur, ctx) {
         kv(t('fsec.prix'), montant(entier(op.prixDzd))),
         kv(t('fsec.budget'), C.isoler(formatUsd(entier(op.budgetUsdCents)))),
         kv(t('fsec.duree'), t('fsec.jours_n', { n: entier(op.dureeJours) })),
+        op.suite?.jours ? kv(t('prolonger.jours_ajoutes'), `+ ${t('fsec.jours_n', { n: op.suite.jours })} · ${formatDzd(op.suite.dzd)}`) : null,
+        estEnPause(op) ? kv(t('fsec.d_statut'), t('carte_res.etat.pause')) : null,
         kv(t('fsec.d_execute'), op.executePar ? C.libelleExecutant(op.executePar) : ''),
         kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
         kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
@@ -551,6 +554,8 @@ export async function afficher(conteneur, ctx) {
       boutons: [
         op.statut !== 'probleme' ? { libelle: t('res.bouton'), variante: 'secondaire', valeur: 'resultats', desactive: !peutResultats, id: 'btn-envoyer-resultats' } : null,
         op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
+        peutProlonger(op) ? { libelle: t('prolonger.bouton'), variante: 'principal', valeur: 'prolonger', id: 'btn-prolonger' } : null,
+        peutPauser(op) ? { libelle: t(estEnPause(op) ? 'pause.reprendre' : 'pause.bouton'), variante: 'secondaire', valeur: 'pause', id: 'btn-pause' } : null,
         pres ? { libelle: pres.libelleBouton, variante: 'principal', valeur: 'verification', id: 'btn-verification', desactive: !pres.peutDemander } : null,
         { libelle: t('ciblage.modifier'), variante: 'secondaire', valeur: 'ciblage', id: 'btn-ciblage-sponsor' },
         { libelle: t('cnom.modifier'), variante: 'secondaire', valeur: 'nomCampagne', id: 'btn-nom-campagne' },
@@ -560,7 +565,9 @@ export async function afficher(conteneur, ctx) {
         { libelle: t('bouton.fermer'), variante: 'discret', valeur: null },
       ].filter(Boolean),
     });
-    if (k === 'recu') await ouvrirDocumentRecu('operation', op.id);
+    if (k === 'prolonger') ctx.aller(`#/nouveau-sponsoring?client=${encodeURIComponent(d.client.id)}&prolonger=${encodeURIComponent(op.id)}`);
+    else if (k === 'pause') await basculerPause(op);
+    else if (k === 'recu') await ouvrirDocumentRecu('operation', op.id);
     else if (k === 'resultats') await envoyerResultats(ctx, { client: d.client, sponsorId: op.id, fin: c ? c.dernierJour : null });
     else if (k === 'lien') await confirmerLienOperation(op, lienOp);
     else if (k === 'verification') { if (await demanderUi(ctx, { sponsor: infoVer, client: d.client, ver, cibler: (cb) => metier.ciblerOperation(op.id, cb) })) await apres(); }
@@ -569,6 +576,14 @@ export async function afficher(conteneur, ctx) {
     else if (k === 'page') await rattacherPage(op);
     else if (k !== null && k !== undefined) await actions[Number(k)]?.onClick();
   }
+
+  /** Lot 11 : pause / reprise (date de fin et prix inchangés). */
+  async function basculerPause(op) {
+    const pause = !estEnPause(op);
+    try { await metier.pauserOperation(op.id, pause); await apres(t(pause ? 'pause.ok' : 'pause.reprise_ok')); } catch (e) { erreur(e); }
+  }
+
+  const titreOperation = (op) => (estProlongation(op) ? t('prolonger.ligne', { libelle: op.libelle ?? '' }) : op.libelle || t('doc.sponsoring'));
 
   /** D56 : ciblage attendu du sponsoring (facultatif), modifiable à tout moment ; n'écrit que ce champ. */
   async function ciblerSponsor(op) {
@@ -615,6 +630,8 @@ export async function afficher(conteneur, ctx) {
   /** Actions d'un sponsoring (menu ⋮ et détail) : admin « Gérer », équipe « Annuler » tant que possible. */
   function actionsOperation(op) {
     if (ctx.estAdmin) return [{ libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }];
+    // Lot 11 : ni une prolongation ni un sponsor prolongé ne s'annulent par l'équipe (jours et prix seraient désaccordés).
+    if (estProlongation(op) || op.suite?.jours > 0) return [];
     if (op.statut !== 'probleme' && op.statut !== 'termine') return [{ libelle: t('fiche.annuler'), variante: 'danger', onClick: () => annulerOperation(op) }];
     return [];
   }
@@ -628,13 +645,13 @@ export async function afficher(conteneur, ctx) {
     else if (op.statut === 'en_attente') bandeau = { texte: t('fsec.bandeau_lancer'), ton: 'alerte' };
     else if (op.executePar) bandeau = { texte: t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }), ton: 'neutre' };
     return carteResultat({
-      id: `fsp-${op.id}`, etat, titre: op.libelle || t('doc.sponsoring'),
+      id: `fsp-${op.id}`, etat, titre: titreOperation(op),
       statut: t(`statut.${op.statut}`), sousTitre: [op.plateforme ? t(`plateforme.${op.plateforme}`) : null, formatDate(op.date)].filter(Boolean).join(' · '),
       comptePub: textePubSponsor(op, indexPub(), libellesComptePub()), campagne: op.campagne || null, page: textePageCarte(d.client, op.pageId),
       chiffres: [
         { valeur: montant(entier(op.prixDzd)), libelle: t('fsec.prix') },
         { valeur: C.isoler(formatUsd(entier(op.budgetUsdCents))), libelle: t('fsec.budget') },
-        { valeur: t('fsec.jours_n', { n: entier(op.dureeJours) }), libelle: t('fsec.duree') },
+        { valeur: t('fsec.jours_n', { n: entier(op.dureeJours) + entier(op.suite?.jours) }), libelle: t('fsec.duree') },
       ],
       bandeau, onClick: () => detailOperation(op), menu: actionsOperation(op),
     });

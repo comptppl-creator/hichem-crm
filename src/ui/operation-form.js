@@ -47,9 +47,10 @@ export async function afficher(conteneur, ctx) {
   const { choixType } = await import('./sponsor-ouvert-form.js');
   let actif = true;
   const idClient = ctx.route?.params?.client ?? null;
-  const idRenouveler = ctx.route?.params?.renouveler ?? null;
+  const idProlonger = ctx.route?.params?.prolonger ?? null;             // lot 11 : ligne ajoutée au même sponsor
+  const idRenouveler = idProlonger ?? ctx.route?.params?.renouveler ?? null;
   const retour = idClient ? lienFiche(idClient) : '#/aujourdhui';
-  const entete = () => C.titreEcran(t('ecran.nouveau_sponsoring'), { retour });
+  const entete = () => C.titreEcran(t(idProlonger ? 'prolonger.titre' : 'ecran.nouveau_sponsoring'), { retour });
 
   C.vider(conteneur).append(entete(), C.chargement());
   let donnees;
@@ -133,6 +134,9 @@ export async function afficher(conteneur, ctx) {
   enregistrePar.input.id = 'enregistre-par';
   const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
 
+  // Lot 11 — prolongation : client, plateforme et compte sont ceux du sponsor ; pas de nouvelle campagne, lien ni ciblage.
+  const prolonge = idProlonger && donnees.precedent?.clientId === idClient ? donnees.precedent : null;
+
   // -- Renouvellement : conditions du sponsoring précédent (même client uniquement) ------------------
   const precedent = donnees.precedent && donnees.precedent.clientId === idClient ? donnees.precedent : null;
   if (precedent) {
@@ -152,7 +156,8 @@ export async function afficher(conteneur, ctx) {
   const blocRepris = C.el('div', { class: 'repris-bloc', hidden: true }, badgeRepris, reprisDetail);
   // D56 : ciblage attendu — suggestion (sponsoring précédent, sinon fiche du client), modifiable ; posé après la création.
   const ciblage = blocCiblageForm({ client: clientDe(client.lire()), precedent });
-  const champs = [client, page, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, campagne, blocLien, ciblage.champ, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
+  if (prolonge) for (const c of [client, plateforme, comptePub].filter(Boolean)) (c.input ?? c.el).disabled = true;
+  const champs = [client, page, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, ...(prolonge ? [] : [campagne, blocLien, ciblage.champ]), prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
     mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
 
   // -- Comportements ----------------------------------------------------------
@@ -284,6 +289,7 @@ export async function afficher(conteneur, ctx) {
       plateforme: v.plateforme, comptePubId: comptes.some((c) => c.id === v.comptePub) ? v.comptePub : null,
       prixDzd: saisieDzd(v.prix), budgetUsdCents: saisieUsd(v.budget), tauxAchat: saisieTaux(v.taux), dureeJours: saisieEntier(v.duree),
       executePar: v.executePar, note: v.note ?? '', lanceMaintenant: false,
+      ...(prolonge ? { prolongeDe: idProlonger, lanceMaintenant: true, dateExecution: ctx.now() } : {}),
       campagne: normaliserCampagne(v.campagne),
       pageId: v.page ?? '',
       paiement: m === 'aucun' ? undefined : g.lire(),
@@ -348,9 +354,9 @@ export async function afficher(conteneur, ctx) {
       if (controleTaux(s.tauxAchat) === 'inhabituel') avert.push({ code: 'taux_inhabituel', vars: { taux: s.tauxAchat } });
       if (avert.length && !(await confirmerAvertissements(textesAvertissements(avert), s))) return;
       const { paiement, lanceMaintenant, ...op } = s;
-      const id = await metier.enregistrerOperation({ ...op, lanceMaintenant: false }, { paiement: paiement ?? null });
-      ctx.toast(t('sponso.ok', { client: fiche.client.nom }), 'succes');
-      if (ciblage.valeur()) {
+      const id = await metier.enregistrerOperation({ ...op, lanceMaintenant: !!prolonge }, { paiement: paiement ?? null });
+      ctx.toast(t(prolonge ? 'prolonger.ok' : 'sponso.ok', { client: fiche.client.nom }), 'succes');
+      if (!prolonge && ciblage.valeur()) {
         // Même principe que le lien : posé APRÈS la création (chemin léger des règles) ; un échec n'annule jamais le sponsoring.
         try { await metier.ciblerOperation(id, ciblage.valeur()); } catch { ctx.toast(t('ciblage.echec'), 'alerte'); }
       }
@@ -368,7 +374,7 @@ export async function afficher(conteneur, ctx) {
     ...(precedent ? [] : [choixType('fixe', idClient)]),
     C.el('p', { class: 'texte-discret', text: t('sponso.intro') }),
     ...(precedent ? [] : [phrase.el]),
-    ...(precedent ? [C.el('p', { class: 'carte ton-info', id: 'renouvellement-info', text: t('sponso.renouveler_info', { libelle: precedent.libelle ?? '' }) })] : []),
+    ...(precedent ? [C.el('p', { class: 'carte ton-info', id: 'renouvellement-info', text: t(prolonge ? 'prolonger.info' : 'sponso.renouveler_info', { libelle: precedent.libelle ?? '' }) })] : []),
     form.el);
   return () => { actif = false; };
 }

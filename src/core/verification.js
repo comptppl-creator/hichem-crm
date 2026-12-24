@@ -9,6 +9,7 @@
 // (`budgetCrmUsdCents` est INTERNE : jamais dans un message client).
 // =============================================================================
 import { estJour, jourDe, ajouterJours } from './dates.js';
+import { totauxSponsor, estProlongation } from './prolongation.js';
 import { ciblagePourDemande, validerCiblage, suggestionCiblage, PLACEMENTS } from './ciblage.js';
 
 export const ETATS = ['en_attente', 'en_cours', 'verifie', 'ecart'];       // D57 ; contrôle 100 % : core/controle-sponsor.js
@@ -116,10 +117,11 @@ export function creerDemandeVerification({ sponsor, client, ciblage, uid, now, e
 const PLATEFORMES_AUTO = ['meta', 'tiktok'];
 /** Infos « sponsor » d'un sponsoring à date fixe LANCÉ (null si hors Meta/TikTok ou non lancé). Dates : début = jour d'exécution. */
 export function sponsorDeOperation(op) {
-  if (!op || !['lance', 'verifie', 'termine'].includes(op.statut) || !PLATEFORMES_AUTO.includes(op.plateforme) || !estJour(op.jourExecution)) return null;
-  const duree = Number.isInteger(op.dureeJours) && op.dureeJours > 0 ? op.dureeJours : 1;
+  if (!op || estProlongation(op) || !['lance', 'verifie', 'termine'].includes(op.statut) || !PLATEFORMES_AUTO.includes(op.plateforme) || !estJour(op.jourExecution)) return null;
+  const total = totauxSponsor(op);
+  const duree = total.dureeJours || 1;
   return { id: op.id, type: 'operation', plateforme: op.plateforme, compteId: op.compteId ?? op.comptePubId ?? null, pageId: op.pageId || null,
-    budgetCrmUsdCents: Number.isSafeInteger(op.budgetUsdCents) ? op.budgetUsdCents : null, dateDebut: op.jourExecution, dateFin: ajouterJours(op.jourExecution, duree - 1),
+    budgetCrmUsdCents: Number.isSafeInteger(op.budgetUsdCents) ? total.budgetUsdCents : null, dateDebut: op.jourExecution, dateFin: ajouterJours(op.jourExecution, duree - 1),
     ciblageAttendu: op.ciblageAttendu ?? null };
 }
 /** Infos « sponsor » d'un sponsor ouvert ACTIF (budget = celui du dernier palier = budget par jour). */
