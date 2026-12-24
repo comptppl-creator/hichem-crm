@@ -21,6 +21,10 @@ function retenu(doc, jour, depuis) {
   return true;
 }
 
+// LOT4 — une écriture inverse (`inverseDe`) porte des montants négatifs ; tout autre montant ≤ 0 reste ignoré.
+const compte = (montant, doc) => montant > 0 || (montant < 0 && !!doc.inverseDe);
+const valeur = (montant, doc) => (doc.inverseDe ? montant : Math.max(0, montant));
+
 function valeurOperation(op) {
   try {
     return usdCentsVersDzd(entier(op.budgetUsdCents), op.tauxAchat);
@@ -46,10 +50,10 @@ export function lignesCaisse(
   for (const e of liste(encaissements)) {
     if (!retenu(e, e?.date, verrou) || !CAISSES.includes(e.caisse)) continue;
     const montant = e.caisse === 'usdt' ? entier(e.montantUsdCents) : entier(e.montantDzd);
-    if (montant <= 0) continue;
+    if (!compte(montant, e)) continue;   // LOT4
     push({
       date: e.date, ts: entier(e.createdAt), caisse: e.caisse, entree: montant, sortie: 0,
-      valeurDzd: Math.max(0, entier(e.montantDzd)), type: 'ENC',
+      valeurDzd: valeur(entier(e.montantDzd), e), type: 'ENC',
       ref: { col: 'encaissements', id: e.id }, libelle: e.clientNom ?? '',
     });
   }
@@ -57,10 +61,10 @@ export function lignesCaisse(
   for (const d of liste(depenses)) {
     if (!retenu(d, d?.date, verrou) || !CAISSES.includes(d.caisse)) continue;
     const montant = d.caisse === 'usdt' ? entier(d.montantUsdCents) : entier(d.montantDzd);
-    if (montant <= 0) continue;
+    if (!compte(montant, d)) continue;   // LOT4
     push({
       date: d.date, ts: entier(d.createdAt), caisse: d.caisse, entree: 0, sortie: montant,
-      valeurDzd: Math.max(0, entier(d.montantDzd)), type: 'DEP',
+      valeurDzd: valeur(entier(d.montantDzd), d), type: 'DEP',
       ref: { col: 'depenses', id: d.id }, libelle: d.libelle ?? '',
     });
   }
@@ -69,7 +73,7 @@ export function lignesCaisse(
     if (!retenu(a, a?.date, verrou) || !CAISSES_DZD.includes(a.caisseDzd)) continue;
     const total = entier(a.totalDzd);
     const cents = entier(a.usdCents);
-    if (total <= 0 || cents <= 0) continue;
+    if (!compte(total, a) || !compte(cents, a)) continue;   // LOT4
     const base = { date: a.date, ts: entier(a.createdAt), type: 'ACH', valeurDzd: total,
       ref: { col: 'achatsUsd', id: a.id }, libelle: a.fournisseur ?? '' };
     push({ ...base, caisse: a.caisseDzd, entree: 0, sortie: total, ref: { ...base.ref } });

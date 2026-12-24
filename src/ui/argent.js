@@ -128,6 +128,7 @@ export async function afficher(conteneur, ctx) {
     actions: [
       C.lienBouton({ libelle: t('suivi.bouton_paiements'), lien: '#/argent/paiements', variante: 'secondaire', id: 'lien-suivi-paiements' }),
       admin ? C.lienBouton({ libelle: t('suivi.bouton_frais'), lien: '#/argent/frais', variante: 'secondaire', id: 'lien-suivi-frais' }) : null,
+      admin ? C.lienBouton({ libelle: t('cm.lien'), lien: '#/cloture', variante: 'secondaire', id: 'lien-cloture' }) : null,   // LOT4
       C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: recharger, id: 'btn-actualiser' })].filter(Boolean),
   });
 
@@ -915,8 +916,8 @@ function detailsCaisses(R, depuis) {
     return C.blocDetails(t('argent.livre.caisse', { caisse: libCaisse(c) }), [
       C.liste(l.map((x) => C.ligneCliquable({
         titre: [t(`argent.livre.type.${x.type}`), x.libelle].filter(Boolean).join(' · '),
-        detail: [formatDate(x.date), x.entree > 0 ? `+${iso(fmt(c, x.entree))}` : `−${iso(fmt(c, x.sortie))}`].join(' · '),
-        ton: x.entree > 0 ? 'bon' : 'alerte',
+        detail: [formatDate(x.date), x.entree - x.sortie > 0 ? `+${iso(fmt(c, x.entree - x.sortie))}` : `−${iso(fmt(c, x.sortie - x.entree))}`].join(' · '),   // LOT4
+        ton: x.entree - x.sortie > 0 ? 'bon' : 'alerte',
         badge: C.badge(fmt(c, x.solde), x.solde < 0 ? 'danger' : 'neutre'),
       })), { etiquette: t('argent.livre.caisse', { caisse: libCaisse(c) }), vide: C.etatVide({ titre: t('argent.livre.vide'), icone: 'vide' }) }),
     ]);
