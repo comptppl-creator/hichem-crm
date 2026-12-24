@@ -977,7 +977,7 @@ async function ecranImport(conteneur, ctx) {
         remplacerCaisses,
         onProgression: (fait, total) => { barre.max = total; barre.value = fait; texte.textContent = t('import.progression_texte', { fait: nombre(fait), total: nombre(total) }); },
       });
-      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, remplacerCaisses, categoriesStudio: res.categoriesStudio };
+      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, laisses: res.laisses, remplacerCaisses, categoriesStudio: res.categoriesStudio };
       if (res.categoriesStudio) catsStudio = res.categoriesStudio;
     } catch (e) {
       dernier = { ok: false, erreur: e, remplacerCaisses };
@@ -996,7 +996,9 @@ async function ecranImport(conteneur, ctx) {
       montrer(
         C.carte({ id: 'import-succes', ton: undefined, titre: t('import.succes'), enfants: [
           C.el('p', { id: 'import-succes-texte', text: t('import.succes_texte', { n: nombre(res.ecrits) }) }),
-          liste_kv(kv(t('import.rapport.ecrits'), nombre(res.ecrits), 'import-ecrits'), recalcul === null ? null : kv(t('import.rapport.soldes_corriges'), String(recalcul))),
+          liste_kv(kv(t('import.rapport.ecrits'), nombre(res.ecrits), 'import-ecrits'), recalcul === null ? null : kv(t('import.rapport.soldes_corriges'), String(recalcul)),
+            res.laisses?.conserves ? kv(t('import.rapport.conserves'), nombre(res.laisses.conserves), 'import-conserves') : null,
+            res.laisses?.retenus ? kv(t('import.rapport.retenus'), nombre(res.laisses.retenus), 'import-retenus') : null),
           res.avertissement ? C.el('p', { class: 'champ-erreur', id: 'import-avertissement', text: t('import.rapport.avertissement_recalcul') }) : null] }),
         carteCorrections(),
         carteStudioApercu(),

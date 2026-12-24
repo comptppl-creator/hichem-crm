@@ -28,6 +28,7 @@
 //     gardent leur nom (« archivée ») et ses chiffres restent dans « Par page ».
 // =============================================================================
 import { entier } from './money.js';
+import { deltaSolde } from './remboursements.js';
 import { STATUTS_REALISES } from './constants.js';
 import { clePage, normaliserPage, PLATEFORMES_PAGE } from './client-pages.js';
 
@@ -184,7 +185,7 @@ const vide = (extra = {}) => ({
  *   carte : { pageId, plateforme, nom, principale, nbSponsors, depenseDzd, depenseUsdCents, duDzd, payeAffecteDzd,
  *             partRepartieDzd, payeMoisDzd, resteDuDzd, … }
  */
-export function calculerParPage({ client = null, operations = [], sponsorsOuverts = [], lignes = [], encaissements = [], mois = '' } = {}) {
+export function calculerParPage({ client = null, operations = [], sponsorsOuverts = [], lignes = [], encaissements = [], remboursements = [], mois = '' } = {}) {
   const pages = pagesDe(client);
   const seau = new Map();                       // clé de page (minuscule) ou SANS_PAGE → compteurs
   for (const p of pages) seau.set(p.ref.toLowerCase(), vide({ ...p }));
@@ -245,8 +246,35 @@ export function calculerParPage({ client = null, operations = [], sponsorsOuvert
     }
   }
 
-  // -- Répartition en lecture seule de la part non affectée (poids = reste dû après les encaissements affectés)
   const tous = [...seau.values(), sans];
+
+  // -- Avances rendues (D51), nettes des annulations : cet argent n'est plus « payé ». Repris d'abord sur l'avance d'ouverture
+  // (hors pages), puis sur le non affecté, puis sur ce qu'une page a reçu au-delà de son dû.
+  let rendu = 0;
+  let renduMois = 0;
+  for (const r of liste(remboursements)) {
+    if (!deCeClient(r)) continue;
+    rendu += deltaSolde(r);
+    if (dansMois(r.date)) renduMois += deltaSolde(r);
+  }
+  rendu = Math.max(0, rendu - Math.max(0, -entier(client?.soldeOuvertureDzd)));
+  renduMois = Math.min(rendu, Math.max(0, renduMois));
+  const duPool = Math.min(rendu, Math.max(0, poolTotal));
+  poolTotal -= duPool;
+  rendu -= duPool;
+  const duPoolMois = Math.min(renduMois, Math.max(0, poolMois));
+  poolMois -= duPoolMois;
+  renduMois -= duPoolMois;
+  for (const s of tous) {
+    const pris = Math.min(rendu, Math.max(0, s.payeAffecteDzd - s.duDzd));
+    s.payeAffecteDzd -= pris;
+    rendu -= pris;
+    const prisMois = Math.min(renduMois, pris, Math.max(0, s.payeAffecteMoisDzd));
+    s.payeAffecteMoisDzd -= prisMois;
+    renduMois -= prisMois;
+  }
+
+  // -- Répartition en lecture seule de la part non affectée (poids = reste dû après les encaissements affectés)
   const poids = tous.map((s) => s.duDzd - s.payeAffecteDzd);
   const global = repartirProrata(poolTotal, poids);
   const duMois = repartirProrata(poolMois, poids);

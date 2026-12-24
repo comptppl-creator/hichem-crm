@@ -342,7 +342,7 @@ export async function afficher(conteneur, ctx) {
     try { offresRef = (await (await import('../data/repo.js')).repos.offres.list({ limit: 200 })) ?? []; } catch { offresRef = []; }
     const { blocAntiFautes } = await import('./anti-fautes.js');
     const af = blocAntiFautes({
-      offres: offresRef, tolerancePct: ctx.reglages?.antiFautes?.tolerancePct,
+      offres: offresRef, estAdmin: ctx.estAdmin, tolerancePct: ctx.reglages?.antiFautes?.tolerancePct,
       lire: () => ({ ...lire({ prix: cPrix.lire(), budget: cBudget.lire(), duree: cDuree.lire() }), taux: Number.isFinite(op.tauxAchat) ? op.tauxAchat : null }),
       appliquer: (o) => {
         cPrix.ecrire(String(o.prixDzd)); cBudget.ecrire(String(o.budgetUsdCents / 100).replace('.', ',')); cDuree.ecrire(String(o.dureeJours));
@@ -600,8 +600,9 @@ export async function afficher(conteneur, ctx) {
 
   /** D45 : données de l'onglet « Par page » (tout l'historique du client, lu UNE fois, comme le relevé). */
   async function chargerParPage() {
-    const x = await chargerTout();
-    return { client: d.client, operations: x.operations, sponsorsOuverts: x.sponsorsOuverts, lignes: x.lignesSo, encaissements: x.encaissements };
+    const x = await chargerDocuments();      // D59 : clients fusionnés compris
+    return { client: d.client, operations: x.operations, sponsorsOuverts: x.sponsorsOuverts, lignes: x.lignesSo,
+      encaissements: x.encaissements, remboursements: x.remboursements };
   }
 
   /** D45 : « Rattacher à une page » — n'écrit que `pageId` (+ journal) ; ancien historique « sans page » rattaché UN par un. */
@@ -722,7 +723,7 @@ export async function afficher(conteneur, ctx) {
       const v = tuile_.querySelector('.chiffre-valeur'); if (v) v.textContent = valeur;
       if (detail) tuile_.append(C.el('span', { class: 'chiffre-detail', text: detail }));
     };
-    ch.statsClientServeur(id).then((st) => {
+    ch.statsClientServeur(id, d.sourcesIds ?? []).then((st) => {
       ecrire(tuiles.total, formatDzd(st.totalDzd));
       ecrire(tuiles.sponsors, String(st.nbSponsors), vivantsSo ? t('fsec.stat_ouverts', { n: vivantsSo }) : null);
       ecrire(tuiles.recl, String(st.nbReclamations));

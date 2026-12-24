@@ -7,6 +7,7 @@ import { validerReponse } from '../../../src/core/verification.js';
 import { construireVerdict } from './extraction.mjs';
 import { construirePrompt, interroger as interrogerClaude } from './claude.mjs';
 import { outilsAutorises } from './outils.mjs';
+import { expliquer } from './demarrage.mjs';
 
 const COL = 'demandesVerification';
 const MAX_ESSAIS = 3;
@@ -16,7 +17,7 @@ const NOTE = 'Vérifié automatiquement par le relais.';
 const pourLeRelais = (d) => (d.controleur ?? 'assistant') === 'assistant';
 const code = (e) => String(e?.code ?? e?.message ?? 'erreur').slice(0, 80);
 
-export async function demarrerRelais({ db, uid, config, journal, dossier, pauseMs = 30 * 60_000, surPanne = () => {}, interroger = interrogerClaude }) {
+export async function demarrerRelais({ db, uid, config, journal, dossier, pauseMs = 30 * 60_000, repriseMs = 5 * 60_000, surPanne = () => {}, interroger = interrogerClaude }) {
   const profil = (await getDoc(doc(db, 'users', uid))).data();
   if (profil?.role !== 'assistant' || profil.actif !== true) throw new Error('Ce compte n\'est pas un compte assistant actif.');
 
@@ -34,14 +35,23 @@ export async function demarrerRelais({ db, uid, config, journal, dossier, pauseM
     noter(id, false);
   }
 
-  // Reprise au démarrage : nos demandes interrompues, et les « en cours » abandonnées depuis plus de 30 minutes.
-  const miennes = lirePrises();
-  for (const s of (await getDocs(query(collection(db, COL), where('etat', '==', 'en_cours')))).docs) {
-    if (miennes.includes(s.id) || (s.data().priseEnChargeLe ?? 0) < Date.now() - PRISE_ABANDONNEE_MS) {
-      await rendre(s.id);
-      journal(`${s.id} reprise après arrêt`);
+  let actif = null;                 // la demande en cours de vérification
+  const nonRendues = new Set();     // le retour « en attente » a échoué (coupure réseau)
+
+  /** Nos demandes interrompues, et les « en cours » abandonnées depuis plus de 30 minutes. */
+  async function reprendre() {
+    const miennes = lirePrises();
+    for (const s of (await getDocs(query(collection(db, COL), where('etat', '==', 'en_cours')))).docs) {
+      if (s.id === actif) continue;
+      const abandonnee = pourLeRelais(s.data()) && (s.data().priseEnChargeLe ?? 0) < Date.now() - PRISE_ABANDONNEE_MS;
+      if (miennes.includes(s.id) || nonRendues.has(s.id) || abandonnee) {
+        await rendre(s.id);
+        nonRendues.delete(s.id);
+        journal(`${s.id} reprise après arrêt ou coupure`);
+      }
     }
   }
+  await reprendre();
 
   async function prendre(id) {
     const priseEnChargeLe = Date.now();
@@ -100,6 +110,7 @@ export async function demarrerRelais({ db, uid, config, journal, dossier, pauseM
   async function traiter(id) {
     file.delete(id);
     if (arret.signal.aborted) return;
+    actif = id;
     let demande = null;
     try {
       demande = await prendre(id);
@@ -116,17 +127,23 @@ export async function demarrerRelais({ db, uid, config, journal, dossier, pauseM
       await echec(id, demande, r.code);
     } catch (e) {
       await echec(id, demande, code(e));
+    } finally {
+      actif = null;
     }
   }
 
   async function echec(id, demande, raison) {
     try {
       if (demande) await rendre(id, demande.priseEnChargeLe);
-    } catch (e) { journal(`${id} impossible de rendre la demande : ${code(e)}`); }
+    } catch (e) {
+      nonRendues.add(id);
+      journal(`${id} impossible de rendre la demande pour l'instant : ${expliquer(code(e))}`);
+    }
     if (arret.signal.aborted) { journal(`${id} interrompue`); return; }
     const essais = (suivi.get(id)?.essais ?? 0) + 1;
     suivi.set(id, { essais, apres: Date.now() + pauseMs });
-    journal(`${id} sans verdict : ${raison} (essai ${essais}/${MAX_ESSAIS})`);
+    const clair = expliquer(raison);
+    journal(`${id} sans verdict : ${raison}${clair === raison ? '' : ` — ${clair}`} (essai ${essais}/${MAX_ESSAIS})`);
     if (essais >= MAX_ESSAIS) { journal(`${id} laissée en attente : à vérifier à la main`); return; }
     const m = setTimeout(() => { minuteries.delete(m); ajouter(id); }, pauseMs);
     minuteries.add(m);
@@ -136,18 +153,21 @@ export async function demarrerRelais({ db, uid, config, journal, dossier, pauseM
     const s = suivi.get(id);
     if (arret.signal.aborted || file.has(id) || (s && (s.essais >= MAX_ESSAIS || Date.now() < s.apres - 50))) return;
     file.add(id);
-    travail = travail.then(() => traiter(id));   // une seule vérification à la fois
+    // Une seule vérification à la fois ; une erreur imprévue (disque plein…) ne doit pas bloquer les suivantes.
+    travail = travail.then(() => traiter(id)).catch((e) => journal(`${id} erreur : ${code(e)}`));
   }
 
   const stop = onSnapshot(query(collection(db, COL), where('etat', '==', 'en_attente')), (snap) => {
     for (const d of snap.docs.filter((x) => pourLeRelais(x.data())).sort((a, b) => (a.data().demandeLe ?? 0) - (b.data().demandeLe ?? 0))) ajouter(d.id);
-  }, (e) => { journal(`écoute interrompue : ${code(e)}`); surPanne(e); });
+  }, (e) => { journal(`écoute interrompue : ${expliquer(code(e))}`); surPanne(e); });
+  const reprise = setInterval(() => { reprendre().catch((e) => journal(`reprise remise à plus tard : ${expliquer(code(e))}`)); }, repriseMs);
   journal('relais prêt');
 
   return {
     async arreter() {
       arret.abort();
       stop();
+      clearInterval(reprise);
       for (const m of minuteries) clearTimeout(m);
       await travail;
     },

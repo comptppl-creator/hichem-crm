@@ -132,7 +132,9 @@ export async function creerEtLier(orderId) {
 export async function encaisserReste(orderId, saisie) {
   const c = commande(orderId);
   if (!c) return null;
-  const id = await L.encaisserReste(c, etat.liaisons.get(orderId) ?? null, { ...saisie, now: maintenant() });
+  // Relecture juste avant d'écrire : le reste a pu être encaissé sur un autre appareil depuis la dernière liste du site.
+  const liaisons = await L.lireLiaisons([c], maintenant());
+  const id = await L.encaisserReste(c, liaisons.get(orderId) ?? null, { ...saisie, now: maintenant() });
   await reconcilier();
   return id;
 }

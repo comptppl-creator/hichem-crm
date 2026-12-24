@@ -86,8 +86,19 @@ export async function contrepasser(col, idOriginal, motif) {
     const r = contrepassation(col, original, { date: ctx.today, motif });
     if ((await tx.get(ref(r.collection, r.id))).exists()) throw new ErreurMetier('doublon', { champ: 'motif' });
     const client = r.deltaSolde ? await lireClient(tx, original.clientId) : null;
+    // Avance sur salaire contre-passée : comme à la suppression, l'avance est DÉSACTIVÉE (jamais supprimée), sinon la
+    // retenue continuerait sur la paie d'un argent revenu en caisse.
+    let avanceDesactivee = null;
+    if (col === 'depenses' && original.categorie === 'avance_salaire' && original.avanceId) {
+      const snap = await tx.get(ref('avancesSalaire', original.avanceId));
+      if (snap.exists() && snap.data().actif === true) avanceDesactivee = original.avanceId;
+    }
     tx.set(ref(r.collection, r.id), versFirestore({ ...r.doc, ...metaCreation(ctx.uid, ctx.now) }));
     if (client) appliquerSolde(tx, client, r.deltaSolde, ctx);
+    if (avanceDesactivee) {
+      tx.update(ref('avancesSalaire', avanceDesactivee), { actif: false, ...metaMaj(ctx.uid, ctx.now) });
+      journaliser(tx, 'paie.avance_annulee', 'avancesSalaire', avanceDesactivee, { depenseId: idOriginal, montantDzd: original.montantDzd, employeId: original.employeId ?? null });
+    }
     journaliser(tx, 'ecriture.contrepasser', r.collection, r.id, { original: `${col}/${idOriginal}` });
     return r.id;
   });

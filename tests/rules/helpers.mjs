@@ -29,10 +29,10 @@ export const U = {
   assistant: 'u_assistant', assistantInactif: 'u_assistant_inactif',
 };
 export const PROFILS = {
-  [U.admin]: { role: 'admin', membre: 'dirigeant', actif: true },
-  [U.douaa]: { role: 'equipe', membre: 'douaa', actif: true },
-  [U.ryma]: { role: 'equipe', membre: 'ryma', actif: true },
-  [U.partage]: { role: 'equipe', membre: null, actif: true },
+  [U.admin]: { nom: 'Dirigeant', role: 'admin', membre: 'dirigeant', actif: true },
+  [U.douaa]: { nom: 'Douaa', role: 'equipe', membre: 'douaa', actif: true },
+  [U.ryma]: { nom: 'Ryma', role: 'equipe', membre: 'ryma', actif: true },
+  [U.partage]: { nom: 'Partage', role: 'equipe', membre: null, actif: true },
   [U.inactif]: { role: 'equipe', membre: 'wissem', actif: false },
   [U.adminInactif]: { role: 'admin', membre: null, actif: false },
   // Compte « assistant » (agent externe, « Alertes et suivi ») : lit et écrit UNIQUEMENT `alertes`

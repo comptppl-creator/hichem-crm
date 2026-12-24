@@ -1751,7 +1751,7 @@ service cloud.firestore {
       return d.keys().hasOnly(CHAMPS_BILAN()) && d.keys().hasAll(CHAMPS_BILAN())
           && d.uid == request.auth.uid && estJour(d.jour) && id == d.uid + '_' + d.jour
           && jourDe(request.time.toMillis(), d.jour)
-          && texte(d.nom, 60)
+          && texte(d.nom, 60) && d.nom.trim() == profil().get('nom', '').trim()   // nom affiché = celui du compte
           && d.lignes is string && d.lignes.size() <= 24000
           && d.lignes.matches('([a-z]{3,12}:[A-Za-z0-9_.:-]{1,120}~(fait|reporte|non_traite)~[^~\n]{0,80}~[^~\n]{0,140}\n)*')
           && d.lignes.split('\n').size() <= 60
@@ -1819,7 +1819,7 @@ service cloud.firestore {
           && estJour(d.date) && d.creneau in ['16h', 'fin'] && id == d.date + '_' + d.creneau
           && jourDe(request.time.toMillis(), d.date)
           && dateOuverte(d.date)
-          && d.uid == request.auth.uid && texte(d.nom, 60)
+          && d.uid == request.auth.uid && texte(d.nom, 60) && d.nom.trim() == profil().get('nom', '').trim()
           && entierPos(d.montantDzd) && d.theoriqueDzd is int && d.theoriqueDzd >= -1000000000 && d.theoriqueDzd <= 1000000000
           && d.ecartDzd == d.montantDzd - d.theoriqueDzd
           && texte(d.note, 140)
@@ -1856,7 +1856,7 @@ service cloud.firestore {
     }
     function relanceValide(d) {
       return d.keys().hasOnly(CHAMPS_RELANCE()) && d.keys().hasAll(CHAMPS_RELANCE())
-          && d.uid == request.auth.uid && texte(d.nom, 60)
+          && d.uid == request.auth.uid && texte(d.nom, 60) && d.nom.trim() == profil().get('nom', '').trim()
           && d.clientId is string && d.clientId.size() > 0 && d.clientId.size() <= 128 && texte(d.clientNom, 120)
           && d.type in ['paiement', 'resultats']
           && d.montantDzd is int && d.montantDzd >= 0 && d.montantDzd <= 100000000

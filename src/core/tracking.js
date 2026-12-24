@@ -13,7 +13,7 @@
 //                                   now: null = borne haute ignorée : la page publique ne se fie pas à l'horloge du téléphone)
 // cleTitreSponsor(s), apercuClient(projection, t) → titre générique / aperçu « ce que verra le client » (fiche CRM)
 // documentLien(code, {uid, now, creeLe}) → trackingLiens/{clientId} (correspondance réservée à l'équipe)
-// montantAffiche(montant, devise, {enDinar, tauxDzd}) → texte ; la conversion ne change QUE l'affichage
+// montantAffiche(montant, devise, {tauxDzd}) → texte en dinars (jamais de dollars chez le client)
 // fraicheurPublication(publieLe, now) → 'a_jour' | 'ancien' (> 24 h) | 'inconnu'
 // codeDepuisFragment(hash), lienSuivi(urlCrm, code), messageWhatsApp(tel, texte)
 //
@@ -31,7 +31,7 @@ import { estJour, jourDe, joursEntre } from './dates.js';
 import { campagne } from './operations.js';
 import { palierAu, estRecapSponsorOuvert } from './sponsors-ouverts.js';
 import { validerObservation, trierObservations, fraicheur, TYPES_RESULTAT } from './observations-pub.js';
-import { usdCentsVersDzd, formatDzd, formatUsd } from './money.js';
+import { usdCentsVersDzd, formatDzd } from './money.js';
 import { lienWhatsAppDocument } from './documents.js';
 
 export const VERSION_TRACKING = 1;
@@ -183,14 +183,16 @@ function performance(sponsorId, sponsorType, observations, now) {
   return { etat, obs: lisible };
 }
 
+// Aucun montant en devise n'est publié au client : la dépense et le budget lus sur la plateforme (USD, coût de la pub)
+// restent dans le CRM (champs présents mais toujours null).
 function champsPerf(p) {
   const o = p.obs;
   return {
     resultats: entierOuNull(o?.resultats, 1_000_000_000),
     typeResultat: o && TYPES_RESULTAT.includes(o.typeResultat) ? o.typeResultat : null,
-    depensePlateforme: entierOuNull(o?.depenseCents),
-    budgetPlateforme: entierOuNull(o?.budgetCents),
-    devisePlateforme: o && RE_DEVISE.test(String(o.devise)) ? o.devise : null,
+    depensePlateforme: null,
+    budgetPlateforme: null,
+    devisePlateforme: null,
     periodeDu: jourOuNull(o?.periodeDu),
     periodeAu: jourOuNull(o?.periodeAu),
     fraicheur: FRAICHEURS.includes(p.etat) ? p.etat : null,
@@ -205,12 +207,6 @@ function sponsorOperation(o, statut, today, perf) {
   const standard = typeof o.offreId === 'string' && o.offreId !== '';
   const c = o.statut === 'en_attente' ? null : campagne(o, today);
   const total = totauxSponsor(o);   // lot 11 : origine + prolongations
-  const budget = entierOuNull(standard ? total.prixDzd : total.budgetUsdCents);
-  let depense = null;
-  // Dépensé réel d'une offre personnalisée : observation en USD (devise du budget) couvrant le sponsor depuis son début.
-  if (!standard && perf.obs && perf.obs.devise === 'USD' && entierOk(perf.obs.depenseCents) && c && estJour(perf.obs.periodeDu) && perf.obs.periodeDu <= c.debut) {
-    depense = perf.obs.depenseCents;
-  }
   return {
     // Libellé interne publié seulement pour une offre du catalogue ; offre personnalisée : titre générique (page).
     ref: standard ? texteCourt(o.libelle, LIMITES.ref) : '',
@@ -219,24 +215,19 @@ function sponsorOperation(o, statut, today, perf) {
     debut: c ? c.debut : null,
     fin: c ? c.dernierJour : null,
     dureeJours: entierOuNull(total.dureeJours, 365),
-    devise: standard ? 'DZD' : 'USD',
-    budget,
+    devise: 'DZD',
+    budget: entierOuNull(total.prixDzd), // le prix payé par le client, jamais le budget en dollars
     budgetType: 'total',
-    depense,
+    depense: null,
     depenseEstimee: false,
-    restant: depense !== null && budget !== null ? Math.max(0, budget - depense) : null,
+    restant: null,
     tauxDzd: null,
     ...champsPerf(perf),
   };
 }
 
-function tauxUnique(s) {
-  const taux = [...new Set(liste(s.paliers).map((p) => p?.tauxVente))];
-  return taux.length === 1 && tauxOk(taux[0]) ? taux[0] : null;
-}
-
 function sponsorOuvert(s, statut, today, lignes, perf) {
-  const siennes = liste(lignes).filter((l) => l && l.sponsorId === s.id && entierOk(l.usdCents));
+  const siennes = liste(lignes).filter((l) => l && l.sponsorId === s.id && entierOk(l.dzd));
   const palier = palierAu(s, estJour(s.fin) && s.fin < today ? s.fin : today);
   return {
     ref: '',
@@ -245,13 +236,13 @@ function sponsorOuvert(s, statut, today, lignes, perf) {
     debut: jourOuNull(s.debut),
     fin: jourOuNull(s.fin),
     dureeJours: null,
-    devise: 'USD',
-    budget: entierOuNull(palier?.budgetUsdCents),
+    devise: 'DZD',
+    budget: entierOk(palier?.budgetUsdCents) && tauxOk(palier?.tauxVente) ? usdCentsVersDzd(palier.budgetUsdCents, palier.tauxVente) : null,
     budgetType: 'quotidien',
-    depense: siennes.length ? siennes.reduce((t, l) => t + l.usdCents, 0) : null,
+    depense: siennes.length ? siennes.reduce((t, l) => t + l.dzd, 0) : null,
     depenseEstimee: siennes.some((l) => l.statut !== 'confirme'),
     restant: null,
-    tauxDzd: tauxUnique(s),
+    tauxDzd: null,
     ...champsPerf(perf),
   };
 }
@@ -331,12 +322,14 @@ export function validerProjection(d, { now = Date.now() } = {}) {
 // ---------------------------------------------------------------------------
 // Affichage
 // ---------------------------------------------------------------------------
-/** USD (centimes) affiché en dollars, ou en dinars avec le taux de CETTE offre ; DZD tel quel ; null → « — ». */
-export function montantAffiche(montant, devise, { enDinar = false, tauxDzd = null } = {}) {
+/**
+ * Montant montré au CLIENT : toujours en dinars. DZD tel quel ; un ancien document en USD est converti avec le taux de
+ * CETTE offre ; sans taux (ou valeur absente) → « — ». Jamais de dollars.
+ */
+export function montantAffiche(montant, devise, { tauxDzd = null } = {}) {
   if (!Number.isSafeInteger(montant)) return '—';
   if (devise === 'DZD') return formatDzd(montant);
-  if (enDinar && tauxOk(tauxDzd)) return formatDzd(usdCentsVersDzd(montant, tauxDzd));
-  return formatUsd(montant);
+  return tauxOk(tauxDzd) ? formatDzd(usdCentsVersDzd(montant, tauxDzd)) : '—';
 }
 
 /** Clé i18n du titre générique (null si le sponsor a un libellé publié : offre du catalogue). */
