@@ -449,5 +449,7 @@ export default {
   'import.coll.auditAssistant': 'سجل المصادقات',
   'import.coll.paieAssistant': 'الأجور (عرض المساعد)',
   'import.coll.activiteJour': 'نشاط اليوم',
+  'import.coll.cloturesMois': 'الإغلاقات الشهرية',
+  'import.coll.cloturesMoisPrive': 'الإغلاقات الشهرية (تفاصيل خاصة)',
   // --- LOT 3 : fin ---
 };

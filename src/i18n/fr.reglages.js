@@ -460,5 +460,7 @@ export default {
   'import.coll.auditAssistant': 'Historique des validations',
   'import.coll.paieAssistant': 'Paie (vue assistant)',
   'import.coll.activiteJour': 'Activité du jour',
+  'import.coll.cloturesMois': 'Clôtures mensuelles',
+  'import.coll.cloturesMoisPrive': 'Clôtures mensuelles (détail privé)',
   // --- LOT 3 : fin ---
 };
