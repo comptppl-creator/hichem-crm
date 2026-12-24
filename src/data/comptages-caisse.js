@@ -11,6 +11,9 @@
 // corrigerComptage({comptage, montant, note, now}) → champs corrigés (une fois, 10 minutes, auteur)
 // chargerComptages({du, au})                 → historique (admin), au plus 400, récents d'abord ; ne lève jamais
 // =============================================================================
+// >>> LOT 5 : journal des modifications
+import { ecritureSuivie } from './journal-modifs.js';
+// <<< LOT 5
 import * as S from './sdk.js';
 import { db } from './firebase.js';
 import { sessionRequise } from './session.js';
@@ -46,7 +49,8 @@ export async function lireComptagesDuJour(jour) {
 export async function theoriqueLiquide({ reglages, jour, instant }) {
   const depuis = reglages?.caisses?.depuis ?? null;
   if (!estJour(depuis) || jour < depuis) throw new ErreurMetier('refuse', { raison: 'avant_depuis' });
-  const caisses = await chargerCaisses(reglages);
+  // D61 : si une source d'argent (encaissements, dépenses, remboursements…) ne se lit pas, PAS de théorique : un écart faux est pire qu'aucun
+  const caisses = await chargerCaisses(reglages).catch((e) => { throw new ErreurMetier('refuse', { raison: 'lecture_caisses', cause: String(e?.code ?? e?.message ?? '').slice(0, 60) }); });
   const lignes = lignesCaisse(caisses, { depuis });
   return theorique({ lignes, ouvertureLiquide: ouvertureDepuisReglages(reglages.caisses).liquide, jour, instant });
 }
@@ -62,7 +66,7 @@ export async function enregistrerComptage({ jour, creneau, montant, note = '', r
   const theoriqueDzd = await theoriqueLiquide({ reglages, jour, instant: now });
   const { id, doc } = construireComptage({ jour, creneau, uid: s.uid, nom: s.nom, montant: v.valeurs.montantDzd, note: v.valeurs.note, theoriqueDzd });
   try {
-    await S.setDoc(S.doc(db, COL_COMPTAGES, id), { ...doc, creeLe: S.serverTimestamp() });
+    await ecritureSuivie(COL_COMPTAGES, id, doc, () => S.setDoc(S.doc(db, COL_COMPTAGES, id), { ...doc, creeLe: S.serverTimestamp() }), { creation: true });   // LOT 5
   } catch (e) { throw traduireErreur(e); }
   return { id, ...doc, creeLe: now };
 }
@@ -71,7 +75,7 @@ export async function corrigerComptage({ comptage, montant, note = '', now }) {
   const s = sessionRequise();
   const patch = corrigerCore(comptage, { montant, note, uid: s.uid, now });
   try {
-    await S.updateDoc(S.doc(db, COL_COMPTAGES, comptage.id), { ...patch, corrigeLe: S.serverTimestamp() });
+    await ecritureSuivie(COL_COMPTAGES, comptage.id, patch, () => S.updateDoc(S.doc(db, COL_COMPTAGES, comptage.id), { ...patch, corrigeLe: S.serverTimestamp() }));   // LOT 5
   } catch (e) { throw traduireErreur(e); }
   return patch;
 }

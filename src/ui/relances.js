@@ -57,14 +57,14 @@ function ligne(ctx, r, client, apres) {
 }
 
 /** Onglet « Relances » de la fiche client : lecture à la demande, liste à pages numérotées. */
-export function sectionRelancesClient(ctx, { clientId, client, apres }) {
+export function sectionRelancesClient(ctx, { clientId, client, apres, sourcesIds = [] }) {
   const zone = C.el('div', { class: 'pile' });
   let demarre = false;
   const charger = async () => {
     C.vider(zone).append(C.chargement());
     try {
       const M = await import('../data/relances.js');
-      const relances = trierRelances(await M.chargerRelancesClient(clientId));
+      const relances = trierRelances(await M.chargerRelancesClient(clientId, sourcesIds));
       const liste = listePaginee({ id: 'relances', items: relances, etiquette: t('relances.etiquette'),
         vide: C.el('p', { class: 'texte-discret', id: 'relances-vide', text: t('relances.vide') }),
         rendreLigne: (r) => ligne(ctx, r, client, async () => { await charger(); await apres?.(); }) });

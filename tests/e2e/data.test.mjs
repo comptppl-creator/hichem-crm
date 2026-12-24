@@ -652,6 +652,14 @@ describe('paie (admin)', () => {
     assert.equal(deps[0].categorie, 'avance_salaire');
     assert.equal(deps[0].periode, moisCourant);
     await rejette(M.creerAvance({ employeId: 'ryma', montantDzd: 30000, mois: 0, debut: moisCourant, caisse: 'liquide' }), 'valeur_inconnue');
+    // Annuler la dépense de l'avance désactive l'avance liée (jamais supprimée) et trace l'écriture.
+    await M.supprimerDepense(deps[0].id);
+    assert.equal(await lire('depenses', deps[0].id), null);
+    const apres = await lire('avancesSalaire', av);
+    assert.equal(apres.actif, false);
+    assert.equal(apres.montantDzd, 30000);
+    const jr = (await repos.journal.list()).filter((j) => j.action === 'paie.avance_annulee' && j.refId === av);
+    assert.equal(jr.length, 1);
   });
   it('figerPaie / rouvrirPaie', async () => {
     const fiches = [{ employeId: 'douaa', mois: moisCourant, netDzd: 20000 }, { employeId: 'ryma', mois: moisCourant, netDzd: 1 }];

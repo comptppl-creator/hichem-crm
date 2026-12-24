@@ -61,6 +61,7 @@ export default {
   'argent.depenses.vide_texte': 'Les dépenses notées apparaîtront ici.',
   'argent.depenses.charge_fixe': 'charge fixe',
   'argent.depenses.annuler_confirmer': 'Annuler la dépense « {libelle} » ({montant}) ?',
+  'argent.depenses.annuler_avance_confirmer': 'Annuler l’avance « {libelle} » ({montant}) ? La retenue sur la paie s’arrête (l’avance est désactivée, pas supprimée).',
   'argent.depenses.annule_ok': 'Dépense annulée.',
 
   // Charges fixes

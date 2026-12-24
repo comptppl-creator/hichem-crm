@@ -25,6 +25,9 @@ import {
   transitionRdvPermise, venteNecessaire, libelleVente, STATUTS_SHOOTING, STATUTS_SHOOTING_OUVERTS,
 } from '../core/studio.js';
 
+// >>> LOT 5 : journal des modifications
+import { transactionSuivie } from './journal-modifs.js';
+// <<< LOT 5
 const ref = (col, id) => S.doc(db, col, id);
 const rdvRepo = creerRepo('rdvStudio');
 const shootRepo = creerRepo('shootingsStudio');
@@ -35,7 +38,7 @@ function contexte() {
   return { s, uid: s.uid, now, today: jourDe(now) };
 }
 async function transaction(corps) {
-  try { return await S.runTransaction(db, corps, { maxAttempts: 30 }); } catch (e) { throw traduireErreur(e); }
+  try { return await transactionSuivie(corps, { maxAttempts: 30 }); } catch (e) { throw traduireErreur(e); }
 }
 function exiger(res) {
   if (!res.ok) { const e = res.erreurs[0]; throw new ErreurMetier(e.code, { champ: e.champ, erreurs: res.erreurs }); }

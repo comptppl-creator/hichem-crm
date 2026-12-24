@@ -100,7 +100,7 @@ async function saisir(ctx, e, modele, { corrige = null } = {}) {
             return true;
           } catch (err) {
             const raison = err?.details?.raison;
-            msg.textContent = raison === 'creneau_pas_ouvert' || raison === 'avant_depuis' || raison === 'correction_impossible'
+            msg.textContent = raison === 'creneau_pas_ouvert' || raison === 'avant_depuis' || raison === 'correction_impossible' || raison === 'lecture_caisses'
               ? t(`cloture.erreur.${raison}`) : C.messageErreur(err);
             return false;
           }

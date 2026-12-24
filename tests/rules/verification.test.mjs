@@ -90,6 +90,34 @@ test('anti-doublon : la demande ACTIVE n\'est jamais écrasée ; la suivante n\'
   await ko(creer(U.douaa, `demandesVerification/ver_${s.sid}_x`, demande(s, U.douaa)));
 });
 
+test('D58 : controleur / executant FACULTATIFS (la demande manuelle d\'avant reste valide) ; "assistant" ou uid humain ≠ exécutant', async () => {
+  const s = await sponsor();
+  await ok(creer(U.douaa, chemin(s.sid), demande(s, U.douaa, { controleur: 'assistant', executant: U.douaa })));      // création automatique
+  const s2 = await sponsor();
+  await ok(creer(U.douaa, chemin(s2.sid), demande(s2, U.douaa)));                                                       // sans les 2 champs
+  const s3 = await sponsor();
+  await ok(creer(U.douaa, chemin(s3.sid), demande(s3, U.douaa, { controleur: U.ryma, executant: U.douaa })));           // humain ≠ exécutant
+  const s4 = await sponsor();
+  await ok(creer(U.douaa, chemin(s4.sid), demande(s4, U.douaa, { controleur: U.ryma })));                              // exécutant absent
+  const s5 = await sponsor();
+  await ok(creer(U.admin, chemin(s5.sid), demande(s5, U.admin, { controleur: 'assistant', executant: U.admin })));
+});
+test('D58 : contrôleur humain = exécutant refusé ; champs vides, trop longs ou non texte refusés', async () => {
+  const s = await sponsor();
+  await ko(creer(U.douaa, chemin(s.sid), demande(s, U.douaa, { controleur: U.douaa, executant: U.douaa })));
+  for (const m of [{ controleur: '' }, { executant: '' }, { controleur: 'c'.repeat(129) }, { executant: 'e'.repeat(129) }, { controleur: 5 }, { executant: 5 }, { controleur: null }]) {
+    await ko(creer(U.douaa, chemin(s.sid), demande(s, U.douaa, m)));
+  }
+});
+test('D58 : controleur / executant ne se modifient jamais après coup (champs figés pour l\'assistante aussi)', async () => {
+  const s = await sponsor();
+  const p = chemin(s.sid);
+  await seed(p, demande(s, U.douaa, { controleur: 'assistant', executant: U.douaa }));
+  await ko(modifier(U.assistant, p, patchVerdict(U.assistant, { controleur: U.assistant })));
+  await ko(modifier(U.douaa, p, { controleur: 'autre' }));
+  await ok(modifier(U.assistant, p, patchVerdict(U.assistant)));
+});
+
 // ---------------------------------------------------------------- mise à jour
 async function active(uid = U.douaa) { const s = await sponsor(); const d = demande(s, uid); await seed(chemin(s.sid), d); return { s, d, p: chemin(s.sid) }; }
 

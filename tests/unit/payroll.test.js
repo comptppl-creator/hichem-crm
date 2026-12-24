@@ -86,7 +86,7 @@ describe('fichePaie', () => {
     });
     assert.deepEqual(f, {
       employeId: 'douaa', mois: '2026-12', baseDzd: 40000, primeEquipeDzd: 5000, primesManuellesDzd: 0,
-      joursAbsence: 2, retenueAbsenceDzd: 2667, retenueAvancesDzd: 10000, brutDzd: 45000, netDzd: 32333,
+      joursAbsence: 2, retenueAbsenceDzd: 2667, retenueAvancesDzd: 10000, avanceEcheanceDzd: 10000, avanceReporteeDzd: 0, avanceResteDzd: 0, brutDzd: 45000, netDzd: 32333,
       payeDzd: 20000, resteDzd: 12333, statut: 'partiel',
     });
   });
@@ -206,5 +206,60 @@ describe('avertissementPaiement', () => {
   test('net 0 : tout versement dépasse', () => {
     assert.equal(avertissementPaiement({ netDzd: 0, payeDzd: 0 }, 1, 'salaire'), 'depassement');
     assert.equal(avertissementPaiement({ netDzd: 0, payeDzd: 0 }, 0, 'salaire'), null);
+  });
+});
+
+describe('fichePaie : avance supérieure au salaire (report, jamais perdue)', () => {
+  const f = (mois, base, extra = {}) => fichePaie({ employeId: 'douaa', mois, salaireBaseDzd: base, ...extra });
+  test('avance < salaire : retenue entière, rien à reporter', () => {
+    const r = f('2026-12', 40000, { avances: [avance({ montantDzd: 10000, mois: 1 })] });
+    assert.equal(r.retenueAvancesDzd, 10000);
+    assert.equal(r.avanceResteDzd, 0);
+    assert.equal(r.netDzd, 30000);
+  });
+  test('avance = salaire : net 0, rien à reporter', () => {
+    const r = f('2026-12', 40000, { avances: [avance({ montantDzd: 40000, mois: 1 })] });
+    assert.equal(r.retenueAvancesDzd, 40000);
+    assert.equal(r.avanceResteDzd, 0);
+    assert.equal(r.netDzd, 0);
+  });
+  test('avance > salaire sur 3 mois : le surplus est reporté puis retenu, total exact', () => {
+    const av = avance({ montantDzd: 150000, mois: 1 }); // 150 000 dus en 1 mois, salaire 40 000
+    const r1 = f('2026-12', 40000, { avances: [av] });
+    assert.deepEqual([r1.avanceEcheanceDzd, r1.retenueAvancesDzd, r1.avanceResteDzd, r1.netDzd], [150000, 40000, 110000, 0]);
+    const r2 = f('2027-01', 40000, { avances: [av], avanceReporteeDzd: r1.avanceResteDzd });
+    assert.deepEqual([r2.retenueAvancesDzd, r2.avanceResteDzd, r2.netDzd], [40000, 70000, 0]);
+    const r3 = f('2027-02', 40000, { avances: [av], avanceReporteeDzd: r2.avanceResteDzd });
+    assert.deepEqual([r3.retenueAvancesDzd, r3.avanceResteDzd], [40000, 30000]);
+    const r4 = f('2027-03', 50000, { avances: [av], avanceReporteeDzd: r3.avanceResteDzd });
+    assert.deepEqual([r4.retenueAvancesDzd, r4.avanceResteDzd, r4.netDzd], [30000, 0, 20000]);
+    assert.equal(r1.retenueAvancesDzd + r2.retenueAvancesDzd + r3.retenueAvancesDzd + r4.retenueAvancesDzd, 150000);
+  });
+  test('report seul (échéancier terminé) + échéance du mois s\'additionnent', () => {
+    const r = f('2027-05', 30000, { avanceReporteeDzd: 12000 });
+    assert.equal(r.retenueAvancesDzd, 12000);
+    assert.equal(r.netDzd, 18000);
+    const r2 = f('2027-01', 30000, { avances: [avance()], avanceReporteeDzd: 25000 }); // 10 000 + 25 000 > 30 000
+    assert.deepEqual([r2.retenueAvancesDzd, r2.avanceResteDzd, r2.netDzd], [30000, 5000, 0]);
+  });
+  test('absences d\'abord : la capacité = brut − absences ; report invalide ignoré', () => {
+    const r = f('2026-12', 30000, { absences: [abs('2026-12-01'), abs('2026-12-02')], avances: [avance({ montantDzd: 30000, mois: 1 })], avanceReporteeDzd: -5 });
+    assert.equal(r.retenueAbsenceDzd, 2000);
+    assert.equal(r.retenueAvancesDzd, 28000);
+    assert.equal(r.avanceResteDzd, 2000);
+    assert.equal(r.netDzd, 0);
+  });
+  test('annulation : avance inactive → plus de retenue ; sans report, pas de reste', () => {
+    const r = f('2026-12', 40000, { avances: [avance({ actif: false })] });
+    assert.equal(r.retenueAvancesDzd, 0);
+    assert.equal(r.avanceResteDzd, 0);
+    assert.equal(r.netDzd, 40000);
+  });
+  test('paie figée : les lignes déjà figées gardent net, retenue et reste', () => {
+    const ligne = f('2026-12', 40000, { avances: [avance({ montantDzd: 90000, mois: 1 })] });
+    const fig = ficheFigee(ligne, []);
+    assert.equal(fig.retenueAvancesDzd, 40000);
+    assert.equal(fig.avanceResteDzd, 50000);
+    assert.equal(fig.netDzd, 0);
   });
 });

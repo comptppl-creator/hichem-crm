@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   avanceDisponibleDzd, deltaSolde, idAnnulation, estAnnule, validerRemboursement, validerAnnulation, controleRemboursement,
-  documentRemboursement, documentAnnulation, remboursementsDuClient, totalRenduDzd, CAISSES_REMBOURSEMENT,
+  documentRemboursement, documentAnnulation, remboursementsDuClient, totalRenduDzd, CAISSES_REMBOURSEMENT, rendusParCompte,
 } from '../../src/core/remboursements.js';
+import { preparerRapport } from '../../src/core/services.js';
+import { creancesFinPeriode } from '../../src/core/resultat.js';
+import { controlerPeriode, idAlerteControle, contenuAlerte, planifierPublication } from '../../src/core/controle-interne.js';
 import { soldeClient, soldesClients, historiqueClient, ecartsSoldes } from '../../src/core/debts.js';
 import { lignesCaisse, soldes, livre, flux, alertesCaisses } from '../../src/core/ledger.js';
 
@@ -169,4 +172,98 @@ test('liste d\'un client : la plus récente d\'abord, les autres clients ignoré
   const l = remboursementsDuClient('cli_a', [rmb({ id: 'a', date: '2026-12-10' }), rmb({ id: 'b', date: '2026-12-12', createdAt: 1 }),
     rmb({ id: 'c', date: '2026-12-12', createdAt: 9 }), rmb({ id: 'z', clientId: 'cli_b' })]);
   assert.deepEqual(l.map((x) => x.id), ['c', 'b', 'a']);
+});
+
+// ---------------------------------------------------------------------------
+// D61 : l'équipe crée aussi des remboursements (motif obligatoire) ; rapport de fin de service
+// ---------------------------------------------------------------------------
+test('D61 : motif OBLIGATOIRE pour l\'équipe (motifRequis), facultatif pour l\'admin ; plafond et verrou inchangés', () => {
+  const base = { clientId: 'cli_a', date: '2026-12-12', caisse: 'liquide', montantDzd: 4000 };
+  assert.deepEqual(validerRemboursement({ ...base, motif: '' }, { client }), { ok: true, erreurs: [] });
+  assert.deepEqual(codes(validerRemboursement({ ...base, motif: '' }, { client, motifRequis: true })), ['motif:motif_requis']);
+  assert.deepEqual(codes(validerRemboursement({ ...base, motif: '   ' }, { client, motifRequis: true })), ['motif:motif_requis']);
+  assert.deepEqual(codes(validerRemboursement(base, { client, motifRequis: true })), ['motif:motif_requis']);
+  assert.deepEqual(validerRemboursement({ ...base, motif: 'Client parti' }, { client, motifRequis: true }), { ok: true, erreurs: [] });
+  assert.deepEqual(codes(validerRemboursement({ ...base, motif: 'x', montantDzd: 10001 }, { client, motifRequis: true })), ['montantDzd:trop_grand']);
+  assert.deepEqual(codes(validerRemboursement({ ...base, motif: 'x', date: '2026-12-01' }, { client, motifRequis: true, depuis: '2026-12-05' })), ['date:date_verrouillee']);
+});
+
+test('D61 rendusParCompte : seulement les remboursements de CE compte ce jour-là, hors annulés, par caisse', () => {
+  const a = rmb({ id: 'r1', createdBy: 'u1', montantDzd: 4000, caisse: 'liquide' });
+  const b = rmb({ id: 'r2', createdBy: 'u1', montantDzd: 1500, caisse: 'baridimob' });
+  const c = rmb({ id: 'r3', createdBy: 'u1', montantDzd: 700 });                       // annulé ci-dessous
+  const ann = rmb({ id: 'ann_r3', type: 'annulation', annuleId: 'r3', createdBy: 'adm', montantDzd: 700 });
+  const autreCompte = rmb({ id: 'r4', createdBy: 'u2', montantDzd: 999 });
+  const autreJour = rmb({ id: 'r5', createdBy: 'u1', date: '2026-12-11', montantDzd: 888 });
+  const toutes = [a, b, c, ann, autreCompte, autreJour];
+  const avant = JSON.stringify(toutes);
+  assert.deepEqual(rendusParCompte(toutes, { uid: 'u1', jour: '2026-12-12' }), { nb: 2, totalDzd: 5500, liquideDzd: 4000, baridimobDzd: 1500 });
+  assert.deepEqual(rendusParCompte(toutes, { uid: 'u2', jour: '2026-12-12' }), { nb: 1, totalDzd: 999, liquideDzd: 999, baridimobDzd: 0 });
+  assert.deepEqual(rendusParCompte(toutes, { uid: 'u3', jour: '2026-12-12' }), { nb: 0, totalDzd: 0, liquideDzd: 0, baridimobDzd: 0 });
+  assert.deepEqual(rendusParCompte(toutes, { uid: '', jour: '2026-12-12' }).nb, 0);
+  assert.deepEqual(rendusParCompte(null, { uid: 'u1', jour: '2026-12-12' }).nb, 0);
+  assert.equal(JSON.stringify(toutes), avant);
+});
+
+test('D61 : le remboursement saisi par l\'employé est DÉJÀ dans la caisse attendue (même calcul que le rapport de fin de service)', () => {
+  const ouverture = { liquide: 50000, baridimob: 0, usdt: 0 };
+  const sans = soldes(ouverture, lignesCaisse({ encaissements: [enc] }, { depuis: '2026-12-01' }));
+  const avec = soldes(ouverture, lignesCaisse({ encaissements: [enc], remboursements: [rmb({ createdBy: 'u1' })] }, { depuis: '2026-12-01' }));
+  assert.equal(sans.liquide - avec.liquide, 4000);
+});
+
+test('D61 rapport de fin de service : rendusClients enregistré seulement s\'il y a eu des remboursements', () => {
+  const base = { jour: '2026-12-12', membre: 'douaa', uid: 'u1', now: 1_800_000_000_000, soldesTheoriques: { liquide: 46000, baridimob: 0 }, caisseComptee: { liquideDzd: 46000, baridimobDzd: null } };
+  const avec = preparerRapport({ ...base, rendusClients: { nb: 2, totalDzd: 5500, liquideDzd: 4000, baridimobDzd: 1500 } });
+  assert.deepEqual(avec.rendusClients, { nb: 2, totalDzd: 5500, liquideDzd: 4000, baridimobDzd: 1500 });
+  assert.equal(avec.ecart.liquideDzd, 0);                 // le théorique est déjà net du remboursement : pas d'écart
+  assert.equal('rendusClients' in preparerRapport({ ...base, rendusClients: { nb: 0, totalDzd: 0, liquideDzd: 0, baridimobDzd: 0 } }), false);
+  assert.equal('rendusClients' in preparerRapport(base), false);
+});
+
+test('D61 créances à la fin d\'un mois passé : les avances rendues APRÈS la fin sont retirées (comme les encaissements)', () => {
+  // c1 avait 10 000 d'avance à fin novembre ; rendu 4 000 le 5 décembre → solde actuel −6 000, créance fin novembre : 0
+  // c2 devait 2 000 à fin novembre, a payé 5 000 en décembre (avance 3 000) puis on lui a rendu 3 000 → solde actuel 0 ; fin novembre : 2 000
+  const clients = [{ id: 'c1', soldeDzd: -6000 }, { id: 'c2', soldeDzd: 0 }];
+  const apres = {
+    encaissements: [{ id: 'e1', clientId: 'c2', date: '2026-12-03', montantDzd: 5000 }],
+    remboursements: [rmb({ id: 'r1', clientId: 'c1', date: '2026-12-05', montantDzd: 4000 }), rmb({ id: 'r2', clientId: 'c2', date: '2026-12-06', montantDzd: 3000 }),
+      rmb({ id: 'r3', clientId: 'c1', date: '2026-11-20', montantDzd: 777 })],   // avant la fin : ignoré ici
+  };
+  assert.deepEqual(creancesFinPeriode({ clients, ...apres }, '2026-11-30'), { creancesDzd: 2000, nbClients: 1 });
+  // sans la prise en compte des remboursements (ancien calcul) : c1 → −6000 = avance, c2 → 0 + 5000 = 5000 (faux)
+  assert.deepEqual(creancesFinPeriode({ clients, encaissements: apres.encaissements }, '2026-11-30'), { creancesDzd: 5000, nbClients: 1 });
+  // annulation postérieure : retirée à l'envers
+  const ann = rmb({ id: 'ann_r1', type: 'annulation', annuleId: 'r1', clientId: 'c1', date: '2026-12-07', montantDzd: 4000 });
+  assert.deepEqual(creancesFinPeriode({ clients: [{ id: 'c1', soldeDzd: -10000 }], remboursements: [apres.remboursements[0], ann] }, '2026-11-30'), { creancesDzd: 0, nbClients: 0 });
+});
+
+test('D61 contrôle interne : une alerte admin par remboursement saisi par un employé (id stable), rien pour l\'admin ni pour une annulation', () => {
+  const r = rmb({ id: 'rmb_x1', createdBy: 'u_emp', date: '2026-12-15', motif: 'Client parti', caisse: 'baridimob', montantDzd: 4000, clientNom: 'Atelier Test' });
+  const auteurs = new Map([['u_emp', { nom: 'Douaa', role: 'equipe' }], ['u_adm', { nom: 'Chef', role: 'admin' }]]);
+  const cs = controlerPeriode({ today: '2026-12-17', remboursements: [r, rmb({ id: 'rmb_a', createdBy: 'u_adm', date: '2026-12-15' }),
+    rmb({ id: 'ann_x', type: 'annulation', annuleId: 'rmb_x1', createdBy: 'u_adm', date: '2026-12-16' }),
+    rmb({ id: 'rmb_vieux', createdBy: 'u_emp', date: '2026-10-01' })], auteurs });
+  assert.equal(cs.length, 1);
+  assert.equal(cs[0].code, 'remboursement_equipe');
+  assert.equal(cs[0].niveau, 'a_verifier');
+  assert.equal(cs[0].remboursementId, 'rmb_x1');
+  assert.equal(idAlerteControle(cs[0]), 'ctl_remboursement_equipe_rmb_x1');
+  const k = contenuAlerte(cs[0]);
+  assert.equal(k.categorie, 'paiement');
+  assert.equal(k.niveau, 'attention');
+  assert.deepEqual(k.lien, { type: 'client', id: 'cli_a', nom: 'Atelier Test' });
+  assert.match(k.titre, /Douaa/);
+  assert.match(k.texte, /Client parti/);
+  assert.doesNotMatch(k.texte, /Saisi :/);
+  assert.ok(k.titre.length <= 120);
+  // l'alerte est visible admin, créée une seule fois (2e passage : rien) et valide pour le schéma d'alertes
+  const plan = planifierPublication(cs, [], { uid: 'u_adm', now: 1_800_000_000_000, today: '2026-12-17' });
+  assert.equal(plan.creations.length, 1);
+  assert.equal(plan.creations[0].doc.visibilite, 'admin');
+  assert.equal(plan.creations[0].doc.source, 'controle');
+  const plan2 = planifierPublication(cs, [{ id: plan.creations[0].id, ...plan.creations[0].doc }], { uid: 'u_adm', now: 1_800_000_000_000, today: '2026-12-17' });
+  assert.deepEqual([plan2.creations.length, plan2.majs.length, plan2.inchanges], [0, 0, 1]);
+  // auteur inconnu = employé (jamais ignoré)
+  assert.equal(controlerPeriode({ today: '2026-12-17', remboursements: [r] }).length, 1);
 });
