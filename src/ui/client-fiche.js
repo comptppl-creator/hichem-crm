@@ -51,7 +51,7 @@ import {
 import { creerFlux, creerPaginateur, pagesMemoire, comparerRecentsDabord } from '../core/pagination-curseur.js';
 import { listeCurseur } from './pagination.js';
 import { sectionRelancesClient } from './relances.js';
-import { appliquerFusions } from '../core/fusion-clients.js';
+import { appliquerFusions, ficheUnifiee, rattacher } from '../core/fusion-clients.js';
 import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
 import { donneesRecu, releveClient } from '../core/documents.js';
 import { estAnnule, avanceDisponibleDzd } from '../core/remboursements.js';
@@ -105,7 +105,11 @@ export async function afficher(conteneur, ctx) {
         // D51/D61 : avances rendues (lues par l'équipe aussi) ; petite liste, gardée en mémoire. Un échec de lecture n'est PAS
         // avalé : solde, historique et relevé seraient faux → avertissement visible (d.avertLecture) au lieu d'un calcul silencieux.
         d.avertLecture = false;
-        try { d.remboursements = await ch.chargerRemboursementsClient(id); } catch { d.remboursements = []; d.avertLecture = true; }
+        try {
+          // D59 : ceux des clients fusionnés aussi, rattachés à cette fiche (en mémoire seulement)
+          const lots = await Promise.all([id, ...d.sourcesIds].map((x) => ch.chargerRemboursementsClient(x)));
+          d.remboursements = rattacher(lots.flat(), new Map(d.sourcesIds.map((x) => [x, id])));
+        } catch { d.remboursements = []; d.avertLecture = true; }
         d.paginateur = creerPaginateur({ flux: [d.flux.operations, d.flux.ventes, d.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(d)))], comparer: comparerRecentsDabord });
         await d.paginateur.suivante();
         if (d.paginateur.erreur) throw d.paginateur.erreur;
@@ -125,6 +129,14 @@ export async function afficher(conteneur, ctx) {
   const chargerTout = async () => {
     if (!tout) tout = await ch.chargerFicheClient(id);
     return tout;
+  };
+  /** Reçu et relevé : tout l'historique de cette fiche ET de ses clients fusionnés (D59). */
+  const chargerDocuments = async () => {
+    const x = await chargerTout();
+    const sources = d.sources ?? [];
+    if (!sources.length) return { ...x, client: x.client ?? d.client, lignesOuvertes: x.lignesOuvertes ?? [], remboursements: d.remboursements ?? [] };
+    const autres = await Promise.all(sources.map((s) => ch.chargerFicheClient(s.id)));
+    return ficheUnifiee(d.client, sources, [x, ...autres], d.remboursements ?? []);
   };
   /** Documents déjà lus d'une collection (pages ouvertes + lot en attente). */
   const lus = (col) => (d.flux?.[col]?.lus ?? []);
@@ -377,9 +389,8 @@ export async function afficher(conteneur, ctx) {
   async function ouvrirDocumentRecu(type, docId) {
     if (d.avertLecture) { ctx.toast(t('rb.avert_lecture'), 'erreur'); return; }   // D61 : pas de document imprimé avec un solde faux
     let x;
-    try { x = await chargerTout(); } catch (e) { erreur(e); return; }
-    const r = donneesRecu(type, docId, { client: x.client ?? d.client, operations: x.operations, ventes: x.ventes, encaissements: x.encaissements, reglages: ctx.reglages,
-      lignesOuvertes: x.lignesOuvertes ?? [], remboursements: d.remboursements ?? [] });
+    try { x = await chargerDocuments(); } catch (e) { erreur(e); return; }
+    const r = donneesRecu(type, docId, { ...x, reglages: ctx.reglages });
     if (!r) { ctx.toast(t('doc.introuvable'), 'erreur'); return; }
     const m = await import('./documents.js');
     m.ouvrirRecu(ctx, r);
@@ -403,9 +414,8 @@ export async function afficher(conteneur, ctx) {
     });
     if (ok !== true) return;
     let x;
-    try { x = await chargerTout(); } catch (e) { erreur(e); return; }
-    const releve = releveClient({ client: x.client ?? d.client, operations: x.operations, ventes: x.ventes, encaissements: x.encaissements, lignesOuvertes: x.lignesOuvertes ?? [],
-      remboursements: d.remboursements ?? [] },
+    try { x = await chargerDocuments(); } catch (e) { erreur(e); return; }
+    const releve = releveClient(x,
       { du: du.lire() ?? null, au: au.lire() ?? null });
     const m = await import('./documents.js');
     m.ouvrirReleve(ctx, { client: d.client, releve, reglages: ctx.reglages });

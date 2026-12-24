@@ -52,3 +52,30 @@ test('semaine et mois ; dollars comptés à part ; lignes du plus récent au plu
   assert.equal(autre.totalDzd, 90000);
   assert.equal(monEncaisse([], { uid: 'x', du: '2026-12-01', au: '2026-12-18' }).totalDzd, 0);
 });
+
+const rmb = (id, createdBy, date, caisse, montantDzd, extra = {}) => ({ id, createdBy, date, caisse, montantDzd, type: 'remboursement',
+  annuleId: null, createdAt: Date.parse(`${date}T11:00:00Z`), ...extra });
+
+test('les remboursements payés par ce compte sont déduits, par mode', () => {
+  const remboursements = [
+    rmb('r1', 'u_douaa', '2026-12-18', 'liquide', 2000),
+    rmb('r2', 'u_wissem', '2026-12-18', 'liquide', 40000),       // payé par un autre compte
+    rmb('r3', 'u_douaa', '2026-12-14', 'baridimob', 500),        // cette semaine, pas aujourd'hui
+    rmb('r4', 'u_douaa', '2026-12-18', 'liquide', 900),          // annulé : l'argent est revenu
+    rmb('a4', 'u_admin', '2026-12-18', 'liquide', 900, { type: 'annulation', annuleId: 'r4' }),
+  ];
+  const jour = monEncaisse(liste, { uid: 'u_douaa', ...bornesPeriodeEncaisse('jour', '2026-12-18'), remboursements });
+  assert.equal(jour.totalDzd, 15000);
+  assert.equal(jour.renduDzd, 2000);
+  assert.equal(jour.n, 3, 'le nombre reste celui des encaissements');
+  assert.deepEqual(jour.parMode.map((m) => [m.caisse, m.totalDzd, m.n]), [['liquide', 3000, 2], ['baridimob', 12000, 1], ['usdt', 0, 0]]);
+  assert.deepEqual(jour.lignes.filter((l) => l.rendu).map((l) => l.id), ['r1']);
+  const semaine = monEncaisse(liste, { uid: 'u_douaa', ...bornesPeriodeEncaisse('semaine', '2026-12-18'), remboursements });
+  assert.equal(semaine.renduDzd, 2500);
+});
+
+test('un remboursement sans encaissement donne un total négatif ; sans uid, rien', () => {
+  const remboursements = [rmb('r1', 'u_douaa', '2026-12-18', 'liquide', 2000)];
+  assert.equal(monEncaisse([], { uid: 'u_douaa', du: '2026-12-18', au: '2026-12-18', remboursements }).totalDzd, -2000);
+  assert.equal(monEncaisse([], { uid: null, du: '2026-12-18', au: '2026-12-18', remboursements }).totalDzd, 0);
+});
