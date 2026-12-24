@@ -77,4 +77,36 @@ export default {
   'tuto.valider_propositions.ouvrir': 'Touchez « À valider ».',
   'tuto.valider_propositions.liste': 'Chaque proposition a un bouton « Valider » et un bouton « Refuser ».',
   'tuto.valider_propositions.actualiser': 'Touchez ici pour recharger la liste.',
+
+  'tuto.controle_sponsors.titre': 'Contrôle des sponsors',
+  'tuto.controle_sponsors.resume': 'Vérifier chaque sponsor lancé.',
+  'tuto.controle_sponsors.ouvrir': 'Touchez « Contrôle des sponsors ».',
+  'tuto.controle_sponsors.ecran': 'Chaque sponsor lancé est contrôlé par une autre personne que celle qui l’a lancé.',
+  'tuto.controle_sponsors.carte': 'Sur la carte : l’état et ce qui est attendu. Les boutons donnent le résultat ou signalent la correction.',
+
+  'tuto.rembourser_avance.titre': 'Rendre une avance',
+  'tuto.rembourser_avance.resume': 'Rendre à un client l’argent payé en trop.',
+  'tuto.rembourser_avance.clients': 'Touchez « Clients ».',
+  'tuto.rembourser_avance.client': 'Ouvrez la fiche d’un client qui a une avance.',
+  'tuto.rembourser_avance.rendre': 'Ce bouton rend l’avance : montant, caisse et date.',
+
+  'tuto.doublons.titre': 'Fusionner les doublons',
+  'tuto.doublons.resume': 'Réunir deux fiches du même client.',
+  'tuto.doublons.clients': 'Touchez « Clients ».',
+  'tuto.doublons.ouvrir': 'Touchez « Doublons ».',
+  'tuto.doublons.groupe': 'Choisissez la fiche à garder, puis « Fusionner ». Rien n’est supprimé.',
+  'tuto.doublons.faites': 'Les fusions faites : vous pouvez défusionner à tout moment.',
+
+  'tuto.journal.titre': 'Journal des modifications',
+  'tuto.journal.resume': 'Qui a changé un montant ou un statut, et quand.',
+  'tuto.journal.reglages': 'Touchez « Réglages ».',
+  'tuto.journal.ouvrir': 'Touchez « Journal des modifications ».',
+  'tuto.journal.filtres': 'Choisissez la période, la personne ou le type.',
+  'tuto.journal.liste': 'Chaque ligne montre la valeur avant et après. Rien ne peut être modifié ici.',
+
+  'tuto.objectifs.titre': 'Objectifs de la semaine',
+  'tuto.objectifs.resume': 'Suivre les objectifs, du dimanche au samedi.',
+  'tuto.objectifs.presentation': 'Les objectifs vont du dimanche au samedi. La progression se calcule toute seule.',
+  'tuto.objectifs.carte': 'Ici : ce qui est fait et ce qui reste.',
+  'tuto.objectifs.regler': 'Pour le dirigeant : « Régler les objectifs », par personne ou pour l’équipe.',
 };

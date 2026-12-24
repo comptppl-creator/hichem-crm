@@ -1,7 +1,7 @@
 // Règles du contrôle 100 % (lot 7) sur demandesVerification avec `controleur` : contrôleur ≠ exécutant, 5 points, correction et
 // revérification, assistante, réaffectation par l'admin. Les demandes sans `controleur` restent celles de D57 (verification.test.mjs).
 import { test } from 'node:test';
-import { env, U, ok, ko, seed, modifier, lire, nid, NOW, TODAY } from './helpers.mjs';
+import { env, U, ok, ko, seed, modifier, lire, nid, creer, NOW, TODAY } from './helpers.mjs';
 import { preparerAction, POINTS } from '../../src/core/controle-sponsor.js';
 
 await env();
@@ -88,4 +88,20 @@ test('lecture : le contrôleur désigné lit l’entrée, pas un autre collègue
   const c = await posee();
   await ok(lire(U.ryma, c.chemin));
   await ko(lire(U.partage, c.chemin));
+});
+
+test('création : exécutant = auteur ; contrôleur humain existant, jamais celui qui a saisi ou lancé le sponsor', async () => {
+  const sid = nid('ope');
+  await seed(`operations/${sid}`, { clientId: 'cli_1', enregistrePar: U.douaa, createdBy: U.douaa, executePar: null });
+  const d = (executant, controleur) => ({
+    sponsorId: sid, type: 'operation', clientId: 'cli_1', clientNom: 'Client Test', plateforme: 'meta', dateDebut: TODAY, dateFin: null,
+    ciblageAttendu: { ageMin: 18, ageMax: 45, genre: 'tous', placements: ['facebook'] }, etat: 'en_attente', demandePar: U.ryma,
+    demandeLe: Date.now(), source: 'crm', executant, controleur,
+  });
+  const p = `demandesVerification/ver_${sid}`;
+  await ko(creer(U.ryma, p, d(U.ryma, U.douaa)));       // le lanceur désigné contrôleur par un complice
+  await ko(creer(U.ryma, p, d(U.douaa, 'assistant')));  // exécutant ≠ auteur
+  await ko(creer(U.ryma, p, d(U.ryma, 'u_fantome')));
+  await ko(creer(U.ryma, p, d(U.ryma, U.inactif)));
+  await ok(creer(U.ryma, p, d(U.ryma, 'assistant')));
 });
