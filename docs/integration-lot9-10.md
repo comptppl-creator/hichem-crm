@@ -1,39 +1,39 @@
-# Intégration des lots 9 et 10 (pour le codeur qui publie sur main)
+# Intégration des lots 9, 10 et du planning (pour le codeur qui publie sur main)
 
-Livré sur `claude/qualite-planning` : **logique pure et tests seulement**. Ni écran, ni couche data, ni règles.
+Livré sur `claude/qualite-planning`. Rien sur `main`, `firestore.rules` et `src/i18n/index.js` non modifiés.
+
+## Fichiers nouveaux (à reprendre tels quels)
 
 | Fichier | Contenu |
 |---|---|
-| `src/core/problemes.js` | Registre commun : Urgent / Normal ; Nouveau, En cours, En attente, Résolu ; retard après 1 h / 24 h |
-| `src/core/passation-soir.js` | Rapport de mi-journée (15:00) ; passation jour → soir avec les problèmes non résolus |
-| `src/core/fiche-jour.js` | Fiche du jour par profil (relation client, contrôle, production), sans gamification |
-| `src/core/planning.js` | Planning (lot de janvier), donne le profil du jour |
+| `src/core/planning.js` | Semaine dimanche → samedi, rotation 3 semaines à partir du 03/01/2027, repos, réaffectations |
+| `src/core/problemes.js` | Registre : Urgent / Normal ; Nouveau, En cours, En attente, Résolu ; retard après 1 h / 24 h |
+| `src/core/passation-soir.js` | Rapport de 15:00 et passation jour → soir (aucune somme d'argent) |
+| `src/core/fiche-jour.js` | Les 10 blocs validés par profil + fin de journée (jour : 16:00 / CRM / 16:30 ; soir : 23:00) |
+| `src/data/organisation.js` | Lecture et écriture des collections ci-dessous |
+| `src/ui/journee.js`, `problemes.js`, `planning.js`, `organisation-textes.js` | Écrans `#/journee`, `#/problemes`, `#/planning` (libellés fr/ar) |
+| `tests/unit/*`, `tests/rules/lots-9-10-planning.test.mjs`, `tests/rules/composer.mjs`, `tests/e2e/ui-lots-9-10-planning.test.mjs` | Tests |
 
-La passation de ce lot est distincte de la passation 16h-16h30 des services (`core/services.js`, caisse) : aucune somme d'argent ici.
+## Ajouts aux fichiers partagés
 
-## À ajouter aux fichiers partagés
+1. `firestore.rules` : coller `docs/regles-lots-9-10-planning.rules` juste avant « Tout le reste est interdit ».
+   Ensuite `tests/rules/composer.mjs` n'est plus utile (les tests lisent `firestore.rules`).
+2. `src/ui/app.js` : bloc « lots 9, 10 et planning » dans `ROUTES` (fait sur la branche).
+3. `src/ui/aujourdhui.js` : un import et le bloc « lots 9, 10 » (fiche du jour + 3 liens ; fait sur la branche).
+4. Reste à faire : `src/data/repo.js` (`NOMS`, `PREFIXES`), sauvegarde, restauration, liste de la remise à zéro, pour
+   `planningSemaines`, `planningFeries`, `problemes`, `rapportsMidi`, `passationsSoir`, `fichesJour` ; `docs/ARCHITECTURE.md`.
 
-### `firestore.rules` (tous les comptes actifs « admin » ou « equipe » ; assistant en lecture ; jamais de suppression)
+**Publier les règles en même temps que les écrans** : sans elles, ces écrans affichent « refusé ».
 
-- `problemes/{id}` : lecture équipe. Création : `creeParUid == request.auth.uid`, `etat == 'nouveau'`, urgence dans la liste,
-  titre 1-120, détail ≤ 500, `creeLe` = heure serveur. Modification : seulement `etat`, `responsableUid`, `resoluLe`,
-  `historique` ; un problème `resolu` est figé ; jamais de retour à `nouveau`. `historique` : une règle ne parcourt pas une
-  liste, contrôler sa taille (+1 exactement) et sa dernière entrée (uid du compte). Borner la liste (ex. 30).
-- `rapportsMidi/{jour}_{uid}` : création par `uid` pour le jour d'Alger de `request.time`, `fait` 1-500, `reste` ≤ 500.
-  Lecture : auteur et admin.
-- `passationsSoir/{jour}_{deUid}` : création par `deUid`, `versUid != deUid`, `confirmeeLe == null`. Modification :
-  seulement `confirmeeLe`, par `versUid`, une fois. Lecture : les deux intéressés et l'admin.
-- `fichesJour/{jour}_{uid}` : écriture par `uid` pour le jour même ; lecture : auteur et admin.
-- Attention à la limite de 1000 expressions : ne pas revalider à chaque mise à jour ce qui ne change pas.
+## Format du planning (lot 7)
 
-### Autres
-
-- `src/data/repo.js` (`NOMS`, `PREFIXES`), sauvegarde, restauration, liste de la remise à zéro : ajouter les 4 collections.
-- `docs/ARCHITECTURE.md` : une section par lot.
-- `src/i18n/index.js` : dictionnaires `fr` / `ar` avec `fiche_jour.<cle>` (clés dans `LIGNES_PAR_PROFIL`), urgences et états.
+- `planningSemaines/{dimanche}` : `{du, rotation:[uid,uid,uid], production, soir:[uid], reaffectations:{"AAAA-MM-JJ_uid": poste}, controleurUid, majLe, majPar}`.
+  Un document par semaine = historique. `poste` : `relation_client | controle | production | repos`.
+- `planningFeries/{jour}` : `{jour, travaille:['jour'|'soir'], majLe, majPar}`.
+- `posteDe(docSemaine, feries, jour, uid)` → `{equipe, poste, repos}` ou `null` ; `reaffectationsDe(docSemaine)`.
 
 ## À valider par le dirigeant
 
-- Les lignes de la fiche du jour (`LIGNES_PAR_PROFIL`) sont une proposition.
-- « En retard » se compte depuis la création du problème, même « en attente ».
-- Un problème résolu ne se rouvre pas : on en crée un nouveau.
+- « En retard » se compte depuis la création du problème, même « en attente ». Un problème résolu ne se rouvre pas.
+- Avant le 03/01/2027 la rotation n'a pas de poste : pas de fiche (sauf production, équipe du soir ou réaffectation).
+- La fiche est déclarative ; l'admin la lit dans « Journée de l'équipe ».
