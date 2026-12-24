@@ -459,5 +459,6 @@ export default {
   'import.coll.compteursAssistant': 'Compteur des propositions',
   'import.coll.auditAssistant': 'Historique des validations',
   'import.coll.paieAssistant': 'Paie (vue assistant)',
+  'import.coll.activiteJour': 'Activité du jour',
   // --- LOT 3 : fin ---
 };

@@ -448,5 +448,6 @@ export default {
   'import.coll.compteursAssistant': 'عداد الاقتراحات',
   'import.coll.auditAssistant': 'سجل المصادقات',
   'import.coll.paieAssistant': 'الأجور (عرض المساعد)',
+  'import.coll.activiteJour': 'نشاط اليوم',
   // --- LOT 3 : fin ---
 };
