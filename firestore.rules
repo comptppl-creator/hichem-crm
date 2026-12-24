@@ -2289,6 +2289,41 @@ service cloud.firestore {
     }
     // LOT4 fin
 
+    // =====================================================================
+    // discussions/{uid}_{jour}_{n} — questions à l'assistante. Contrat : core/discussion.js, docs/discussion-assistante.md.
+    // L'identifiant impose n de 1 à 20 (20 questions par jour et par compte) et aucune suppression. L'auteur crée et ne
+    // modifie plus ; seul le relais (compte assistant actif) écrit la réponse. Une réponse ou une erreur est définitive.
+    // =====================================================================
+    function discussionNeuve(id, d) {
+      let debut = request.auth.uid + '_' + d.get('jour', '') + '_';
+      return champsExacts(d, ['uid', 'auteurNom', 'jour', 'question', 'contexte', 'langue', 'creeLe', 'etat'])
+          && d.uid == request.auth.uid
+          && maintenant(d.creeLe) && jourDe(d.creeLe, d.jour)
+          && id.size() > debut.size() && id[0:debut.size()] == debut
+          && id[debut.size():id.size()].matches('[1-9]|1[0-9]|20')
+          && texteRequis(d.auteurNom, 60) && d.auteurNom == profil().get('nom', '')
+          && texteRequis(d.question, 500) && texteRequis(d.contexte, 20000)
+          && d.langue in ['fr', 'ar'] && d.etat == 'en_attente';
+    }
+    // en_attente → en_cours → repondu | erreur | en_attente.
+    function instantRelais(v) { return ms(v) && v >= anc().creeLe - 300000; }
+    function suiviDiscussion(a, d) {
+      return (a.etat == 'en_attente' && d.etat == 'en_cours'
+                && changes().hasOnly(['etat', 'priseLe']) && instantRelais(d.priseLe))
+          || (a.etat == 'en_cours' && (
+                (d.etat == 'en_attente' && changes().hasOnly(['etat']))
+             || (d.etat == 'repondu' && changes().hasOnly(['etat', 'reponse', 'reponduLe'])
+                   && texteRequis(d.reponse, 4000) && instantRelais(d.reponduLe))
+             || (d.etat == 'erreur' && changes().hasOnly(['etat', 'erreur', 'reponduLe'])
+                   && texteRequis(d.erreur, 80) && instantRelais(d.reponduLe))));
+    }
+    match /discussions/{id} {
+      allow read: if estAdmin() || estAssistant() || (estEquipe() && anc().uid == request.auth.uid);
+      allow create: if estEquipe() && discussionNeuve(id, nouv());
+      allow update: if estAssistant() && suiviDiscussion(anc(), nouv());
+      allow delete: if false;
+    }
+
     // Tout le reste est interdit.
     match /{document=**} {
       allow read, write: if false;

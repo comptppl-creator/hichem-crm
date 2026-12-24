@@ -454,4 +454,5 @@ export default {
   'import.coll.cloturesMois': 'الإغلاقات الشهرية',
   'import.coll.cloturesMoisPrive': 'الإغلاقات الشهرية (تفاصيل خاصة)',
   // --- LOT 3 : fin ---
+  'import.coll.discussions': 'أسئلة المساعدة',
 };

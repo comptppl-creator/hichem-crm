@@ -10,6 +10,7 @@
 //   #/pub[/{sous}]                  → pub.js
 //   #/equipe[/{sous}]               → equipe.js
 //   #/reglages[/{sous}]             → reglages.js
+//   #/assistante                    → discussion.js (admin et équipe)
 //
 // CONTRAT D'UN ÉCRAN : le module exporte
 //   async function afficher(conteneur: HTMLElement, ctx: Ctx) → (() => void) | void
@@ -66,6 +67,8 @@ export const ROUTES = {
   'tableau': { module: () => import('./tableau-dirigeant.js'), menu: 'aujourdhui', titre: 'ecran.tableau', admin: true },
   'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },
   'reglages': { module: () => import('./reglages.js'), menu: 'reglages', titre: 'menu.reglages', sousRoutes: true },
+  // « Demander à l'assistante » : admin et équipe ; bouton sur l'accueil, pas de 7e entrée de menu.
+  'assistante': { module: () => import('./discussion.js'), menu: 'aujourdhui', titre: 'ecran.assistante', roles: ['admin', 'equipe'] },
   'cloture': { module: () => import('./cloture-mois.js'), menu: 'argent', titre: 'cm.titre', admin: true },   // LOT4
 };
 
@@ -101,8 +104,9 @@ export function lireRoute(hash) {
 
 /** L'utilisateur peut-il voir cette route ? */
 export function routeAutorisee(route, session) {
-  if (session?.estAdmin) return true;
   const def = ROUTES[route.segments[0]];
+  if (def?.roles && !def.roles.includes(session?.role)) return false;
+  if (session?.estAdmin) return true;
   if (def?.admin) return false;
   if (route.segments.length >= 2 && SOUS_ROUTES_ADMIN.has(`${route.segments[0]}/${route.segments[1]}`)) return false;
   return true;

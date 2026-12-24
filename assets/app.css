@@ -810,3 +810,16 @@ select[size] { height: auto; }
 
 /* Listes « libellé — valeur » (supervision, clôtures du tableau de bord) : jamais collés. */
 .ligne-compteur { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+
+/* « Demander à l'assistante » : question, état et réponse en texte brut (retours à la ligne conservés). */
+.discu-filtres { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.discu-filtres > .btn { flex: 1 1 140px; }
+.discu-echange p { margin: 0 0 8px; }
+.discu-echange p:last-child { margin-bottom: 0; }
+.discu-question, .discu-reponse { white-space: pre-wrap; overflow-wrap: anywhere; }
+.discu-question { font-weight: 700; }
+.discu-etat { font-weight: 600; color: var(--texte-doux); }
+.discu-etat.ton-alerte { color: var(--alerte); }
+.discu-etat.ton-danger { color: var(--danger); }
+.discu-etat.ton-bon { color: var(--bon); }
+.discu-etat.ton-info { color: var(--info); }

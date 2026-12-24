@@ -465,4 +465,5 @@ export default {
   'import.coll.cloturesMois': 'Clôtures mensuelles',
   'import.coll.cloturesMoisPrive': 'Clôtures mensuelles (détail privé)',
   // --- LOT 3 : fin ---
+  'import.coll.discussions': 'Questions à l’assistante',
 };

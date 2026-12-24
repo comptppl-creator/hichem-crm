@@ -1,6 +1,6 @@
 @echo off
 rem Lance le relais et le relance tout seul apres une panne. Fermer la fenetre pour arreter.
-title Relais de verification CRM
+title Relais assistante CRM (verification et discussion)
 cd /d "%~dp0"
 where node >nul 2>nul
 if errorlevel 1 (

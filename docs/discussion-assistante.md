@@ -12,7 +12,10 @@ actifs », « nom de sa page », « dernier paiement »). Aucun serveur, aucune 
 programme, une erreur = fuite) ; un serveur ou une clé API (payant).
 
 Comme c'est le navigateur qui lit, avec les droits du compte, le relais n'ajoute jamais une donnée : un employé qui
-fabriquerait son extrait ne recevrait que ce qu'il a lui-même écrit.
+fabriquerait son extrait ne recevrait que ce qu'il a lui-même écrit. En contrepartie, une réponse ne vaut pas preuve :
+un compte peut glisser de fausses données dans sa propre question. La réponse ne sert qu'à son auteur et n'écrit rien dans
+le CRM (un dirigeant qui relit l'échange d'un employé doit le savoir). Les champs interdits à l'équipe sont exclus de
+l'extrait même quand les règles les laissent lisibles (ex. taux d'achat d'un sponsoring).
 
 ## Contrat `discussions` (voir `src/core/discussion.js`)
 | Champ | Qui l'écrit |
