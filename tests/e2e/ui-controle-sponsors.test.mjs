@@ -39,7 +39,7 @@ describe('Contrôle des sponsors (navigateur + émulateurs)', { skip: SAUTER, ti
     await page.locator('#ctl-juger-ope_1').click();
     for (const p of ['statut', 'budget', 'dates', 'ciblage', 'plateforme']) await dlg(page).locator(`select[name="${p}"]`).selectOption(p === 'budget' ? 'ko' : 'ok');
     await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
-    await dlg(page).getByText('Explique ce qui n’est pas conforme.').waitFor();
+    await dlg(page).getByText('Expliquez ce qui n’est pas conforme.').waitFor();
     await dlg(page).locator('textarea[name="note"]').fill('budget différent');
     await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
     await fermee(page);

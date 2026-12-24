@@ -103,7 +103,7 @@ describe('Mon tableau du jour (navigateur + émulateurs)', { skip: SAUTER, timeo
     await page.locator('#btn-langue').click();
     await page.waitForFunction(() => document.documentElement.dir === 'rtl');
     await page.locator('#tableau-fins').waitFor();
-    assert.ok((await page.locator('#tableau-fins h3').textContent()).includes('رعايات تنتهي'));
+    assert.ok((await page.locator('#tableau-fins h3').textContent()).includes('سبونسورات تنتهي'));
     assert.equal(await lignesDe(page, 'fins').count(), 2);
     await controlesMiseEnPage(page);
     await page.locator('#btn-langue').click();

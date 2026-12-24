@@ -3,7 +3,7 @@ export default {
   // -- Écran Clients › Doublons ---------------------------------------------------------------------------------------
   'fusion.bouton': 'Doublons',
   'fusion.titre': 'Doublons de clients',
-  'fusion.aide': 'Clients qui semblent être la même personne (même nom ou même téléphone). Rien n’est supprimé : le client fusionné est archivé, et ses paiements, sponsorings et ventes restent comptés dans la fiche conservée. Tu peux défusionner à tout moment.',
+  'fusion.aide': 'Clients qui semblent être la même personne (même nom ou même téléphone). Rien n’est supprimé : le client fusionné est archivé, et ses paiements, sponsorings et ventes restent comptés dans la fiche conservée. Vous pouvez défusionner à tout moment.',
   'fusion.reserve': 'Réservé au dirigeant.',
   'fusion.vide': 'Aucun doublon probable.',
   'fusion.groupe': 'Doublon probable',
@@ -13,7 +13,7 @@ export default {
   'fusion.client_ligne': '{nom} · solde {solde}',
   'fusion.cree_le': 'créé le {date}',
   'fusion.fusionner': 'Fusionner « {a} » dans « {b} »',
-  'fusion.confirmer': 'Fusionner « {a} » dans « {b} » ? Rien n’est supprimé : « {a} » sera archivé et son historique (solde {soldeA}) s’ajoutera à la fiche « {b} » (solde {soldeB} → {apres}). Tu pourras défusionner.',
+  'fusion.confirmer': 'Fusionner « {a} » dans « {b} » ? Rien n’est supprimé : « {a} » sera archivé et son historique (solde {soldeA}) s’ajoutera à la fiche « {b} » (solde {soldeB} → {apres}). Vous pourrez défusionner.',
   'fusion.confirmer_titre': 'Fusionner ces fiches ?',
   'fusion.confirmer_ok': 'Fusionner',
   'fusion.fusionne_ok': 'Fusion faite : « {a} » est archivé, son historique apparaît dans « {b} ».',
@@ -32,7 +32,7 @@ export default {
   'fusion.fiche_texte': 'Ce client a été fusionné dans une autre fiche : son solde et son historique s’affichent là-bas. Rien n’a été supprimé.',
   'fusion.fiche_ouvrir': 'Ouvrir la fiche conservée',
   'fusion.fiche_regroupe': 'Regroupe aussi : {noms}',
-  'fusion.reactiver_impossible': 'Ce client est fusionné : défusionne-le depuis Clients › Doublons.',
+  'fusion.reactiver_impossible': 'Ce client est fusionné : défusionnez-le depuis Clients › Doublons.',
   // -- « Nouveau client » en ligne (RDV et shooting du studio) ---------------------------------------------------------
   'studio.nouveau_client': 'Nouveau client',
   'studio.nouveau_client_nom': 'Nom du nouveau client',
