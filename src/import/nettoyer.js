@@ -201,6 +201,9 @@ function normaliserDoc(col, d, avertissements) {
   for (const [k, v] of Object.entries(d)) if (!TECHNIQUES_DOC.has(k)) sortie[k] = v;
   sortie.id = idTexte(d.id);
   for (const k of MONTANTS[col] ?? []) if (k in sortie) {
+    if (typeof sortie[k] === 'string' && sortie[k].trim() !== '' && !Number.isFinite(Number(sortie[k]))) {
+      avertissements.push({ code: 'montant_invalide', collection: col, id: String(sortie.id ?? ''), details: { champ: k, texte: sortie[k].slice(0, 40) } });
+    }
     sortie[k] = nombre(sortie[k]);
     if (Math.abs(sortie[k]) > MONTANT_ABSURDE) {
       avertissements.push({ code: 'montant_invalide', collection: col, id: String(sortie.id ?? ''), details: { champ: k } });
@@ -250,15 +253,18 @@ function normaliserDoc(col, d, avertissements) {
  */
 function nettoyerCollection(col, liste, { enAttente, ignores, avertissements }) {
   const parId = new Map();
+  const soldePerdu = (brut, id) => {
+    if (col === 'clients' && nombre(brut.unpaid) !== 0) avertissements.push({ code: 'client_ecarte_avec_solde', collection: col, id, details: { unpaid: nombre(brut.unpaid) } });
+  };
   for (const brut of liste) {
     if (!estObjet(brut)) { ignores.push({ collection: col, id: '', raison: 'sans_id' }); continue; }
     const id = idTexte(brut.id);
-    if (id === undefined || id === null || id === '') { ignores.push({ collection: col, id: '', raison: 'sans_id' }); continue; }
-    if (typeof id !== 'string') { ignores.push({ collection: col, id: '', raison: 'id_dangereux' }); continue; }
+    if (id === undefined || id === null || id === '') { ignores.push({ collection: col, id: '', raison: 'sans_id' }); soldePerdu(brut, ''); continue; }
+    if (typeof id !== 'string') { ignores.push({ collection: col, id: '', raison: 'id_dangereux' }); soldePerdu(brut, ''); continue; }
     const idAffiche = id.slice(0, 120);
     if (brut._deleted === true) { ignores.push({ collection: col, id: idAffiche, raison: 'supprime' }); continue; }
     if (id.startsWith('demo_')) { ignores.push({ collection: col, id: idAffiche, raison: 'demo' }); continue; }
-    if (!idSur(id)) { ignores.push({ collection: col, id: idAffiche.replace(/[^\x20-\x7E]/g, '?'), raison: 'id_dangereux' }); continue; }
+    if (!idSur(id)) { ignores.push({ collection: col, id: idAffiche.replace(/[^\x20-\x7E]/g, '?'), raison: 'id_dangereux' }); soldePerdu(brut, idAffiche.replace(/[^\x20-\x7E]/g, '?')); continue; }
     if (enAttente.has(`${col}|${id}`)) { ignores.push({ collection: col, id, raison: 'suppression_en_attente' }); continue; }
     let doc;
     try { doc = normaliserDoc(col, sansSensibles(brut), avertissements); } catch {

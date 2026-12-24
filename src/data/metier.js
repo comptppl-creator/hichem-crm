@@ -44,7 +44,7 @@ import {
   validerClient, validerOperation, validerEncaissement, validerVente, validerDepense, validerAchatUsd,
   validerMouvementCaisse, validerService, validerReclamation,
 } from '../core/validation.js';
-import { nouveauSolde, soldeClient, soldesClients } from '../core/debts.js';
+import { nouveauSolde, soldeClient, soldesClients, compteDansDette } from '../core/debts.js';
 import {
   validerRemboursement, validerAnnulation, repartirAvance, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde, rendusParCompte,
 } from '../core/remboursements.js';
@@ -484,7 +484,7 @@ export async function ciblerOperation(opId, ciblage) {
 const CHAMPS_OPERATION_ADMIN = ['libelle', 'plateforme', 'comptePubId', 'offreId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
   'dureeJours', 'statut', 'executePar', 'dateExecution', 'jourExecution', 'verifiePar', 'verifieParUid', 'verifieLe',
   'erreur', 'nbErreurs', 'termineLe', 'note', 'commandeLe', 'stockUsd', 'clientNom'];
-const dansDette = (op) => (op.statut !== 'probleme' ? op.prixDzd : 0);
+const dansDette = (op) => (compteDansDette(op) ? op.prixDzd : 0);
 
 export async function modifierOperation(opId, patch) {
   const ctx = contexte();
