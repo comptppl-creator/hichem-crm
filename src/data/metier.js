@@ -40,7 +40,7 @@ import {
   validerClient, validerOperation, validerEncaissement, validerVente, validerDepense, validerAchatUsd,
   validerMouvementCaisse, validerService, validerReclamation,
 } from '../core/validation.js';
-import { nouveauSolde, soldesClients } from '../core/debts.js';
+import { nouveauSolde, soldeClient, soldesClients } from '../core/debts.js';
 import {
   validerRemboursement, validerAnnulation, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde,
 } from '../core/remboursements.js';
@@ -682,6 +682,19 @@ export async function enregistrerMouvementCaisse(saisie) {
 // ---------------------------------------------------------------------------
 // Remboursement d'une avance client (admin, D51 / §44) : écriture APPEND-ONLY, jamais supprimée ni modifiée.
 // ---------------------------------------------------------------------------
+async function avanceCalculee(clientId) {
+  try {
+    const filtre = { where: [['clientId', '==', clientId]] };
+    const [client, operations, ventes, encaissements, { lignesOuvertes }, remboursements] = await Promise.all([
+      repos.clients.get(clientId), repos.operations.list(filtre), repos.ventes.list(filtre), repos.encaissements.list(filtre),
+      chargerLignesOuvertes(clientId), repos.remboursements.list(filtre),
+    ]);
+    return client ? Math.max(0, -soldeClient(client, operations, ventes, encaissements, lignesOuvertes, remboursements)) : 0;
+  } catch (e) {
+    throw traduireErreur(e);
+  }
+}
+
 /**
  * « Rendre l'avance » : écrit `remboursements/{id}`, fait REMONTER le solde du client (son avance diminue) et journalise,
  * dans UNE transaction. Refuse un montant supérieur à l'avance relue DANS la transaction. L'avertissement « la caisse
@@ -691,12 +704,15 @@ export async function enregistrerRemboursement(saisie) {
   const ctx = contexte();
   exigerAdmin(ctx.s);
   const id = idChoisi(saisie?.id, 'rmb');
+  // Le solde en cache n'est pas une preuve : l'avance à rendre est recalculée à partir des écritures du client.
+  const avance = saisie?.clientId ? await avanceCalculee(saisie.clientId) : 0;
   return transaction(async (tx) => {
     if ((await tx.get(ref('remboursements', id))).exists()) return id;
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const depuis = depuisDe(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie?.date ?? ctx.today };
     exiger(validerRemboursement(r, { client, depuis }));
+    if (r.montantDzd > avance) throw new ErreurMetier('trop_grand', { champ: 'montantDzd', raison: 'solde_a_reparer' });
     const doc = documentRemboursement({ client, saisie: r });
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);

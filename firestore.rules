@@ -57,7 +57,7 @@ service cloud.firestore {
               'salaire', 'acompte', 'prime', 'avance_salaire', 'autre'];
     }
 
-    function estJour(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function estJour(v) { return v is string && v.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'); }
     function estMois(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}$'); }
     function estHeure(v) { return v is string && v.matches('^[0-2][0-9]:[0-5][0-9]$'); }
     function entierPos(v) { return v is int && v >= 0 && v <= 1000000000; }
@@ -232,12 +232,15 @@ service cloud.firestore {
                   && d.plateformesVoulues.toSet().size() == d.plateformesVoulues.size()))
           && (!d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu));
     }
+    function soldeValide(d) {
+      return d.soldeDzd is int && d.soldeDzd >= -10000000000 && d.soldeDzd <= 10000000000
+          && (d.detteDepuis == null || estJour(d.detteDepuis));
+    }
     function clientValide(d) {
       return texteRequis(d.nom, 80) && texte(d.nomRecherche, 80)
           && texte(d.telephone, 30) && texte(d.telKey, 9) && texte(d.instagram, 60)
           && texte(d.notes, 2000) && d.studio is bool && d.archive is bool
-          && d.soldeOuvertureDzd is int && d.soldeDzd is int
-          && (d.detteDepuis == null || estJour(d.detteDepuis))
+          && d.soldeOuvertureDzd is int && soldeValide(d)
           && (d.creditMaxDzd == null || entierPos(d.creditMaxDzd))
           && (d.derniereRelance == null || estJour(d.derniereRelance))
           && (d.promesse == null || (d.promesse is map && estJour(d.promesse.date) && entierPos(d.promesse.montantDzd)))
@@ -258,6 +261,9 @@ service cloud.firestore {
       allow update: if estEquipe() && changes().hasOnly(['pages', 'pixel', 'siteWeb', 'plateformesVoulues', 'ciblageAttendu', 'updatedAt', 'updatedBy'])
                     && metaMaj() && clientExtrasValides(nouv())
                     && (!nouv().keys().hasAny(['pages']) || !changes().hasAny(['pages']) || pagesListeValide(nouv().pages));
+      // Solde seul (encaissement, vente, sponsoring…) : le document stocké est valide, on ne contrôle que ce qui change.
+      allow update: if estEquipe() && changes().hasOnly(['soldeDzd', 'detteDepuis', 'updatedAt', 'updatedBy']) && metaMaj()
+                    && soldeValide(nouv());
       // Le solde (cache) est mis à jour par les transactions métier ; le solde d'ouverture est admin.
       allow update: if estEquipe() && clientValide(nouv()) && metaMaj() && !changes().hasAny(['pages'])
                     && (estAdmin() || inchanges(['soldeOuvertureDzd']));
@@ -373,6 +379,8 @@ service cloud.firestore {
           && (imp ? metaCreationImport() : metaCreation())
           // Enregistré par = la personne connectée (automatique)
           && d.enregistrePar == request.auth.uid
+          // Équipe : aucune opération datée d'avant le verrou de caisse
+          && (admin || d.date >= depuis())
           && (imp || (d.statut in ['en_attente', 'lance']
                       && d.verifiePar == null && d.erreur == null
                       && d.nbErreurs == 0 && d.stockUsd == true
@@ -402,7 +410,8 @@ service cloud.firestore {
           // nbErreurs ne diminue pas ; dateExecution jamais dans le futur
           && (admin || (a.statut != 'termine'
                         && !ch.hasAny(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
-                                       'executePar', 'stockUsd', 'commandeLe', 'ancien'])
+                                       'executePar', 'stockUsd', 'commandeLe', 'ancien', 'date'])
+                        && (!ch.hasAny(['dateExecution', 'jourExecution']) || a.jourExecution == null || a.jourExecution >= depuis())
                         && (!ch.hasAny(['nbErreurs']) || d.nbErreurs >= a.nbErreurs)
                         && (!ch.hasAny(['statut']) || transitionPermise(a.statut, d.statut))
                         // Entrée en problème : l'historique des erreurs est incrémenté (traçabilité)
@@ -411,8 +420,10 @@ service cloud.firestore {
           && opChampsValides(ch, d)
           && (!ch.hasAny(CHAMPS_ETAT_OPERATION()) || opEtatValide(d))
           && (!ch.hasAny(['dateExecution', 'jourExecution']) || opJourCoherent(d))
+          // Un problème se signale en son nom
+          && (admin || !ch.hasAny(['erreur']) || d.erreur == null || d.erreur.get('parUid', request.auth.uid) == request.auth.uid)
           // Verrou de caisse : le jour d'exécution (sortie USDT) ne passe pas avant `depuis`
-          && (!ch.hasAny(['jourExecution']) || d.jourExecution == null || d.source == 'import'
+          && (!ch.hasAny(['jourExecution']) || d.jourExecution == null || (admin && d.source == 'import')
               || d.jourExecution >= depuis())
           // Qui vérifie : tracé automatiquement ; un membre ne vérifie qu'en son nom.
           // Les 3 champs sont contrôlés ensemble (sinon on pourrait réécrire verifieParUid seul).
@@ -422,7 +433,8 @@ service cloud.firestore {
     }
     match /operations/{id} {
       allow read: if estEquipe() || estAssistant();
-      allow create: if opCreation(roleActif(), nouv());
+      // `ope_so_…` : opération récapitulative d'une clôture de sponsor ouvert, réservée à l'admin
+      allow create: if opCreation(roleActif(), nouv()) && (!id.matches('^ope_so_.*') || estAdmin());
       // D44 — chemin léger « nom de la campagne » : modifiable À TOUT MOMENT (même terminé) par l'équipe et l'admin ; AUCUN autre
       // champ (ni montant, ni statut) ne peut changer avec lui. Placé avant le contrôle complet : il échoue vite pour les autres
       // modifications (le budget d'expressions du contrôle complet est déjà presque épuisé).
@@ -480,7 +492,8 @@ service cloud.firestore {
                     && texte(nouv().get('clientNom', ''), 80) && texte(nouv().get('note', ''), 300)
                     // Verrou de date : une vente entre dans le CA et la dette (comme l'argent)
                     && dateOuverte(nouv().date)
-                    && nouv().keys().size() <= 15;
+                    && nouv().keys().hasOnly(['clientId', 'clientNom', 'date', 'type', 'libelle', 'prixDzd', 'note', 'siteOrderId', 'pageId',
+                                              'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'ancien']);
       allow update: if estAdmin() && metaMaj() && entierStrict(nouv().prixDzd) && estJour(nouv().date)
                     && dateMajOuverte('date');
       allow delete: if estAdmin();
@@ -492,7 +505,8 @@ service cloud.firestore {
     function depenseValide(d) {
       return d.keys().hasAll(['date', 'categorie', 'libelle', 'caisse', 'montantDzd', 'montantUsdCents',
                               'employeId', 'periode', 'chargeFixeId', 'avanceId', 'note', 'source'])
-          && d.keys().size() <= 20
+          && d.keys().hasOnly(['date', 'categorie', 'libelle', 'caisse', 'montantDzd', 'montantUsdCents', 'employeId', 'periode',
+                               'chargeFixeId', 'avanceId', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'ancien'])
           && estJour(d.date) && d.categorie in CATEGORIES()
           && texte(d.libelle, 80) && d.caisse in CAISSES()
           && entierStrict(d.montantDzd)
@@ -506,6 +520,8 @@ service cloud.firestore {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && depenseValide(nouv()) && metaCreationSelonSource()
                     && dateOuverte(nouv().date)
+                    // Identifiants `cf_…` réservés aux charges fixes générées par l'admin
+                    && (estAdmin() || !id.matches('^cf_.*'))
                     // Équipe : hors paie, et jamais rattachée à une avance ni à une charge fixe (admin)
                     && (estAdmin() || (!(nouv().categorie in CATEGORIES_PAIE())
                                        && nouv().avanceId == null && nouv().chargeFixeId == null));
@@ -582,7 +598,9 @@ service cloud.firestore {
     match /remboursements/{id} {
       allow read: if estAdmin() || estAssistant();
       allow create: if estAdmin() && metaCreation() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
-                    && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv()))
+                    && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv())
+                         && getAfter(/databases/$(database)/documents/clients/$(nouv().clientId)).data.soldeDzd
+                            == get(/databases/$(database)/documents/clients/$(nouv().clientId)).data.soldeDzd + nouv().montantDzd)
                      || (nouv().type == 'annulation' && nouv().annuleId is string && annulationCoherente(nouv(), id)));
       allow update, delete: if false;
     }
@@ -613,13 +631,15 @@ service cloud.firestore {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && metaCreation() && texteRequis(nouv().comptePubId, 128)
                     && estJour(nouv().date) && entierStrict(nouv().usdCents)
-                    && texte(nouv().get('note', ''), 300) && nouv().keys().size() <= 12;
+                    && texte(nouv().get('note', ''), 300)
+                    && nouv().keys().hasOnly(['comptePubId', 'date', 'usdCents', 'note', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'ancien']);
       allow update: if false;
       allow delete: if estAdmin();
     }
     match /pixels/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create, update: if estEquipe() && texteRequis(nouv().nom, 80)
+                            && (request.method == 'create' ? metaCreationSelonSource() : metaMaj())
                             && nouv().idPixel is string && nouv().idPixel.matches('^[A-Za-z0-9]{8,32}$')
                             && nouv().plateforme in ['meta', 'tiktok']
                             && nouv().keys().size() <= 12;
@@ -657,6 +677,8 @@ service cloud.firestore {
                     && inchanges(['uid', 'jour', 'membre'])
                     && (estAdmin()
                         || (anc().uid == request.auth.uid && inchanges(['ecartTraite'])
+                            // Écart déjà traité par l'admin : la caisse comptée n'est plus réécrite
+                            && (anc().get('ecartTraite', false) != true || inchanges(['caisseComptee', 'caisseTheorique', 'ecart']))
                             && texte(nouv().compteRendu, 2000) && nouv().keys().size() <= 25
                             && confirmationInchangee())
                         || (anc().uid != request.auth.uid
@@ -701,6 +723,9 @@ service cloud.firestore {
                     && (nouv().get('executePar', null) == null || nouv().executePar in EXECUTANTS())
                     && texteRequis(nouv().motif, 300)
                     && texte(nouv().get('resolution', ''), 500)
+                    // Équipe : ni réimputation de la faute, ni effacement de « résolue par »
+                    && (estAdmin() || (inchanges(['executePar', 'operationId'])
+                                       && (anc().get('resolueParUid', null) == null || inchanges(['resolueParUid', 'resolueLe']))))
                     // Qui résout : tracé automatiquement, au nom du compte connecté
                     && (!changes().hasAny(['resolueParUid', 'resolueLe'])
                         || nouv().get('resolueParUid', null) == null
@@ -775,6 +800,7 @@ service cloud.firestore {
     match /journal/{id} {
       allow read: if estAdmin() || estAssistant();
       allow create: if estEquipe() && nouv().uid == request.auth.uid && ms(nouv().ts)
+                    && nouv().ts >= request.time.toMillis() - 86400000
                     && texteRequis(nouv().action, 60) && nouv().keys().size() <= 8;
       allow update, delete: if false;
     }
@@ -860,7 +886,9 @@ service cloud.firestore {
             // 2. Arrêt : fin entre le début et aujourd'hui (heure serveur), tracé au nom du compte connecté
             || (a.statut == 'actif' && d.statut == 'arrete' && ch.hasOnly(arret)
                 && estJour(d.fin) && d.fin >= d.debut && jourCommence(d.fin)
-                && d.arreteParUid == request.auth.uid && ms(d.arreteLe) && jourDe(d.arreteLe, d.arreteJour))
+                && d.arreteParUid == request.auth.uid && ms(d.arreteLe) && jourDe(d.arreteLe, d.arreteJour)
+                // jamais antidaté (tolérance : horloge du téléphone) : le délai de clôture part de là
+                && d.arreteLe >= request.time.toMillis() - 900000)
             // 3. Annulation de l'arrêt (reprise)
             || (a.statut == 'arrete' && d.statut == 'actif' && ch.hasOnly(arret)
                 && d.fin == null && d.arreteLe == null && d.arreteJour == null && d.arreteParUid == null)
@@ -869,7 +897,7 @@ service cloud.firestore {
                 && !exists(cheminLigneSo(id + '_' + a.debut)))
             // 5. Clôture : 7 jours écoulés depuis l'arrêt (heure serveur) ; opération récapitulative créée dans la
             //    même transaction, même client, prix = total du récapitulatif (ou aucune opération si tout vaut 0).
-            || (a.statut == 'arrete' && d.statut == 'cloture'
+            || (admin && a.statut == 'arrete' && d.statut == 'cloture'
                 && ch.hasOnly(['statut', 'recapOperationId', 'recap', 'clotureLe', 'clotureParUid', 'updatedAt', 'updatedBy'])
                 && debutJourMs(a.arreteJour) + 7 * 86400000 <= request.time.toMillis()
                 && d.clotureParUid == request.auth.uid && ms(d.clotureLe)
@@ -919,6 +947,17 @@ service cloud.firestore {
       return s.statut in ['actif', 'arrete'] && s.clientId == l.clientId
           && l.jour >= s.debut && (s.fin == null || l.jour <= s.fin);
     }
+    // La ligne reprend le budget et le taux d'un palier déjà en vigueur ce jour-là (8 derniers paliers et le premier).
+    function palierDe(p, i, l) {
+      return i >= 0 && i < p.size() && p[i].du <= l.jour && p[i].budgetUsdCents == l.estimeUsdCents && p[i].tauxVente == l.tauxVente;
+    }
+    function ligneSuitPalier(p, l) {
+      let n = p.size();
+      return palierDe(p, n - 1, l) || palierDe(p, n - 2, l) || palierDe(p, n - 3, l) || palierDe(p, n - 4, l) || palierDe(p, n - 5, l)
+          || palierDe(p, n - 6, l) || palierDe(p, n - 7, l) || palierDe(p, n - 8, l)
+          || (p[0].budgetUsdCents == l.estimeUsdCents && p[0].tauxVente == l.tauxVente);
+    }
+    function soAccepteLigneConforme(s, l, admin) { return soAccepteLigne(s, l) && (admin || ligneSuitPalier(s.paliers, l)); }
     match /lignesSponsorOuvert/{id} {
       allow read: if estEquipe() || estAssistant();
       // Une ligne par jour TERMINÉ (heure serveur), id déterministe : deux téléphones ne facturent jamais deux fois.
@@ -931,7 +970,7 @@ service cloud.firestore {
                     && entierStrict(nouv().estimeUsdCents) && nouv().usdCents == nouv().estimeUsdCents
                     && dzdCoherent(nouv())
                     && jourTermine(nouv().jour) && nouv().jour >= depuis()
-                    && soAccepteLigne(get(cheminSo(nouv().sponsorId)).data, nouv());
+                    && soAccepteLigneConforme(get(cheminSo(nouv().sponsorId)).data, nouv(), estAdmin());
       // Confirmation de la dépense réelle (modifiable jusqu'à la clôture), au nom du compte connecté.
       allow update: if estEquipe() && metaMaj()
                     && changes().hasOnly(['usdCents', 'dzd', 'statut', 'confirmeParUid', 'confirmeLe', 'updatedAt', 'updatedBy'])
@@ -1053,7 +1092,7 @@ service cloud.firestore {
       let ch = d.diff(a).affectedKeys();
       return role in ['admin', 'equipe', 'assistant']
           && alerteValide(d)
-          && !ch.hasAny(['source', 'cle', 'createdAt', 'createdBy'])
+          && !ch.hasAny(['source', 'cle', 'createdAt', 'createdBy', 'auteurNom'])
           && d.updatedBy == request.auth.uid && ms(d.updatedAt)
           && alerteResolutionTracee(ch, d)
           && ((role == 'assistant' && a.source == 'assistant')
@@ -1184,7 +1223,8 @@ service cloud.firestore {
       let chemin = /databases/$(database)/documents/encaissements/$(v.encaissementId);
       return v.keys().hasOnly(['encaissementId', 'montantDzd', 'date', 'caisse'])
           && v.encaissementId is string && entierStrict(v.montantDzd) && estJour(v.date) && v.caisse in CAISSES()
-          && existsAfter(chemin) && getAfter(chemin).data.clientId == clientId
+          && !exists(chemin) && existsAfter(chemin) && getAfter(chemin).data.clientId == clientId
+          && getAfter(chemin).data.date == v.date && getAfter(chemin).data.caisse == v.caisse
           && getAfter(chemin).data.montantDzd == v.montantDzd;
     }
     function versementsCreation(d) {
@@ -1204,7 +1244,7 @@ service cloud.firestore {
     }
     function venteStudioPosee(n) {
       let chemin = /databases/$(database)/documents/ventes/$(n.venteId);
-      return n.venteId is string && existsAfter(chemin)
+      return n.venteId is string && !exists(chemin) && existsAfter(chemin)
           && getAfter(chemin).data.clientId == n.clientId && getAfter(chemin).data.prixDzd == n.prixDzd;
     }
     // Champs communs (rendez-vous et shooting).

@@ -35,7 +35,8 @@ jobs:
         encaissements evaluationsPrimes imports journal lignesSponsorOuvert mouvementsCaisse
         observationsPub operations paieAssistant paieMois pixels propositionsAssistant pubPaiements
         rdvStudio rdvStudioJours reclamations relances services shootingsStudio sponsorsOuverts
-        tachesPerf trackingLiens trackingPublic ventes
+        tachesPerf trackingLiens trackingPublic ventes remboursements comptagesCaisse objectifsSemaine
+        demandesVerification
     steps:
       - name: Vérifier la phrase de confirmation
         run: |

@@ -379,6 +379,8 @@ async function cloturerUn(sponsor, ctx) {
 /** Clôture les sponsors arrêtés dont le délai est écoulé. {clotures, suspendus: [{id, code}]}. */
 export async function cloturerDus({ sponsorId = null } = {}) {
   const ctx = contexte();
+  // La clôture écrit l'opération récapitulative : réservée à l'admin (règles). L'équipe n'essaie pas.
+  if (!ctx.s.estAdmin) return { clotures: 0, suspendus: [] };
   const reglages = await reglagesCourants();
   const sponsors = sponsorId
     ? [await repos.sponsorsOuverts.get(sponsorId)].filter(Boolean)
