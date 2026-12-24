@@ -36,7 +36,7 @@ jobs:
         observationsPub operations paieAssistant paieMois pixels propositionsAssistant pubPaiements
         rdvStudio rdvStudioJours reclamations relances services shootingsStudio sponsorsOuverts
         tachesPerf trackingLiens trackingPublic ventes remboursements comptagesCaisse objectifsSemaine
-        demandesVerification
+        demandesVerification cloturesMois cloturesMoisPrive
     steps:
       - name: Vérifier la phrase de confirmation
         run: |
