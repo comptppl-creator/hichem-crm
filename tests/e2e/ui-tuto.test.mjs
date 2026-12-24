@@ -250,6 +250,47 @@ describe('Visites guidées (navigateur + émulateurs)', { skip: SAUTER, timeout:
     await contexte.close();
   });
 
+  it('nouveautés du 24/12 : chaque visite trouve ses cibles réelles (contrôle, avance, doublons, journal, objectifs)', async () => {
+    const { uids, now } = S;
+    for (const id of ['cli_tuto', 'cli_tuto2']) await adminSet(`clients/${id}`, { nom: 'Client Tuto', nomRecherche: 'client tuto', telephone: '', telKey: '', instagram: '', notes: '', studio: false, archive: false,
+      soldeOuvertureDzd: -500, soldeDzd: -500, detteDepuis: null, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', createdAt: now, createdBy: uids.admin, updatedAt: now, updatedBy: uids.admin });
+    const { page, contexte } = await ouvrir('admin@test.dz');
+    const clic = (sel) => page.locator(sel).first().click();
+    const suite = () => page.locator('#tuto-suivant').click();
+    const accueil = async () => { await page.evaluate(() => { location.hash = '#/aujourdhui'; }); await page.locator('#btn-controle').waitFor(); };
+    const etape = async (re, sel) => { await attendreBulle(page, re); if (sel) await verifierAnneau(page, sel); };
+    const fin = async () => { await suite(); await page.locator('#tuto-bulle').waitFor({ state: 'detached' }); await accueil(); };
+
+    await lancerParAide(page, 'controle_sponsors');
+    await etape(/Contrôle des sponsors/, '#btn-controle'); await clic('#btn-controle');
+    await etape(/autre personne/, '.ecran[data-route="controle"] h1');
+    await page.locator('#tuto-passer').click();
+    await accueil();
+
+    await lancerParAide(page, 'rembourser_avance');
+    await etape(/Clients/); await clic('.menu-lien[data-menu="clients"]');
+    await etape(/avance/); await clic('#zone-clients a[href^="#/clients/"]');
+    await etape(/rend l’avance/, '#btn-rendre-avance'); await fin();
+
+    await lancerParAide(page, 'doublons');
+    await etape(/Clients/); await clic('.menu-lien[data-menu="clients"]');
+    await etape(/Doublons/, '#btn-doublons'); await clic('#btn-doublons');
+    await etape(/fiche à garder/); await suite();
+    await etape(/défusionner/); await fin();
+
+    await lancerParAide(page, 'journal');
+    await etape(/Réglages/); await clic('.menu-lien[data-menu="reglages"]');
+    await etape(/Journal des modifications/, '#reglages-lien-journal'); await clic('#reglages-lien-journal');
+    await etape(/période/, '#journal-du'); await suite();
+    await etape(/avant et après/); await fin();
+
+    await lancerParAide(page, 'objectifs');
+    await etape(/dimanche au samedi/); await suite();
+    await etape(/ce qui reste/); await suite();
+    await etape(/Régler les objectifs/, '#objectifs-regler'); await fin();
+    await contexte.close();
+  });
+
   it('arabe (RTL) : aide, visite et bulle dans l’écran', async () => {
     const { page, contexte } = await ouvrir('douaa@test.dz');
     await page.locator('#btn-langue').click();

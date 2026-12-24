@@ -124,7 +124,7 @@ function cartesAdmin(equipe, rapports, passations, fiches, nom) {
     const p = passations.find((x) => x.deUid === u.id);
     const f = fiches.find((x) => x.uid === u.id);
     return C.carte({ titre: u.nom, enfants: [
-      C.el('p', { text: `${tl('fiche.equipe')} : ${Object.keys(f?.faits ?? {}).map((c) => tl(`ligne.${c}`)).join(', ') || '—'}` }),
+      C.el('p', { text: `${tl('fiche.equipe')} : ${Object.keys(f?.faits ?? {}).map((c) => tl(`ligne.${c}`)).join(tl('commun.virgule')) || '—'}` }),
       f?.note ? texte(`${tl('fiche.qui')} ${f.note}`) : null,
       texte(`${tl('midi.titre')} : ${r ? [r.fait, r.reste].filter(Boolean).join(' · ') : '—'}`),
       texte(`${tl('passation.titre')} : ${p ? `${nom(p.versUid)} · ${p.confirmeeLe ? tl('passation.confirmee', { nom: nom(p.versUid) }) : tl('passation.attente')}` : '—'}`),

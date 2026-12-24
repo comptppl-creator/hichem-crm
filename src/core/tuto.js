@@ -60,6 +60,34 @@ export const VISITES = [
     S('liste', '#avalider-liste', { route: '#/alertes/a-valider' }),
     S('actualiser', '#btn-actualiser-avalider', { route: '#/alertes/a-valider' }),
   ] },
+  // Nouveautés du 24/12 : une cible absente (aucun sponsor à contrôler, client sans avance…) est sautée sans bruit.
+  { id: 'controle_sponsors', roles: ['admin', 'equipe'], etapes: [
+    e('ouvrir', '#btn-controle', { route: '#/aujourdhui' }),
+    S('ecran', '.ecran[data-route="controle"] h1', { route: '#/controle' }),
+    S('carte', '.ecran[data-route="controle"] [id^="ctl-"]', { route: '#/controle' }),
+  ] },
+  { id: 'rembourser_avance', roles: ['admin', 'equipe'], etapes: [
+    e('clients', MENU('clients')),
+    e('client', '#zone-clients a[href^="#/clients/"]', { route: '#/clients' }),
+    S('rendre', '#btn-rendre-avance'),
+  ] },
+  { id: 'doublons', roles: ['admin'], etapes: [
+    e('clients', MENU('clients')),
+    e('ouvrir', '#btn-doublons', { route: '#/clients' }),
+    S('groupe', '#doublon-groupe-0', { route: '#/clients?vue=doublons' }),
+    S('faites', '#fusions-faites', { route: '#/clients?vue=doublons' }),
+  ] },
+  { id: 'journal', roles: ['admin'], etapes: [
+    e('reglages', MENU('reglages')),
+    e('ouvrir', '#reglages-lien-journal', { route: '#/reglages' }),
+    S('filtres', '#journal-du', { route: '#/reglages/journal' }),
+    S('liste', '#journal-lus', { route: '#/reglages/journal' }),
+  ] },
+  { id: 'objectifs', roles: ['admin', 'equipe'], etapes: [
+    S('presentation', null),
+    S('carte', '#objectifs-semaine', { route: '#/aujourdhui' }),
+    S('regler', '#objectifs-regler', { route: '#/aujourdhui' }),
+  ] },
 ];
 
 export const idsVisites = () => VISITES.map((v) => v.id);
