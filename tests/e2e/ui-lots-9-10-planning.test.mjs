@@ -129,6 +129,17 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     await fin(b, 'journee-ryma');
   });
 
+  it('admin : la sauvegarde contient les nouvelles données, avec des libellés lisibles', async () => {
+    const o = await ouvrir('admin@test.dz', '#/reglages/sauvegarde', 'Sauvegarde');
+    const [dl] = await Promise.all([o.page.waitForEvent('download'), o.page.locator('#btn-sauvegarde').click()]);
+    const e = JSON.parse(readFileSync(await dl.path(), 'utf8'));
+    for (const n of ['planningSemaines', 'planningFeries', 'problemes', 'passationsSoir', 'fichesJour']) assert.ok(e.collections[n].length, n);
+    assert.deepEqual(e.nonLues, []);
+    await o.page.getByText('Registre des problèmes').waitFor();
+    assert.ok(!(await o.page.locator('#app').innerText()).includes('import.coll.'));
+    await fin(o, 'sauvegarde');
+  });
+
   it('admin : voit la journée de l\'équipe', async () => {
     const o = await ouvrir('admin@test.dz', '#/journee', 'Journée de l\'équipe');
     await o.page.getByText('Qui répond aux messages ? Douaa puis Ryma').waitFor();

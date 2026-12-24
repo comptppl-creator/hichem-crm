@@ -20,8 +20,11 @@ Livré sur `claude/qualite-planning`. Rien sur `main`, `firestore.rules` et `src
    Ensuite `tests/rules/composer.mjs` n'est plus utile (les tests lisent `firestore.rules`).
 2. `src/ui/app.js` : bloc « lots 9, 10 et planning » dans `ROUTES` (fait sur la branche).
 3. `src/ui/aujourdhui.js` : un import et le bloc « lots 9, 10 » (fiche du jour + 3 liens ; fait sur la branche).
-4. Reste à faire : `src/data/repo.js` (`NOMS`, `PREFIXES`), sauvegarde, restauration, liste de la remise à zéro, pour
-   `planningSemaines`, `planningFeries`, `problemes`, `rapportsMidi`, `passationsSoir`, `fichesJour` ; `docs/ARCHITECTURE.md`.
+4. Fait sur la branche : sauvegarde (`src/data/sauvegarde.js`, bloc délimité ; `nonLues` dit ce qui est refusé),
+   libellés dans `src/ui/reglages.js`, liste de `.github/workflows/remise-a-zero.yml`.
+5. Reste à faire : **restauration** (`src/import/index.js`, `COLLECTIONS_N` et `ORDRE_COLLECTIONS`, interdit avant le 27/12 ;
+   `majLe` est un horodatage serveur à réécrire, et les règles n'acceptent que des heures récentes : prévoir une
+   branche « import admin » dans le bloc de règles) ; `docs/ARCHITECTURE.md`.
 
 **Publier les règles en même temps que les écrans** : sans elles, ces écrans affichent « refusé ».
 

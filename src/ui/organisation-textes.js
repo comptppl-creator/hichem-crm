@@ -30,6 +30,9 @@ const FR = {
   'sem.poste': 'Poste', 'sem.appliquer': 'Réaffecter', 'sem.reaffecte': 'réaffecté', 'sem.soir_court': 'soir',
   'ferie.titre': 'Jours fériés', 'ferie.date': 'Date', 'ferie.soir': 'Le soir travaille', 'ferie.jour': 'Le jour travaille', 'ferie.ajouter': 'Ajouter', 'ferie.retirer': 'Retirer',
   'commun.enregistre': 'Enregistré', 'commun.erreur': 'Non enregistré.',
+  'coll.planningSemaines': 'Semaines de planning', 'coll.planningFeries': 'Jours fériés', 'coll.problemes': 'Registre des problèmes',
+  'coll.rapportsMidi': 'Rapports de 15:00', 'coll.passationsSoir': 'Passations au soir', 'coll.fichesJour': 'Fiches du jour',
+  'sauvegarde.non_lues': 'Attention, non sauvegardé : {liste}.',
 };
 
 const AR = {
@@ -60,6 +63,9 @@ const AR = {
   'sem.poste': 'المنصب', 'sem.appliquer': 'تغيير', 'sem.reaffecte': 'مُغيَّر', 'sem.soir_court': 'مساء',
   'ferie.titre': 'أيام العطل', 'ferie.date': 'التاريخ', 'ferie.soir': 'المساء يعمل', 'ferie.jour': 'النهار يعمل', 'ferie.ajouter': 'إضافة', 'ferie.retirer': 'حذف',
   'commun.enregistre': 'تم الحفظ', 'commun.erreur': 'لم يتم الحفظ.',
+  'coll.planningSemaines': 'أسابيع العمل', 'coll.planningFeries': 'أيام العطل', 'coll.problemes': 'سجل المشاكل',
+  'coll.rapportsMidi': 'تقارير 15:00', 'coll.passationsSoir': 'تسليمات المساء', 'coll.fichesJour': 'بطاقات اليوم',
+  'sauvegarde.non_lues': 'انتباه، لم يُحفظ: {liste}.',
 };
 
 export const TEXTES = Object.freeze({ fr: FR, ar: AR });
