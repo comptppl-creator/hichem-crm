@@ -75,17 +75,25 @@ export async function afficher(conteneur, ctx) {
     if (!actif || !pont || onglet !== 'rdv' || !pageRdv) return;
     C.vider(zoneSite).append(...[pont.banniere()].filter(Boolean));
     C.vider(zoneAutres).append(...[pont.carteAutres()].filter(Boolean));
-    rendreRdv();
+    rendreRdv({ garderPage: true }); // mise à jour de fond : on reste sur sa page
   }
 
+  // Seule la DERNIÈRE lecture demandée compte : une réponse plus ancienne arrivée après est ignorée (elle afficherait une autre période).
+  let tourLecture = 0;
   async function lireDonnees() {
     const M = etat.M;
+    const tour = ++tourLecture;
     if (onglet === 'rdv') {
       const p = periodeStudio(etat.rdv.periode, etat.rdv.jour);
-      etat.rdvs = await M.chargerRdv(p);
+      const lus = await M.chargerRdv(p);
+      if (tour !== tourLecture) return false;
+      etat.rdvs = lus;
     } else {
-      etat.shootings = await M.chargerShootings(periodeStudio('mois', today));
+      const lus = await M.chargerShootings(periodeStudio('mois', today));
+      if (tour !== tourLecture) return false;
+      etat.shootings = lus;
     }
+    return true;
   }
 
   async function charger() {
@@ -167,8 +175,9 @@ export async function afficher(conteneur, ctx) {
     const relire = async () => {
       f.periode = periode.input.value || 'semaine';
       f.jour = jour.input.value || today;
-      try { await lireDonnees(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
-      if (actif) rendreRdv();
+      pageRdv.reinitialiser(); // filtre changé : retour page 1 tout de suite, pas quand la lecture revient
+      try { if (!(await lireDonnees())) return; } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+      if (actif) rendreRdv({ garderPage: true });
     };
     periode.input.addEventListener('change', relire);
     jour.input.addEventListener('change', relire);
@@ -188,13 +197,13 @@ export async function afficher(conteneur, ctx) {
     rendreRdv();
   }
 
-  function rendreRdv() {
+  function rendreRdv({ garderPage = false } = {}) {
     const f = etat.rdv;
     const p = periodeStudio(f.periode, f.jour);
     const l = trierRdv(filtrerRdv([...etat.rdvs, ...(pont ? pont.lignes() : [])], { ...p, statut: f.statut, clientId: f.clientId || null }));
     const r = resumeRdv(l, today);
     resumeRdvEl.textContent = t('studio.rdv_resume', { n: r.nb, jour: r.aujourdhui, montant: C.isoler(formatDzd(r.resteDzd)) });
-    pageRdv.definir(l);
+    if (garderPage) pageRdv.majDonnees(l); else pageRdv.definir(l);
   }
 
   function ligneRdv(r) {
