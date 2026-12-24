@@ -141,7 +141,7 @@ describe('Portail Tracking client (navigateur + émulateurs)', { skip: SAUTER, t
     assert.equal((await fetch(`${base}/trackingLiens/cli_t`)).status, 403);
   });
 
-  it('client sans compte : cartes à 390 px, alerte de fin, détail, bascule DZD (offre avec taux seulement), arabe', async () => {
+  it('client sans compte : cartes à 390 px, alerte de fin, détail, dinars seulement, arabe', async () => {
     const { page, contexte, erreurs, requetes } = await ouvrirSuivi(navigateur, code1);
     await page.getByRole('heading', { level: 1, name: 'Suivi de vos sponsors' }).waitFor();
     assert.equal(await page.locator('#track-client').textContent(), 'Client Suivi');
@@ -152,25 +152,20 @@ describe('Portail Tracking client (navigateur + émulateurs)', { skip: SAUTER, t
     const perso = cartes.find((c) => !c.includes('Pack Or') && !c.includes('Sponsor sans date de fin'));
     assert.ok(perso.startsWith('Facebook / Instagram') || perso.includes('Facebook / Instagram'), perso);
     assert.ok(perso.includes("Se termine aujourd'hui"), perso);
-    assert.ok(perso.includes('100,00') && perso.includes('42,00') && perso.includes('37'), perso);
+    assert.match(perso, /40\s000\sDA/); // le prix payé, pas le budget en dollars
+    assert.ok(perso.includes('37'), perso);
     assert.ok(perso.includes('Résultats (messages)'), perso); // clé de la liste fermée, traduite
     const std = cartes.find((c) => c.includes('Pack Or'));
     assert.match(std, /15\s000\sDA/);
     const ouvert = cartes.find((c) => c.includes('Sponsor sans date de fin'));
-    assert.ok(ouvert.includes('5,00'), ouvert);
-    // Bouton dinar : seulement pour l'offre qui a un taux enregistré (sponsor ouvert, 360 DA/$)
-    assert.equal(await page.locator('[id^="track-devise-"]').count(), 1);
-    const bascule = page.locator('[id^="track-devise-"]');
-    assert.equal(await bascule.textContent(), 'Afficher en dinar');
-    await bascule.click();
-    const idx = (await page.locator('[id^="track-devise-"]').getAttribute('id')).split('-').pop();
-    assert.match(await page.locator(`#track-s${idx}`).innerText(), /1\s800\sDA/);
-    await page.locator('[id^="track-devise-"]').click();
-    assert.ok((await page.locator(`#track-s${idx}`).innerText()).includes('5,00'));
+    assert.match(ouvert, /1\s800\sDA/); // 5 $ par jour au taux de vente 360
+    assert.equal(await page.locator('[id^="track-devise-"]').count(), 0);
+    assert.doesNotMatch(await page.locator('#app').innerText(), /\$|USD|100,00|42,00/);
     // Détail au clic (toute la carte)
     await page.locator('article.carte-res').filter({ hasNotText: 'Pack Or' }).filter({ hasNotText: 'Sponsor sans date de fin' }).locator('.carte-res-lien').click();
     const detail = await page.locator('#track-detail').innerText();
-    assert.ok(detail.includes('Budget restant') && detail.includes('58,00'), detail);
+    assert.match(detail, /40\s000\sDA/);
+    assert.doesNotMatch(detail, /\$|USD|100,00|42,00|58,00/);
     await page.locator('dialog').getByRole('button', { name: 'Fermer' }).click();
     await controlesMiseEnPage(page);
     const dom = await page.evaluate(() => document.documentElement.outerHTML);

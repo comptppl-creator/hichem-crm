@@ -121,6 +121,8 @@ export async function afficher(conteneur, ctx) {
   const budget = C.champ({ nom: 'budget', libelle: t('sponso.budget'), requis: true, inputmode: 'decimal', aide: t('sponso.budget_aide'), placeholder: t('sponso.budget_exemple') });
   const taux = C.champ({ nom: 'taux', libelle: t('sponso.taux'), requis: true, inputmode: 'decimal', aide: t('sponso.taux_aide'),
     valeur: formatTaux(tauxActuel(achats, ctx.reglages?.tauxAchat ?? 255)) });
+  // Taux d'achat et marge : réservés au responsable. L'équipe enregistre avec le taux proposé, sans le voir.
+  if (!ctx.estAdmin) taux.el.hidden = true;
   const duree = C.champ({ nom: 'duree', libelle: t('sponso.duree'), requis: true, inputmode: 'numeric', valeur: '7', aide: t('sponso.duree_aide') });
   const apercu = C.el('p', { class: 'texte-discret', id: 'apercu-marge', attrs: { role: 'status' } });
   const mode = C.champ({ nom: 'mode', libelle: t('sponso.paiement'), type: 'select', valeur: 'aucun',
@@ -158,7 +160,7 @@ export async function afficher(conteneur, ctx) {
   // -- Comportements ----------------------------------------------------------
   const majApercu = () => {
     const m = margeParDollar(saisieDzd(prix.lire()), saisieUsd(budget.lire()), saisieTaux(taux.lire()));
-    apercu.textContent = Number.isFinite(m) ? t('sponso.apercu_marge', { marge: formatTaux(m) }) : '';
+    apercu.textContent = ctx.estAdmin && Number.isFinite(m) ? t('sponso.apercu_marge', { marge: formatTaux(m) }) : '';
     antiFautes?.maj();
   };
   // Anti-fautes (lot 28, D33) : ligne « total ÷ jours » + avertissements non bloquants ; ne bloque jamais l'enregistrement.
@@ -191,7 +193,7 @@ export async function afficher(conteneur, ctx) {
   mode.input.addEventListener('change', majPaiement);
   for (const c of [prix, budget, taux]) c.input.addEventListener('input', () => { majApercu(); if (c === prix && mode.lire() === 'total') majPaiement(); });
   antiFautes = blocAntiFautes({
-    offres, appliquer: appliquerOffre, tolerancePct: ctx.reglages?.antiFautes?.tolerancePct,
+    offres, appliquer: appliquerOffre, estAdmin: ctx.estAdmin, tolerancePct: ctx.reglages?.antiFautes?.tolerancePct,
     lire: () => ({ prixDzd: saisieDzd(prix.lire()), budgetUsdCents: saisieUsd(budget.lire()), dureeJours: saisieEntier(duree.lire()), taux: saisieTaux(taux.lire()) }),
   });
   champs.splice(champs.indexOf(duree) + 1, 0, { el: antiFautes.el, nom: '_anti_fautes', lire: () => null, erreur() {}, focus() {} });
@@ -306,7 +308,11 @@ export async function afficher(conteneur, ctx) {
 
   // -- Avertissements ---------------------------------------------------------
   function textesAvertissements(liste) {
-    return liste.map((a) => {
+    // Équipe : ni marge, ni coût, ni taux d'achat — « marge faible » et « vente à perte » deviennent « prix bas ».
+    const visibles = ctx.estAdmin ? liste : liste.filter((a) => a.code !== 'taux_inhabituel'
+      && !(a.code === 'marge_faible' && liste.some((x) => x.code === 'vente_a_perte')));
+    return visibles.map((a) => {
+      if (!ctx.estAdmin && (a.code === 'marge_faible' || a.code === 'vente_a_perte')) return t('sponso.avert.prix_bas');
       const v = a.vars ?? {};
       switch (a.code) {
         case 'doublon': return t('sponso.avert.doublon', { minutes: v.minutes ?? 0 });

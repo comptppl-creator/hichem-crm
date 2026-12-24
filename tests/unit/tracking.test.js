@@ -72,8 +72,8 @@ const observations = [
 
 const sources = { client, operations, sponsorsOuverts, lignes, observations, now: NOW };
 const parRef = (p) => Object.fromEntries(p.sponsors.map((s) => [s.ref, s]));
-/** L'offre personnalisée n'a pas de `ref` publiée (libellé interne) : on la retrouve par sa forme (USD, budget total). */
-const persoDe = (p) => p.sponsors.find((s) => s.devise === 'USD' && s.budgetType === 'total');
+/** L'offre personnalisée n'a pas de `ref` publiée (libellé interne) : on la retrouve par sa forme (TikTok, budget total). */
+const persoDe = (p) => p.sponsors.find((s) => s.plateforme === 'tiktok' && s.budgetType === 'total');
 const V = (d) => validerProjection(d, { now: NOW });
 
 test('fixtures : les observations sont valides pour core/observations-pub', () => {
@@ -188,46 +188,43 @@ test('offre standard du catalogue : montants en DZD (prix de l\'offre), rien d\'
   assert.equal(s.fraicheur, null);
   assert.equal(s.resultats, null);
 });
-test('offre personnalisée : USD, dépensé réel de la dernière observation, budget restant, aucun taux dans le modèle', () => {
+test('offre personnalisée : en dinars (le prix payé), résultats de la dernière observation, aucun montant en dollars', () => {
   const s = persoDe(projeterPourClient(sources));
-  assert.equal(s.devise, 'USD');
-  assert.equal(s.budget, 10000);
+  assert.equal(s.devise, 'DZD');
+  assert.equal(s.budget, 40000);
   assert.equal(s.budgetType, 'total');
-  assert.equal(s.depense, 4200);
-  assert.equal(s.restant, 5800);
+  assert.equal(s.depense, null);
+  assert.equal(s.restant, null);
   assert.equal(s.tauxDzd, null);
   assert.equal(s.plateforme, 'tiktok');
   assert.equal(s.resultats, 33);
   assert.equal(s.typeResultat, 'messages');
-  assert.equal(s.depensePlateforme, 4200);
-  assert.equal(s.budgetPlateforme, 10000);
-  assert.equal(s.devisePlateforme, 'USD');
+  assert.equal(s.depensePlateforme, null);
+  assert.equal(s.budgetPlateforme, null);
+  assert.equal(s.devisePlateforme, null);
   assert.equal(s.fraicheur, 'a_jour');
   assert.equal(s.observeLe, H13);
 });
-test('offre personnalisée : pas de dépensé réel si l\'observation ne couvre pas tout le sponsor ou est dans une autre devise', () => {
-  const partielle = observations.map((o) => (o.sponsorId === 'op_perso' ? { ...o, periodeDu: TODAY } : o));
-  let s = persoDe(projeterPourClient({ ...sources, observations: partielle }));
-  assert.equal(s.depense, null);
-  assert.equal(s.restant, null);
-  assert.equal(s.depensePlateforme, 4200);
-  const eur = observations.map((o) => (o.sponsorId === 'op_perso' ? { ...o, devise: 'EUR' } : o));
-  s = persoDe(projeterPourClient({ ...sources, observations: eur }));
-  assert.equal(s.depense, null);
-  assert.equal(s.devisePlateforme, 'EUR');
-  const depasse = observations.map((o) => (o.sponsorId === 'op_perso' ? { ...o, depenseCents: 12000 } : o));
-  s = persoDe(projeterPourClient({ ...sources, observations: depasse }));
-  assert.equal(s.restant, 0);
+test('aucun sponsor publié ne porte de devise étrangère ni de montant de la plateforme (coût de la pub)', () => {
+  const eur = observations.map((o) => (o.sponsorId === 'op_perso' ? { ...o, devise: 'EUR', depenseCents: 12000 } : o));
+  for (const obsDe of [observations, eur]) {
+    const p = projeterPourClient({ ...sources, observations: obsDe });
+    for (const s of p.sponsors) {
+      assert.equal(s.devise, 'DZD');
+      for (const k of ['restant', 'tauxDzd', 'depensePlateforme', 'budgetPlateforme', 'devisePlateforme']) assert.equal(s[k], null, k);
+    }
+    assert.ok(!/USD|EUR|12000/.test(JSON.stringify(p)));
+  }
 });
-test('sponsor ouvert : USD par jour, dépensé = lignes du CRM (estimé signalé), taux de vente du sponsor', () => {
+test('sponsor ouvert : dinars par jour au taux de vente, dépensé = dinars des lignes du CRM (estimé signalé)', () => {
   const p = projeterPourClient(sources);
   const s = p.sponsors.find((x) => x.budgetType === 'quotidien');
-  assert.equal(s.devise, 'USD');
-  assert.equal(s.budget, 500);
-  assert.equal(s.depense, 970);
+  assert.equal(s.devise, 'DZD');
+  assert.equal(s.budget, 1800);
+  assert.equal(s.depense, 3492);
   assert.equal(s.depenseEstimee, true);
   assert.equal(s.restant, null);
-  assert.equal(s.tauxDzd, 360);
+  assert.equal(s.tauxDzd, null);
   assert.equal(s.fin, null);
   assert.equal(s.statut, 'en_cours');
   // la dernière observation est en erreur : « en échec », chiffres de la dernière lisible
@@ -235,12 +232,11 @@ test('sponsor ouvert : USD par jour, dépensé = lignes du CRM (estimé signalé
   assert.equal(s.resultats, 7);
   assert.equal(s.observeLe, H11);
 });
-test('sponsor ouvert : paliers à taux différents → aucun taux (bouton masqué), jamais inventé', () => {
+test('sponsor ouvert : budget par jour au taux du palier en vigueur', () => {
   const deux = [so({ id: 'so_actif', paliers: [
     { du: J(-3), budgetUsdCents: 500, tauxVente: 360, parUid: 'u', le: 1 }, { du: J(-1), budgetUsdCents: 800, tauxVente: 365, parUid: 'u', le: 2 }] })];
   const s = projeterPourClient({ ...sources, sponsorsOuverts: deux }).sponsors.find((x) => x.budgetType === 'quotidien');
-  assert.equal(s.tauxDzd, null);
-  assert.equal(s.budget, 800);
+  assert.equal(s.budget, 2920);
 });
 test('sponsor ouvert arrêté : « arrete » avec sa date de fin, « termine » une fois la fin passée', () => {
   let s = projeterPourClient({ ...sources, operations: [], sponsorsOuverts: [so({ id: 'so_a', statut: 'arrete', fin: TODAY })] }).sponsors[0];
@@ -270,15 +266,15 @@ test('observation invalide (champ inconnu, autre type de sponsor) : ignorée', (
 });
 
 // ---------------------------------------------------------------------------
-// Affichage de la devise (seul l'affichage change)
+// Affichage : toujours des dinars
 // ---------------------------------------------------------------------------
-test('montantAffiche : DZD tel quel, USD par défaut, « en dinar » avec le taux de CETTE offre uniquement', () => {
+test('montantAffiche : toujours en dinars ; ancien document en USD converti avec son taux, sinon « — »', () => {
   assert.equal(montantAffiche(15000, 'DZD'), '15\u00a0000\u00a0DA');
-  assert.equal(montantAffiche(4200, 'USD'), '42,00\u00a0$');
-  assert.equal(montantAffiche(4200, 'USD', { enDinar: true, tauxDzd: 360 }), '15\u00a0120\u00a0DA');
-  assert.equal(montantAffiche(4200, 'USD', { enDinar: true, tauxDzd: null }), '42,00\u00a0$');
-  assert.equal(montantAffiche(null, 'USD'), '—');
-  assert.equal(montantAffiche(15000, 'DZD', { enDinar: true, tauxDzd: 360 }), '15\u00a0000\u00a0DA');
+  assert.equal(montantAffiche(4200, 'USD', { tauxDzd: 360 }), '15\u00a0120\u00a0DA');
+  assert.equal(montantAffiche(4200, 'USD'), '—');
+  assert.equal(montantAffiche(4200, 'USD', { tauxDzd: null }), '—');
+  assert.equal(montantAffiche(null, 'USD', { tauxDzd: 360 }), '—');
+  assert.equal(montantAffiche(15000, 'DZD', { tauxDzd: 360 }), '15\u00a0000\u00a0DA');
 });
 test('fraicheurPublication : ancienne après 24 h, inconnue si absente', () => {
   assert.equal(fraicheurPublication(NOW, NOW + 60_000), 'a_jour');
