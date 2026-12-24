@@ -36,7 +36,7 @@ function valeurOperation(op) {
  * Tri : date, ts, ref.id (tri stable : les deux lignes d'un achat ou d'un transfert restent dans l'ordre).
  */
 export function lignesCaisse(
-  { encaissements = [], depenses = [], achatsUsd = [], operations = [], mouvementsCaisse = [] } = {},
+  { encaissements = [], depenses = [], achatsUsd = [], operations = [], mouvementsCaisse = [], remboursements = [] } = {},
   { depuis = null } = {},
 ) {
   const verrou = estJour(depuis) ? depuis : null;
@@ -107,6 +107,18 @@ export function lignesCaisse(
       push({ ...base, caisse: m.vers, entree: montant, sortie: 0, valeurDzd: montant, type: 'TRF',
         ref: { ...base.ref } });
     }
+  }
+
+  // D51 : avance rendue à un client (sortie de la caisse qui paie) ou son écriture inverse (entrée). Jamais en USDT.
+  for (const r of liste(remboursements)) {
+    if (!retenu(r, r?.date, verrou) || !CAISSES_DZD.includes(r.caisse)) continue;
+    const montant = entier(r.montantDzd);
+    if (montant <= 0 || (r.type !== 'remboursement' && r.type !== 'annulation')) continue;
+    const sortie = r.type === 'remboursement';
+    push({
+      date: r.date, ts: entier(r.createdAt), caisse: r.caisse, entree: sortie ? 0 : montant, sortie: sortie ? montant : 0,
+      valeurDzd: montant, type: 'RMB', ref: { col: 'remboursements', id: r.id }, libelle: r.clientNom ?? '',
+    });
   }
 
   L.sort((a, b) => cmpTexte(a.date, b.date) || a.ts - b.ts || cmpTexte(a.ref.id, b.ref.id));

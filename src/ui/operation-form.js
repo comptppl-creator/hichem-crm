@@ -31,6 +31,7 @@ import { PLATEFORMES } from '../core/constants.js';
 import { validerOperation } from '../core/validation.js';
 import { MAX_CAMPAGNE, normaliserCampagne } from '../core/campagne-nom.js';
 import { ouvrirLienCampagne } from './campagne-lien.js';
+import { blocCiblageForm } from './ciblage.js';
 import { champPageSponsor } from './par-page.js';
 import { reprendreDernier, reprisesAEcrire } from '../core/saisie-rapide.js';
 import { blocSaisiePhrase } from './saisie-phrase.js';
@@ -149,7 +150,9 @@ export async function afficher(conteneur, ctx) {
   badgeRepris.id = 'badge-repris';
   const reprisDetail = C.el('p', { class: 'texte-discret', id: 'repris-detail', attrs: { role: 'status' } });
   const blocRepris = C.el('div', { class: 'repris-bloc', hidden: true }, badgeRepris, reprisDetail);
-  const champs = [client, page, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, campagne, blocLien, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
+  // D56 : ciblage attendu — suggestion (sponsoring précédent, sinon fiche du client), modifiable ; posé après la création.
+  const ciblage = blocCiblageForm({ client: clientDe(client.lire()), precedent });
+  const champs = [client, page, { el: blocRepris, nom: '_repris', lire: () => null, erreur() {}, focus() {} }, offre, libelle, plateforme, comptePub, campagne, blocLien, ciblage.champ, prix, budget, taux, duree, apercu && { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} },
     mode, ...g.champs, executePar, enregistrePar, note].filter(Boolean);
 
   // -- Comportements ----------------------------------------------------------
@@ -245,6 +248,7 @@ export async function afficher(conteneur, ctx) {
 
   client.input.addEventListener('change', () => page.maj(clientDe(client.lire())));
   client.input.addEventListener('change', reprendreSurClient);
+  client.input.addEventListener('change', () => ciblage.maj(clientDe(client.lire())));
   if (client.lire()) reprendreSurClient();
 
   // -- Saisie rapide par phrase (lot 30, D32) : pré-remplit, n'enregistre jamais, ne touche pas à ce que l'employé a saisi ----
@@ -346,6 +350,10 @@ export async function afficher(conteneur, ctx) {
       const { paiement, lanceMaintenant, ...op } = s;
       const id = await metier.enregistrerOperation({ ...op, lanceMaintenant: false }, { paiement: paiement ?? null });
       ctx.toast(t('sponso.ok', { client: fiche.client.nom }), 'succes');
+      if (ciblage.valeur()) {
+        // Même principe que le lien : posé APRÈS la création (chemin léger des règles) ; un échec n'annule jamais le sponsoring.
+        try { await metier.ciblerOperation(id, ciblage.valeur()); } catch { ctx.toast(t('ciblage.echec'), 'alerte'); }
+      }
       if (lienChoisi) {
         // Second temps : le sponsoring existe déjà ; un échec du lien ne l'annule jamais (à refaire depuis la fiche).
         try { await metier.lierCampagneOperation(id, lienChoisi); } catch { ctx.toast(t('campagnes.lie_echec'), 'alerte'); }

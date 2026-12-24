@@ -7,6 +7,7 @@ import { repos } from './repo.js';
 import { sessionRequise, sessionCourante } from './session.js';
 import { chargerARenouveler } from './chargements.js';
 import { observationsRecentes } from './observations-pub.js';
+import { chargerVerificationsRecentes, chargerSponsorsOuvertsActifs } from './verifications.js';
 import { nouvelId } from '../core/ids.js';
 import { jourDe, ajouterJours } from '../core/dates.js';
 import { ErreurMetier } from '../core/erreurs.js';
@@ -54,7 +55,7 @@ export async function listerAlertesStockees() {
 
 /** Tout ce qu'il faut à l'écran « Alertes et suivi » : alertes stockées + données des alertes automatiques. */
 export async function chargerAlertes(today) {
-  const [stockees, clients, { operations }, comptesPub, reclamations, services, observations] = await Promise.all([
+  const [stockees, clients, { operations }, comptesPub, reclamations, services, observations, verifications, sponsorsOuverts] = await Promise.all([
     listerAlertesStockees(),
     repos.clients.list(),
     chargerARenouveler(today),
@@ -62,8 +63,10 @@ export async function chargerAlertes(today) {
     repos.reclamations.list({ where: [['statut', '==', 'ouverte']] }),
     repos.services.list({ where: [['jour', '>=', ajouterJours(today, -JOURS_SERVICES)]] }),
     observationsRecentes(), // lot 18 : jamais bloquant (vide en cas de refus ou d'erreur)
+    chargerVerificationsRecentes(), // D57 : demandes de vérification (alerte « À corriger »), jamais bloquant
+    chargerSponsorsOuvertsActifs(), // D56 : alerte « ciblage attendu manquant », jamais bloquant
   ]);
-  return { stockees, clients, operations, comptesPub, reclamations, services, observations };
+  return { stockees, clients, operations, comptesPub, reclamations, services, observations, verifications, sponsorsOuverts };
 }
 
 /**
@@ -72,13 +75,15 @@ export async function chargerAlertes(today) {
  */
 export async function nbAlertesUrgentes({ today, now, d, reglages }) {
   try {
-    const [ouvertes, services, observations] = await Promise.all([
+    const [ouvertes, services, observations, verifications] = await Promise.all([
       actives(),
       repos.services.list({ where: [['jour', '>=', ajouterJours(today, -JOURS_SERVICES)]] }),
       observationsRecentes(now),
+      chargerVerificationsRecentes(),
     ]);
+    const s = sessionCourante();
     const autos = alertesAutomatiques({ today, now, clients: d?.clients, operations: d?.operations, comptesPub: d?.comptesPub,
-      reclamations: d?.reclamations, services, reglages, observations });
+      reclamations: d?.reclamations, services, reglages, observations, verifications, moi: { uid: s?.uid ?? null, estAdmin: !!s?.estAdmin } });
     return nbUrgentesOuvertes([...dedoublonner(ouvertes), ...autos]);
   } catch {
     return 0;

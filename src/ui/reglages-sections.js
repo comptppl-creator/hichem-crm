@@ -126,11 +126,15 @@ async function ecranAssistant(conteneur, ctx) {
     nom: 'lienAssistant', libelle: t('reglages.assistant.lien'), aide: t('reglages.assistant.lien_aide'),
     inputmode: 'url', autocomplete: 'off', longueurMax: 300, valeur: ctx.reglages.lienAssistant ?? '', placeholder: t('reglages.assistant.lien_ex'),
   });
-  const lire = (v) => ({ lienAssistant: String(v.lienAssistant ?? '').trim() });
+  const delai = C.champ({
+    nom: 'delaiVerification', libelle: t('reglages.assistant.delai'), aide: t('reglages.assistant.delai_aide'),
+    longueurMax: 200, valeur: ctx.reglages.delaiVerification ?? '', placeholder: t('ver.delai_defaut'),
+  });
+  const lire = (v) => ({ lienAssistant: String(v.lienAssistant ?? '').trim(), delaiVerification: String(v.delaiVerification ?? '').trim() });
   return monter(conteneur, ctx, {
     titre: t('reglages.assistant.titre'), sousTitre: t('reglages.assistant.sous_titre'),
     construire: (enregistrer) => C.formulaire({
-      id: 'form-assistant', champs: [champ],
+      id: 'form-assistant', champs: [champ, delai],
       valider: (v) => erreursChamps(validerReglages(lire(v))),
       onEnvoyer: async (v) => enregistrer(lire(v)),
     }),

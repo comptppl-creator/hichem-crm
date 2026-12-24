@@ -9,7 +9,7 @@ import { traduireErreur, versDoc, versFirestore } from './outils.js';
 
 export const PREFIXES = {
   clients: 'cli', offres: 'off', operations: 'ope', encaissements: 'enc', ventes: 'ven',
-  depenses: 'dep', achatsUsd: 'ach', mouvementsCaisse: 'mvt', chargesFixes: 'cf',
+  depenses: 'dep', achatsUsd: 'ach', mouvementsCaisse: 'mvt', remboursements: 'rmb', chargesFixes: 'cf',
   comptesPub: 'pub', pubPaiements: 'pp', pixels: 'pix', reclamations: 'rcl',
   employes: 'emp', avancesSalaire: 'av', tachesPerf: 'tp', journal: 'jrn', imports: 'imp',
   // ids déterministes ou fournis : users (uid), settings, services, contratsPaie, absences, paieMois
@@ -78,7 +78,7 @@ export function creerRepo(nomCollection) {
 }
 
 const NOMS = ['users', 'settings', 'clients', 'offres', 'operations', 'encaissements', 'ventes', 'depenses',
-  'achatsUsd', 'mouvementsCaisse', 'chargesFixes', 'comptesPub', 'pubPaiements', 'pixels', 'services',
+  'achatsUsd', 'mouvementsCaisse', 'remboursements', 'chargesFixes', 'comptesPub', 'pubPaiements', 'pixels', 'services',
   'reclamations', 'employes', 'contratsPaie', 'avancesSalaire', 'absences', 'tachesPerf', 'paieMois',
   'evaluationsPrimes', 'sponsorsOuverts', 'lignesSponsorOuvert', 'journal', 'imports'];
 

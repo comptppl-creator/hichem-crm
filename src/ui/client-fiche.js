@@ -40,6 +40,9 @@ import { blocSuiviClient } from './suivi-client.js';
 import { ouvrirLienCampagne, texteResume } from './campagne-lien.js';
 import { envoyerResultats, telephoneValide } from './envoyer-resultats.js';
 import { blocPagesPlateformes } from './client-pages.js';
+import { ligneCiblage, modifierCiblage } from './ciblage.js';
+import { infoOperation, chargerVerification, presentation, kvLignes, demanderUi } from './verification-sponsor.js';
+import { ciblageRenseigne } from '../core/ciblage.js';
 import { chargerComptesCampagnes } from '../data/campagnes-pub.js';
 import { lienDeOperation, resumeLien, parserAlias } from '../core/campagnes.js';
 import {
@@ -50,6 +53,8 @@ import { listeCurseur } from './pagination.js';
 import { sectionRelancesClient } from './relances.js';
 import { validerClient, validerEncaissement, validerVente } from '../core/validation.js';
 import { donneesRecu, releveClient } from '../core/documents.js';
+import { estAnnule, avanceDisponibleDzd } from '../core/remboursements.js';
+import { rendreAvance, annulerUnRemboursement } from './remboursement.js';
 import {
   modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring, lienSponsorOuvert, lienNouveauOuvert,
 } from './clients-commun.js';
@@ -60,10 +65,12 @@ import {
  */
 function lignesFixes(d) {
   const h = historiqueClient(d.client, [], [], [], d.lignesOuvertes ?? []);
-  return h.filter((l) => l.type === 'sponsor_ouvert' || l.type === 'ouverture')
+  const fixes = h.filter((l) => l.type === 'sponsor_ouvert' || l.type === 'ouverture')
     .map((l) => (l.type === 'ouverture'
       ? { __col: 'fixe', id: '', date: '', createdAt: -1, ligne: l }
       : { __col: 'fixe', id: l.ref.id, date: l.date, createdAt: 0, ligne: l }));
+  // D51 : avances rendues (déjà en mémoire, admin) : forme « document » pour le tri de la fusion
+  return [...fixes, ...(d.remboursements ?? [])];
 }
 
 export async function afficher(conteneur, ctx) {
@@ -90,6 +97,8 @@ export async function afficher(conteneur, ctx) {
       d = await ch.chargerEnteteFiche(id);
       if (d.client) {
         d.flux = { operations: ch.fluxClient('operations', id), ventes: ch.fluxClient('ventes', id), encaissements: ch.fluxClient('encaissements', id) };
+        // D51 : avances rendues (admin seulement : l'équipe ne les voit pas) ; petite liste, gardée en mémoire
+        d.remboursements = ctx.estAdmin ? await ch.chargerRemboursementsClient(id) : [];
         d.paginateur = creerPaginateur({ flux: [d.flux.operations, d.flux.ventes, d.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(d)))], comparer: comparerRecentsDabord });
         await d.paginateur.suivante();
         if (d.paginateur.erreur) throw d.paginateur.erreur;
@@ -359,7 +368,7 @@ export async function afficher(conteneur, ctx) {
     let x;
     try { x = await chargerTout(); } catch (e) { erreur(e); return; }
     const r = donneesRecu(type, docId, { client: x.client ?? d.client, operations: x.operations, ventes: x.ventes, encaissements: x.encaissements, reglages: ctx.reglages,
-      lignesOuvertes: x.lignesOuvertes ?? [] });
+      lignesOuvertes: x.lignesOuvertes ?? [], remboursements: d.remboursements ?? [] });
     if (!r) { ctx.toast(t('doc.introuvable'), 'erreur'); return; }
     const m = await import('./documents.js');
     m.ouvrirRecu(ctx, r);
@@ -383,7 +392,8 @@ export async function afficher(conteneur, ctx) {
     if (ok !== true) return;
     let x;
     try { x = await chargerTout(); } catch (e) { erreur(e); return; }
-    const releve = releveClient({ client: x.client ?? d.client, operations: x.operations, ventes: x.ventes, encaissements: x.encaissements, lignesOuvertes: x.lignesOuvertes ?? [] },
+    const releve = releveClient({ client: x.client ?? d.client, operations: x.operations, ventes: x.ventes, encaissements: x.encaissements, lignesOuvertes: x.lignesOuvertes ?? [],
+      remboursements: d.remboursements ?? [] },
       { du: du.lire() ?? null, au: au.lire() ?? null });
     const m = await import('./documents.js');
     m.ouvrirReleve(ctx, { client: d.client, releve, reglages: ctx.reglages });
@@ -485,6 +495,11 @@ export async function afficher(conteneur, ctx) {
       const { comptes } = await chargerComptesCampagnes();
       texteLien = `${texteResume(resumeLien(op, comptes))} (${t(`campagnes.statut.${lienOp.statutLien}`)})`;
     }
+    // D57 : « Demander la vérification » (sponsor lancé) — l'employé demande, seule l'assistante répond.
+    const infoVer = infoOperation(op, { dates: c, compteId: lienOp?.compteId ?? null });
+    const ver = infoVer ? await chargerVerification(op.id) : null;
+    const pres = infoVer ? presentation(ctx, ver) : null;
+    const ciblageLigne = ligneCiblage(ciblageRenseigne(op.ciblageAttendu) ? op.ciblageAttendu : d.client.ciblageAttendu);
     const peutResultats = telephoneValide(d.client);
     const peutLier = (op.plateforme === 'meta' || op.plateforme === 'tiktok') && (ctx.estAdmin || op.statut !== 'termine');
     const k = await C.ouvrirModale({
@@ -506,11 +521,16 @@ export async function afficher(conteneur, ctx) {
         kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
         kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
         kv(t('campagnes.lie'), texteLien),
+        kv(t('ciblage.titre'), ciblageLigne),
+        ...(pres ? kvLignes(pres.lignes) : []),
+        pres?.message ? kv(t('ver.label'), pres.message) : null,
         kv(t('fiche.note'), op.note ?? ''),
         peutResultats || op.statut === 'probleme' ? null : kv(t('res.bouton'), t('res.sans_numero'))),
       boutons: [
         op.statut !== 'probleme' ? { libelle: t('res.bouton'), variante: 'secondaire', valeur: 'resultats', desactive: !peutResultats, id: 'btn-envoyer-resultats' } : null,
         op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
+        pres ? { libelle: pres.libelleBouton, variante: 'principal', valeur: 'verification', id: 'btn-verification', desactive: !pres.peutDemander } : null,
+        { libelle: t('ciblage.modifier'), variante: 'secondaire', valeur: 'ciblage', id: 'btn-ciblage-sponsor' },
         { libelle: t('cnom.modifier'), variante: 'secondaire', valeur: 'nomCampagne', id: 'btn-nom-campagne' },
         pagesDe(d.client).length ? { libelle: t('page.rattacher'), variante: 'secondaire', valeur: 'page', id: 'btn-rattacher-page' } : null,
         peutLier ? { libelle: t(lienOp ? 'campagnes.bouton_modifier' : 'campagnes.bouton'), variante: 'secondaire', valeur: 'lien' } : null,
@@ -521,9 +541,18 @@ export async function afficher(conteneur, ctx) {
     if (k === 'recu') await ouvrirDocumentRecu('operation', op.id);
     else if (k === 'resultats') await envoyerResultats(ctx, { client: d.client, sponsorId: op.id, fin: c ? c.dernierJour : null });
     else if (k === 'lien') await confirmerLienOperation(op, lienOp);
+    else if (k === 'verification') { if (await demanderUi(ctx, { sponsor: infoVer, client: d.client, ver, cibler: (cb) => metier.ciblerOperation(op.id, cb) })) await apres(); }
+    else if (k === 'ciblage') await ciblerSponsor(op);
     else if (k === 'nomCampagne') await nommerCampagne(op);
     else if (k === 'page') await rattacherPage(op);
     else if (k !== null && k !== undefined) await actions[Number(k)]?.onClick();
+  }
+
+  /** D56 : ciblage attendu du sponsoring (facultatif), modifiable à tout moment ; n'écrit que ce champ. */
+  async function ciblerSponsor(op) {
+    const ok = await modifierCiblage({ titre: t('ciblage.titre_modif'), init: op.ciblageAttendu ?? d.client.ciblageAttendu ?? null,
+      enregistrer: (cb) => metier.ciblerOperation(op.id, cb) });
+    if (ok === true) await apres(t('ciblage.enregistre'));
   }
 
   /** D44 : nom de la campagne, modifiable à tout moment (même terminé) par l'équipe et l'admin ; ne touche à rien d'autre. */
@@ -732,7 +761,7 @@ export async function afficher(conteneur, ctx) {
     const majEcart = () => {
       C.vider(zoneEcart);
       if (!toutLu()) return;
-      const calcul = soldeClient(client, lus('operations'), lus('ventes'), lus('encaissements'), d.lignesOuvertes ?? []);
+      const calcul = soldeClient(client, lus('operations'), lus('ventes'), lus('encaissements'), d.lignesOuvertes ?? [], d.remboursements ?? []);
       if (calcul !== solde) zoneEcart.append(C.el('p', { class: 'texte-discret', id: 'fiche-ecart', text: t('fiche.ecart_solde', { stocke: montant(solde), calcule: montant(calcul) }) }));
     };
 
@@ -749,6 +778,9 @@ export async function afficher(conteneur, ctx) {
         C.bouton({ libelle: t('fiche.promesse_bouton'), variante: 'secondaire', plein: true, id: 'btn-promesse', onClick: promesse }),
         C.bouton({ libelle: t('fiche.vente_bouton'), variante: 'secondaire', plein: true, id: 'btn-vente', onClick: vendre }),
         C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier }),
+        // D51 : « Rendre l'avance » — admin seulement, et seulement si le client est en avance (solde < 0)
+        ctx.estAdmin && avanceDisponibleDzd(client) > 0
+          ? C.bouton({ libelle: t('rb.bouton'), variante: 'secondaire', plein: true, id: 'btn-rendre-avance', onClick: () => rendreAvance(ctx, { client, apres }) }) : null,
         suivi.bouton),
       suivi.zone,
     ];
@@ -778,6 +810,7 @@ export async function afficher(conteneur, ctx) {
         kv(t('clients.champ_type'), client.studio ? t('clients.type_studio') : t('clients.type_normal')),
         client.creditMaxDzd > 0 ? kv(t('fiche.plafond'), montant(client.creditMaxDzd)) : null,
         client.aliasCampagnes?.length ? kv(t('campagnes.alias_fiche'), client.aliasCampagnes.join(' · ')) : null,
+        ciblageRenseigne(client.ciblageAttendu) ? kv(t('ciblage.titre'), ligneCiblage(client.ciblageAttendu)) : null,   // D56 : une ligne
         client.notes ? kv(t('fiche.notes'), client.notes) : null)],
     });
 
@@ -823,6 +856,18 @@ export async function afficher(conteneur, ctx) {
           id: `h-${v.id}`, titre: `${t(`fiche.vente_type.${v.type}`)} — ${l.libelle}`,
           detail: [date, detailSolde].filter(Boolean).join(' · '), badge: C.badge(`+${montant(l.debitDzd)}`, 'alerte'),
           action: ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerVente(v) } : undefined,
+        });
+      }
+      if (l.type === 'remboursement' || l.type === 'remboursement_annule') {
+        const r = x;
+        const annule = estAnnule(r, d.remboursements);
+        return C.ligneCliquable({
+          id: `h-${r.id}`, titre: t(l.type === 'remboursement' ? 'rb.h_titre' : 'rb.h_annule_titre', { caisse: t(`caisse.${r.caisse}`) }),
+          ton: l.type === 'remboursement' ? 'alerte' : 'neutre',
+          detail: [date, l.libelle || null, annule ? t('rb.h_annule_badge') : null, detailSolde].filter(Boolean).join(' · '),
+          badge: C.badge(l.debitDzd ? `+${montant(l.debitDzd)}` : `−${montant(l.creditDzd)}`, l.debitDzd ? 'alerte' : 'bon'),
+          action: ctx.estAdmin && l.type === 'remboursement' && !annule
+            ? { libelle: t('rb.annuler'), onClick: () => annulerUnRemboursement(ctx, { remboursement: r, apres: apres }) } : undefined,
         });
       }
       const e = x;

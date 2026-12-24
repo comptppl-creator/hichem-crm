@@ -27,6 +27,7 @@ import { etatPassation } from '../core/services.js';
 import { indicateurs, performanceMembres } from '../core/operations.js';
 import { calculerPrimes, primeClassique, simulation, tachesParEmploye } from '../core/bonuses.js';
 import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance } from '../core/payroll.js';
+import { donneesBulletin, donneesRecuPaie, paiementsEmploye } from '../core/bulletin-paie.js';
 import { validerReclamation } from '../core/validation.js';
 import { signalement } from './signalement.js';
 import { ecranEvaluation } from './equipe-evaluation.js';
@@ -832,12 +833,27 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     C.bouton({ libelle: t('equipe.paie.payer'), variante: 'principal', id: `btn-payer-${e.id}`, onClick: () => payer(e, f, mois, d, ctx, recharger) }),
     figee ? null : C.bouton({ libelle: t('equipe.paie.avance'), variante: 'secondaire', id: `btn-avance-${e.id}`, onClick: () => avance(e, mois, d, ctx, recharger) }),
     figee ? null : C.bouton({ libelle: t('equipe.paie.absence'), variante: 'secondaire', id: `btn-absence-${e.id}`, onClick: () => absence(e, mois, d, ctx, recharger) }),
+    // D51 : bulletin imprimable (A4) — admin seulement (cet écran l'est déjà) ; les chiffres sont ceux de la fiche ci-dessus
+    C.bouton({ libelle: t('bp.bouton'), variante: 'secondaire', id: `btn-bulletin-${e.id}`, onClick: async () => {
+      const ui = await import('./bulletin-paie.js');
+      ui.ouvrirBulletin(ctx, donneesBulletin({ fiche: f, employe: e, mois, depenses: lu.depenses, reglages: ctx.reglages }));
+    } }),
   ];
   const details = [];
   if (absences.length) {
     details.push(C.blocDetails(t('equipe.paie.absences_liste', { n: absences.length }), [C.liste(absences.map((a) => C.ligneCliquable({
       id: `absence-${a.id}`, titre: formatDate(a.date), detail: [a.motif, t(a.justifiee ? 'equipe.paie.justifiee' : 'equipe.paie.non_justifiee')].filter(Boolean).join(' — '),
       onClick: figee ? null : () => gererAbsence(a, d, ctx, recharger),
+    })))]));
+  }
+  const paiements = paiementsEmploye(lu.depenses, e.id, mois);
+  if (paiements.length) {
+    details.push(C.blocDetails(t('bp.paiements_liste', { n: paiements.length }), [C.liste(paiements.map((p) => C.ligneCliquable({
+      id: `paiement-${p.id}`, titre: `${t(`categorie.${p.categorie}`)} — ${dzd(p.montantDzd)}`, detail: [formatDate(p.date), p.caisse ? t(`caisse.${p.caisse}`) : null].filter(Boolean).join(' · '),
+      action: { libelle: t('bp.recu_bouton'), onClick: async () => {
+        const ui = await import('./bulletin-paie.js');
+        ui.ouvrirRecuPaie(ctx, donneesRecuPaie({ depense: lu.depenses.find((x) => x.id === p.id), employe: e, reglages: ctx.reglages }));
+      } },
     })))]));
   }
   if (avances.length) {

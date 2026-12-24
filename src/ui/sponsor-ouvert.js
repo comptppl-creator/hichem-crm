@@ -21,6 +21,9 @@ import { indexComptesPub, textePubSponsor } from '../core/campagne-nom.js';
 import { libellesComptePub, modifierNomCampagne } from './campagne-nom.js';
 import { nomPageAffiche, rattacherAUnePage } from './par-page.js';
 import { pagesDe } from '../core/par-page.js';
+import { ligneCiblage, modifierCiblage } from './ciblage.js';
+import { ciblageRenseigne } from '../core/ciblage.js';
+import { infoSponsorOuvert, chargerVerification, presentation, kvLignes, demanderUi } from './verification-sponsor.js';
 
 const TON_STATUT = { actif: 'bon', arrete: 'alerte', cloture: 'neutre', annule: 'neutre' };
 
@@ -31,6 +34,7 @@ export async function afficher(conteneur, ctx) {
   let sod = null;
   let metier = null;
   let obsData = null;
+  let ver = null; // D57 : demandes de vérification du sponsor (lues à chaque affichage)
   let pagObs = null; // historique des observations pub (lot 18) : lu une fois par visite de l'écran
   const montant = (n) => C.isoler(formatDzd(n));
   const usd = (c) => C.isoler(formatUsd(c));
@@ -49,6 +53,7 @@ export async function afficher(conteneur, ctx) {
         await sod.cloturerDus({ sponsorId: id }).catch(() => null);
       }
       d = await ch.chargerSponsorOuvert(id);
+      ver = d.sponsor && infoSponsorOuvert(d.sponsor, budgetCourant(d.sponsor, ctx.today())) ? await chargerVerification(id) : null;
       if (!actif) return;
       monter();
     } catch (e) {
@@ -153,6 +158,20 @@ export async function afficher(conteneur, ctx) {
     if (ok === true) await apres(t('page.rattacher_ok'));
   }
 
+  /** D56 : ciblage attendu du sponsor ouvert (facultatif), modifiable à tout moment ; n'écrit que ce champ. */
+  async function ciblerSponsor() {
+    const ok = await modifierCiblage({ titre: t('ciblage.titre_modif'), init: d.sponsor.ciblageAttendu ?? d.client?.ciblageAttendu ?? null,
+      enregistrer: (cb) => sod.cibler(d.sponsor.id, cb) });
+    if (ok === true) await apres(t('ciblage.enregistre'));
+  }
+
+  /** D57 : « Demander la vérification » — l'employé demande, seule l'assistante répond. */
+  async function demanderVerification() {
+    const info = infoSponsorOuvert(d.sponsor, budgetCourant(d.sponsor, ctx.today()));
+    if (!info) return;
+    if (await demanderUi(ctx, { sponsor: info, client: d.client, ver, cibler: (cb) => sod.cibler(d.sponsor.id, cb) })) await apres();
+  }
+
   async function nommerCampagne() {
     const ok = await modifierNomCampagne({ actuel: d.sponsor.campagne ?? '', enregistrer: (v) => sod.nommerCampagneSponsorOuvert(d.sponsor.id, v) });
     if (ok === true) await apres(t('cnom.ok'));
@@ -189,7 +208,19 @@ export async function afficher(conteneur, ctx) {
       C.bouton({ libelle: t('cnom.modifier'), variante: 'secondaire', plein: true, id: 'btn-so-campagne', onClick: nommerCampagne }),
       pagesDe(client).length ? C.el('dl', { class: 'kv-liste' }, C.el('div', { class: 'kv' }, C.el('dt', { text: t('page.label') }),
         C.el('dd', { id: 'so-page', text: nomPageAffiche(client, sp.pageId) }))) : null,
-      pagesDe(client).length ? C.bouton({ libelle: t('page.rattacher'), variante: 'secondaire', plein: true, id: 'btn-so-page', onClick: rattacherPage }) : null);
+      pagesDe(client).length ? C.bouton({ libelle: t('page.rattacher'), variante: 'secondaire', plein: true, id: 'btn-so-page', onClick: rattacherPage }) : null,
+      // D56 : ciblage attendu en une ligne (sponsor, sinon fiche client) + modification
+      C.el('dl', { class: 'kv-liste' }, C.el('div', { class: 'kv' }, C.el('dt', { text: t('ciblage.titre') }),
+        C.el('dd', { id: 'so-ciblage', text: ligneCiblage(ciblageRenseigne(sp.ciblageAttendu) ? sp.ciblageAttendu : client?.ciblageAttendu) || t('ciblage.non_renseigne') }))),
+      C.bouton({ libelle: t('ciblage.modifier'), variante: 'secondaire', plein: true, id: 'btn-so-ciblage', onClick: ciblerSponsor }));
+    // D57 : vérification par l'assistante (badge, détail des écarts, bouton désactivé tant qu'une demande est active)
+    const pres = infoSponsorOuvert(sp, courant) ? presentation(ctx, ver) : null;
+    const blocVerif = pres ? C.carte({ id: 'so-verification', titre: t('ver.label'), ton: pres.etat === 'ecart' ? 'danger' : undefined, enfants: [
+      C.el('p', { id: 'so-ver-badge' }, pres.badge),
+      pres.lignes.length > 1 ? C.el('dl', { class: 'kv-liste' }, kvLignes(pres.lignes.slice(1))) : null,
+      pres.message ? C.el('p', { class: 'texte-discret', id: 'so-ver-message', text: pres.message }) : null,
+      C.bouton({ libelle: pres.libelleBouton, variante: 'principal', plein: true, id: 'btn-verification', desactive: !pres.peutDemander, onClick: demanderVerification }),
+    ].filter(Boolean) }) : null;
     const resume = C.el('p', { class: 'texte-discret', id: 'so-resume', text: [
       t('so.depuis', { date: formatDate(sp.debut) }),
       courant ? t('so.par_jour', { budget: usd(courant.budgetUsdCents), taux: formatTaux(courant.tauxVente) }) : null,
@@ -288,7 +319,7 @@ export async function afficher(conteneur, ctx) {
       entete([client?.nom ?? sp.clientNom, plateforme].filter(Boolean).join(' — ')),
       pastilles, identite, resume, chiffres, maj, ...alertes,
       actions.length ? C.el('div', { class: 'actions-grille', id: 'so-actions' }, actions) : null,
-      recap, blocObservations(sp, lignes), blocJours, blocBudgets,
+      recap, blocVerif, blocObservations(sp, lignes), blocJours, blocBudgets,
     ].filter(Boolean));
   }
 

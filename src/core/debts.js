@@ -6,6 +6,7 @@ import { entier, formatDzd } from './money.js';
 import { estJour, joursEntre } from './dates.js';
 import { remplir } from './text.js';
 import { DEFAUTS_REGLAGES } from './constants.js';
+import { deltaSolde } from './remboursements.js';
 
 const liste = (v) => (Array.isArray(v) ? v : []);
 
@@ -25,8 +26,9 @@ function cmpTexte(a, b) {
  *       + Σ dzd des lignes de sponsors ouverts NON clôturés (D20) − Σ montantDzd des encaissements.
  * Filtre lui-même sur `clientId === client.id`. Un montant qui n'est pas un entier sûr compte pour 0.
  * `lignesOuvertes` (facultatif) est DÉJÀ filtré par core/sponsors-ouverts.lignesEnDette (debts ne connaît pas les sponsors).
+ * D51 : `remboursements` (facultatif) = avances rendues au client : + montant (remboursement) ou − montant (annulation).
  */
-export function soldeClient(client, operations, ventes, encaissements, lignesOuvertes = []) {
+export function soldeClient(client, operations, ventes, encaissements, lignesOuvertes = [], remboursements = []) {
   if (!client) return 0;
   const id = client.id;
   let s = entier(client.soldeOuvertureDzd);
@@ -42,11 +44,14 @@ export function soldeClient(client, operations, ventes, encaissements, lignesOuv
   for (const e of liste(encaissements)) {
     if (e && e.clientId === id) s -= entier(e.montantDzd);
   }
+  for (const r of liste(remboursements)) {
+    if (r && r.clientId === id) s += deltaSolde(r);
+  }
   return s;
 }
 
 /** Même calcul pour tous les clients, en un seul passage (O(n)). */
-export function soldesClients(clients, operations, ventes, encaissements, lignesOuvertes = []) {
+export function soldesClients(clients, operations, ventes, encaissements, lignesOuvertes = [], remboursements = []) {
   const m = new Map();
   for (const c of liste(clients)) {
     if (c && c.id !== undefined && c.id !== null) m.set(c.id, entier(c.soldeOuvertureDzd));
@@ -65,6 +70,9 @@ export function soldesClients(clients, operations, ventes, encaissements, lignes
   }
   for (const e of liste(encaissements)) {
     if (e) ajouter(e.clientId, -entier(e.montantDzd));
+  }
+  for (const r of liste(remboursements)) {
+    if (r) ajouter(r.clientId, deltaSolde(r));
   }
   return m;
 }
@@ -229,6 +237,11 @@ export function ligneHistorique(x, col) {
   if (col === 'ventes') {
     return { ...base, type: 'vente', ref: { col, id: x.id }, libelle: x.libelle ?? '', debitDzd: entier(x.prixDzd), creditDzd: 0 };
   }
+  if (col === 'remboursements') {
+    const delta = deltaSolde(x);
+    return { ...base, type: x.type === 'annulation' ? 'remboursement_annule' : 'remboursement', ref: { col, id: x.id },
+      libelle: x.motif ?? '', debitDzd: delta > 0 ? delta : 0, creditDzd: delta < 0 ? -delta : 0, caisse: x.caisse ?? null };
+  }
   if (col === 'encaissements') {
     return { ...base, type: 'encaissement', ref: { col, id: x.id }, libelle: x.note ?? '', debitDzd: 0, creditDzd: entier(x.montantDzd) };
   }
@@ -249,7 +262,7 @@ export function soldesDepuisFin(lignesRecentes, soldeActuelDzd) {
   });
 }
 
-export function historiqueClient(client, operations, ventes, encaissements, lignesOuvertes = []) {
+export function historiqueClient(client, operations, ventes, encaissements, lignesOuvertes = [], remboursements = []) {
   if (!client) return [];
   const id = client.id;
   const lignes = [];
@@ -258,6 +271,10 @@ export function historiqueClient(client, operations, ventes, encaissements, lign
       if (!x || x.clientId !== id) continue;
       lignes.push(ligneHistorique(x, col));
     }
+  }
+  for (const x of liste(remboursements)) {
+    if (!x || x.clientId !== id || deltaSolde(x) === 0) continue;
+    lignes.push(ligneHistorique(x, 'remboursements'));
   }
   const parSponsor = new Map();
   for (const l of liste(lignesOuvertes)) {

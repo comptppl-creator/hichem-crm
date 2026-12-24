@@ -1,5 +1,6 @@
 // Validation structurelle des saisies typées (docs/ARCHITECTURE.md §7.6).
 // Forme commune : valider…(saisie, ctx?) → { ok, erreurs: [{champ, code}] }.
+import { validerCiblage } from './ciblage.js';
 import {
   EXECUTANTS, CIBLES_SIGNALEMENT, TYPES_SIGNALEMENT, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
   ROLES_COMPTES, LANGUES, PLATEFORMES_ACHAT, RE_REFERENCE_ACHAT, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
@@ -115,6 +116,8 @@ export function validerClient(s) {
   // Pages en liste, pixel, site web, plateformes voulues (D38) : tous OPTIONNELS
   if (s.pages !== null && s.pages !== undefined) for (const e of validerPages(s.pages).erreurs) c.err(e.champ, e.code);
   for (const e of validerExtras(s).erreurs) c.err(e.champ, e.code);
+  // Ciblage attendu (lot ciblage, D56) : OPTIONNEL ; null = non renseigné
+  if (s.ciblageAttendu !== null && s.ciblageAttendu !== undefined) for (const e of validerCiblage(s.ciblageAttendu).erreurs) c.err('ciblageAttendu', e.code);
   return c.resultat();
 }
 
@@ -532,6 +535,10 @@ export function validerReglages(s) {
     const l = s.lienAssistant;
     if (!vide(l) && !lienHttpsValide(l)) c.err('lienAssistant', 'valeur_inconnue');
   }
+  if (present('delaiVerification') && s.delaiVerification !== null) {
+    if (typeof s.delaiVerification !== 'string') c.err('delaiVerification', 'valeur_inconnue');
+    else if ([...s.delaiVerification].length > 200) c.err('delaiVerification', 'trop_long');
+  }
   if (present('rappelVendredi')) {
     const r = obj(s.rappelVendredi);
     if (s.rappelVendredi === null || typeof s.rappelVendredi !== 'object' || Array.isArray(s.rappelVendredi)) c.err('rappelVendredi', 'valeur_inconnue');
@@ -595,6 +602,9 @@ export function validerReglages(s) {
     }
     if (ok && p.debut >= p.fin) c.err('passation.fin', 'heure_invalide');
   }
+
+  // D55 : heure de fermeture (clôture de caisse), 'HH:MM' ; facultatif (défaut 20:00).
+  if (present('heureFermeture') && !estHeure(s.heureFermeture)) c.err('heureFermeture', vide(s.heureFermeture) ? 'requis' : 'heure_invalide');
 
   if (present('caisses')) {
     const k = obj(s.caisses);

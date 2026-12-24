@@ -65,10 +65,18 @@ import frRelances from './fr.relances.js';
 import arRelances from './ar.relances.js';
 import frParPage from './fr.parpage.js';
 import arParPage from './ar.parpage.js';
+import frObjectifs from './fr.objectifs.js';
+import arObjectifs from './ar.objectifs.js';
+import frCloture from './fr.cloture.js';
+import arCloture from './ar.cloture.js';
+import frRembours from './fr.rembours.js';
+import arRembours from './ar.rembours.js';
+import frVerif from './fr.verif.js';
+import arVerif from './ar.verif.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes, ...frSupervision, ...frCampagnes, ...frAValider, ...frPages, ...frFin, ...frRelances, ...frParPage, ...frTuto };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes, ...arSupervision, ...arCampagnes, ...arAValider, ...arPages, ...arFin, ...arRelances, ...arParPage, ...arTuto };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes, ...frSupervision, ...frCampagnes, ...frAValider, ...frPages, ...frFin, ...frRelances, ...frParPage, ...frTuto, ...frObjectifs, ...frCloture, ...frRembours, ...frVerif };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes, ...arSupervision, ...arCampagnes, ...arAValider, ...arPages, ...arFin, ...arRelances, ...arParPage, ...arTuto, ...arObjectifs, ...arCloture, ...arRembours, ...arVerif };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';

@@ -52,6 +52,7 @@ function varsAuto(a) {
   if (a.vars?.vers) v.vers = C.libelleExecutant(a.vars.vers);
   if (a.vars?.probleme) v.probleme = t(`obs.statut.${a.vars.probleme}`);
   if (a.vars?.plateforme) v.plateforme = t(`obs.plateforme.${a.vars.plateforme}`);
+  if (a.type === 'verification') v.criteres = String(a.vars?.criteres ?? '').split(',').filter(Boolean).map((k) => t(`ver.critere.${k}`)).join(', ');
   if (a.type === 'site_non_relie' && a.vars?.etat) v.etat = t(`site.etat.${a.vars.etat}`);
   return v;
 }
@@ -65,6 +66,7 @@ function lienRoute(a) {
   const l = a.lien;
   if (a.type === 'reclamation') return '#/equipe/reclamations';
   if (typeof a.type === 'string' && a.type.startsWith('site_')) return '#/clients?vue=studio&onglet=rdv';       // §39 : pont du site
+  if (a.type === 'verification') return a.sponsorType === 'ouvert' || a.sponsorType === 'sponsorOuvert' ? `#/sponsor-ouvert/${encodeURIComponent(a.id.replace('auto_verification_', ''))}` : (l?.id ? `#/clients/${encodeURIComponent(l.id)}` : null);
   if (a.type === 'observation') return a.sponsorType === 'ouvert' && l?.id ? `#/sponsor-ouvert/${encodeURIComponent(l.id)}` : null;
   if (!l) return null;
   if (l.type === 'client' && l.id) return `#/clients/${encodeURIComponent(l.id)}`;
@@ -145,6 +147,7 @@ export async function afficher(conteneur, ctx) {
   function calculerAutos(today) {
     return alertesAutomatiques({ today, now: ctx.now(), clients: donnees.clients, operations: donnees.operations,
       comptesPub: donnees.comptesPub, reclamations: donnees.reclamations, services: donnees.services, reglages: ctx.reglages, observations: donnees.observations,
+      sponsorsOuverts: donnees.sponsorsOuverts, verifications: donnees.verifications, moi: { uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin },
       site: siteMod ? siteMod.alertesDuSite({ now: ctx.now(), today, estAdmin: !!ctx.estAdmin }) : [] });
   }
 

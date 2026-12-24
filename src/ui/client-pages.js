@@ -10,6 +10,8 @@
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { modaleSaisie } from './clients-commun.js';
+import { ligneCiblage, modifierCiblage } from './ciblage.js';
+import { ciblageRenseigne } from '../core/ciblage.js';
 import {
   PLATEFORMES_PAGE, PLATEFORMES_VOULUES, MAX_PAGES, MAX_PAGE_ID, MAX_NOM_PAGE, MAX_PIXEL, MAX_LIEN,
   clePage, lienHttpsPage, normaliserPage, normaliserPages, validerPage, validerExtras, appliquerPage,
@@ -134,7 +136,17 @@ export function blocPagesPlateformes({ client, metier, ctx, apres, erreur }) {
   const infos = C.el('dl', { class: 'kv-liste', id: 'fiche-pages-infos' },
     kv(t('pages.pixel'), client.pixel ? C.el('span', { text: client.pixel }) : vide()),
     kv(t('pages.site'), lienHttps(client.siteWeb, { id: 'page-site-lien', libelle: client.siteWeb }) ?? vide()),
-    kv(t('pages.voulues'), voulues.length ? C.el('span', { text: voulues.map((x) => t(`pages.plateforme.${x}`)).join(' · ') }) : vide()));
+    kv(t('pages.voulues'), voulues.length ? C.el('span', { text: voulues.map((x) => t(`pages.plateforme.${x}`)).join(' · ') }) : vide()),
+    // D56 : ciblage attendu, en UNE ligne (âge · genre · placements · note)
+    kv(t('ciblage.titre'), ciblageRenseigne(client.ciblageAttendu) ? C.el('span', { id: 'fiche-ciblage-ligne', text: ligneCiblage(client.ciblageAttendu) }) : vide()));
+
+  async function saisirCiblage() {
+    const ok = await modifierCiblage({
+      titre: t('ciblage.titre_modif'), init: client.ciblageAttendu ?? null, aide: t('ciblage.aide_fiche'),
+      enregistrer: (c) => metier.modifierClient(client.id, { ciblageAttendu: c }),
+    });
+    if (ok === true) await apres(t('ciblage.enregistre'));
+  }
 
   const contenu = [
     C.el('p', { class: 'texte-discret', text: t('pages.aide') }),
@@ -145,6 +157,7 @@ export function blocPagesPlateformes({ client, metier, ctx, apres, erreur }) {
     plein ? C.el('p', { class: 'texte-discret', text: t('pages.max', { n: MAX_PAGES }) }) : null,
     infos,
     C.bouton({ libelle: t('pages.infos_modifier'), variante: 'secondaire', plein: true, id: 'btn-pages-infos', onClick: saisirInfos }),
+    C.bouton({ libelle: t('ciblage.modifier'), variante: 'secondaire', plein: true, id: 'btn-ciblage-client', onClick: saisirCiblage }),
   ].filter(Boolean);
 
   const bloc = C.blocDetails(nbActives ? t('pages.titre_n', { n: nbActives }) : t('pages.titre'), contenu, { ouvert: ouverts.has(client.id) });

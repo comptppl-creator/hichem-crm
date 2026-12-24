@@ -18,6 +18,8 @@ import { ancienneteJours, tranche } from './debts.js';
 import { comptesEnAlerte, pourcentAffiche } from './ad-accounts.js';
 import { campagnesARenouveler } from './operations.js';
 import { problemesConfirmes } from './observations-pub.js';
+import { clientsSansCiblage } from './ciblage.js';
+import { alertesVerification } from './verification.js';
 
 export const NIVEAUX_ALERTE = ['urgent', 'attention', 'info'];          // ordre = urgence décroissante
 export const CATEGORIES_ALERTE = ['compte', 'pub', 'paiement', 'rappel', 'suivi'];
@@ -232,7 +234,8 @@ const auto = (type, refId, { niveau, categorie, lien = null, vars = {}, date, ts
  * (ou à payer), campagnes à renouveler, signalements et réclamations ouverts, passations non confirmées.
  * Les `services` passés doivent être récents (la couche data lit les 7 derniers jours).
  */
-export function alertesAutomatiques({ today, now, clients, operations, comptesPub, reclamations, services, reglages, observations, site } = {}) {
+export function alertesAutomatiques({ today, now, clients, operations, comptesPub, reclamations, services, reglages, observations, site,
+  sponsorsOuverts, verifications, moi } = {}) {
   if (!estJour(today)) return [];
   const r = [];
   const clientsParId = new Map(liste(clients).map((c) => [c.id, c]));
@@ -300,6 +303,20 @@ export function alertesAutomatiques({ today, now, clients, operations, comptesPu
       lien: { type: 'autre', id: p.sponsorId, nom: o.campagneId ?? o.annonceId ?? '' },
       vars: { probleme: p.probleme, plateforme: o.plateforme ?? '', campagne: o.campagneId ?? o.annonceId ?? o.sponsorId },
       date: Number.isSafeInteger(o.collecteLe) ? jourDe(o.collecteLe) : today, ts: entier(o.collecteLe) }), sponsorType: p.sponsorType ?? null });
+  }
+  // Ciblage (D56) : « ciblage attendu manquant » pour les clients avec un sponsor actif. Discrète : info, jamais bloquante.
+  // Id stable `auto_ciblage_{clientId}` ; disparaît dès que le ciblage est renseigné sur la fiche. Rien n'est stocké.
+  for (const c of clientsSansCiblage({ clients, operations, sponsorsOuverts })) {
+    r.push(auto('ciblage', c.id, { niveau: 'info', categorie: 'suivi', lien: { type: 'client', id: c.id, nom: c.nom ?? '' },
+      vars: { client: c.nom ?? '' }, date: today }));
+  }
+  // Vérification (D57) : « À corriger » = dernière demande de vérification du sponsor en écart. Id stable
+  // `auto_verification_{sponsorId}` ; disparaît dès qu'une nouvelle demande est faite (ou jugée ok). Visible de l'employé
+  // qui l'a demandée (l'équipe ne lit que ses demandes) et de l'admin.
+  for (const v of alertesVerification(verifications, { uid: moi?.uid ?? null, estAdmin: !!moi?.estAdmin, today })) {
+    const d = v.demande;
+    r.push({ ...auto('verification', v.sponsorId, { niveau: 'urgent', categorie: 'suivi', lien: { type: 'client', id: d.clientId ?? null, nom: d.clientNom ?? '' },
+      vars: { client: d.clientNom ?? '', plateforme: d.plateforme ?? '', criteres: v.criteresEnEcart.join(',') }, date: v.date, ts: v.ts }), sponsorType: d.type ?? null });
   }
   // Site de réservation du studio (§39) : `site` = alertes déjà calculées par core/pont-site.js (alertesSite). Id stable
   // `auto_site_{type}_{commande}` : jamais de doublon, rien n'est stocké (aucune écriture : l'équipe n'a pas à en écrire).

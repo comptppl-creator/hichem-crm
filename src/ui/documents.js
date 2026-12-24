@@ -10,16 +10,17 @@
 // Aucun innerHTML : tout passe par composants.js (texte) ; aucun hasard : le numéro vient de core/documents.
 // =============================================================================
 import * as C from './composants.js';
-import { t, formatDate } from '../i18n/index.js';
+import { t, formatDate, langue } from '../i18n/index.js';
 import { formatDzd, formatUsd } from '../core/money.js';
 import { lienWhatsAppDocument, enteteEntreprise } from '../core/documents.js';
+import { montantEnLettres } from '../core/montant-lettres.js';
 import { enteteEtendue, moyensPaiement } from '../core/reglages-sections.js';
 
 const ID = 'document-imprimable';
 
 const montant = (n) => C.isoler(formatDzd(n));
 
-function enteteFeuille(entreprise, reglages) {
+export function enteteFeuille(entreprise, reglages) {
   const e = entreprise ?? {};
   return C.el('header', { class: 'document-entete' },
     C.el('strong', { text: e.nom || t('app.nom') }),
@@ -29,7 +30,7 @@ function enteteFeuille(entreprise, reglages) {
 }
 
 /** « Comment payer » + mention légale, en bas d'un document (rien si rien n'est réglé). */
-function piedReglages(reglages) {
+export function piedReglages(reglages) {
   const moyens = moyensPaiement(reglages);
   const { mention } = enteteEtendue(reglages);
   return [
@@ -41,7 +42,7 @@ function piedReglages(reglages) {
 }
 
 /** Affiche `feuille` dans l'écran d'impression, avec la barre de boutons ; renvoie la fonction de fermeture. */
-function afficherDocument(feuille, { titre, boutonsExtra = [] } = {}) {
+export function afficherDocument(feuille, { titre, boutonsExtra = [] } = {}) {
   document.getElementById(ID)?.remove();
   const avant = document.activeElement;
   let ferme = false;
@@ -64,7 +65,7 @@ function afficherDocument(feuille, { titre, boutonsExtra = [] } = {}) {
   return fermer;
 }
 
-const tableau = (entetes, lignes, { classeNum = [] } = {}) => C.el('table', { class: 'document-table' },
+export const tableau = (entetes, lignes, { classeNum = [] } = {}) => C.el('table', { class: 'document-table' },
   C.el('thead', {}, C.el('tr', {}, entetes.map((h, i) => C.el('th', { class: classeNum.includes(i) ? 'num' : null, attrs: { scope: 'col' }, text: h })))),
   C.el('tbody', {}, lignes.map((l) => C.el('tr', {}, l.map((cell, i) => C.el('td', { class: classeNum.includes(i) ? 'num' : null, text: cell }))))));
 
@@ -119,6 +120,10 @@ export function ouvrirRecu(ctx, r) {
       C.el('span', { text: t(estRecu ? 'doc.total_recu' : 'doc.total_facture') }), C.el('span', { text: montant(r.montantDzd) })),
     C.el('div', { class: 'document-total', id: 'document-reste' },
       C.el('span', { text: r.resteDuDzd < 0 ? t('doc.avance') : t('doc.reste_du') }), C.el('span', { text: montant(Math.abs(r.resteDuDzd)) })),
+    // D51 : montant en lettres (même montant que le total ci-dessus, dans la langue de l'écran) ; rien si le montant est illisible
+    montantEnLettres(r.montantDzd, langue())
+      ? C.el('p', { class: 'document-lettres', id: 'document-lettres', text: t(estRecu ? 'doc.lettres_recu' : 'doc.lettres_facture', { texte: montantEnLettres(r.montantDzd, langue()) }) })
+      : null,
     r.annule ? C.el('p', { class: 'document-note', text: t('doc.annule') }) : null,
     piedReglages(ctx.reglages),
     C.el('p', { class: 'document-pied', text: t('doc.merci') }));
@@ -135,6 +140,7 @@ export function ouvrirReleve(ctx, { client, releve, reglages }) {
     l.date ? formatDate(l.date) : '',
     l.type === 'ouverture' ? t('fiche.h_ouverture')
       : l.type === 'encaissement' ? [t('doc.releve_paiement'), l.libelle].filter(Boolean).join(' — ')
+        : l.type === 'remboursement' || l.type === 'remboursement_annule' ? [t(l.type === 'remboursement' ? 'rb.releve' : 'rb.releve_annule'), l.libelle].filter(Boolean).join(' — ')
         : [l.type === 'vente' ? t('doc.releve_vente') : null, l.libelle].filter(Boolean).join(' — '),
     l.debitDzd ? montant(l.debitDzd) : '', l.creditDzd ? montant(l.creditDzd) : '', montant(l.soldeDzd),
   ]);

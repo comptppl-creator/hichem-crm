@@ -1,0 +1,143 @@
+// Remboursement d'une avance client (docs/ARCHITECTURE.md §44, décision D51).
+// Logique pure : aucun texte traduit, aucune horloge, aucun DOM, aucun Firebase. Les arguments ne sont jamais modifiés.
+//
+// Modèle d'argent : un client en AVANCE a un solde < 0 (§6.1). « Rendre l'avance » = une écriture APPEND-ONLY dans la
+// collection `remboursements` : la caisse qui paie DIMINUE (ligne 'RMB', sortie) et le solde du client REMONTE d'autant
+// (l'avance diminue). Les deux effets se recalculent à partir des écritures (debts.soldesClients, ledger.lignesCaisse).
+// Aucune suppression, aucune modification : une erreur se corrige par une écriture inverse (type 'annulation', motif
+// obligatoire, id déterministe `ann_<id du remboursement>` → impossible d'annuler deux fois la même écriture).
+import { entier } from './money.js';
+import { estJour } from './dates.js';
+import { CAISSES_DZD, MAX_DZD } from './constants.js';
+
+export const TYPES_REMBOURSEMENT = Object.freeze(['remboursement', 'annulation']);
+/** Caisses qui peuvent payer un remboursement : celles qui existent en dinars (liquide, BaridiMob). */
+export const CAISSES_REMBOURSEMENT = CAISSES_DZD;
+export const MAX_MOTIF_REMBOURSEMENT = 200;
+
+const liste = (v) => (Array.isArray(v) ? v : []);
+const vide = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+
+/** Avance disponible d'un client (DA) : max(0, −solde). 0 si le client doit de l'argent ou est soldé. */
+export function avanceDisponibleDzd(client) {
+  return Math.max(0, -entier(client?.soldeDzd));
+}
+
+/** Variation du solde client portée par une écriture : remboursement +montant (l'avance diminue), annulation −montant. */
+export function deltaSolde(r) {
+  if (!r) return 0;
+  const m = entier(r.montantDzd);
+  if (m <= 0) return 0;
+  return r.type === 'annulation' ? -m : r.type === 'remboursement' ? m : 0;
+}
+
+/** Id déterministe de l'écriture inverse d'un remboursement : une seule annulation possible par remboursement. */
+export const idAnnulation = (idRemboursement) => `ann_${idRemboursement}`;
+
+/** Est-ce un remboursement qui a déjà été annulé ? `toutes` = écritures de la collection (au moins celles du client). */
+export function estAnnule(remboursement, toutes) {
+  if (!remboursement || remboursement.type !== 'remboursement') return false;
+  return liste(toutes).some((x) => x && x.type === 'annulation' && x.annuleId === remboursement.id);
+}
+
+/** Validation structurelle d'une saisie de remboursement (erreurs {champ, code}, codes de core/erreurs). */
+export function validerRemboursement(saisie, { client, depuis = null } = {}) {
+  const s = saisie !== null && typeof saisie === 'object' ? saisie : {};
+  const erreurs = [];
+  const err = (champ, code) => erreurs.push({ champ, code });
+  if (!client || vide(s.clientId) || s.clientId !== client.id) err('clientId', 'client_introuvable');
+  if (vide(s.date)) err('date', 'requis');
+  else if (!estJour(s.date)) err('date', 'date_invalide');
+  else if (depuis && s.date < depuis) err('date', 'date_verrouillee');
+  if (vide(s.caisse)) err('caisse', 'requis');
+  else if (!CAISSES_REMBOURSEMENT.includes(s.caisse)) err('caisse', 'valeur_inconnue');
+  if (vide(s.montantDzd)) err('montantDzd', 'requis');
+  else if (typeof s.montantDzd !== 'number' || !Number.isInteger(s.montantDzd)) err('montantDzd', 'montant_invalide');
+  else if (s.montantDzd < 1) err('montantDzd', 'positif_attendu');
+  else if (s.montantDzd > MAX_DZD) err('montantDzd', 'trop_grand');
+  else if (client && s.montantDzd > avanceDisponibleDzd(client)) err('montantDzd', 'trop_grand'); // plafond : jamais plus que l'avance
+  if (!vide(s.motif)) {
+    if (typeof s.motif !== 'string') err('motif', 'valeur_inconnue');
+    else if (s.motif.length > MAX_MOTIF_REMBOURSEMENT) err('motif', 'trop_long');
+  }
+  return { ok: erreurs.length === 0, erreurs };
+}
+
+/**
+ * Validation d'une annulation (écriture inverse). `original` = le remboursement à corriger ; `toutes` = écritures connues
+ * du client (pour refuser une 2ᵉ annulation). Motif OBLIGATOIRE.
+ */
+export function validerAnnulation(saisie, { original, toutes = [], depuis = null } = {}) {
+  const s = saisie !== null && typeof saisie === 'object' ? saisie : {};
+  const erreurs = [];
+  const err = (champ, code) => erreurs.push({ champ, code });
+  if (!original || original.type !== 'remboursement') err('annuleId', 'inconnue');
+  else if (estAnnule(original, toutes)) err('annuleId', 'doublon');
+  if (vide(s.date)) err('date', 'requis');
+  else if (!estJour(s.date)) err('date', 'date_invalide');
+  else if (depuis && s.date < depuis) err('date', 'date_verrouillee');
+  else if (original && estJour(original.date) && s.date < original.date) err('date', 'date_invalide');
+  if (vide(s.motif)) err('motif', 'motif_requis');
+  else if (typeof s.motif !== 'string') err('motif', 'valeur_inconnue');
+  else if (s.motif.length > MAX_MOTIF_REMBOURSEMENT) err('motif', 'trop_long');
+  return { ok: erreurs.length === 0, erreurs };
+}
+
+/**
+ * Aperçu AVANT l'écriture : avance restante, solde de la caisse après paiement, et les confirmations à demander
+ * (`caisse_negative` : la caisse deviendrait négative → avertissement, pas un blocage). `soldesCaisses` = { liquide, baridimob, usdt }.
+ */
+export function controleRemboursement({ client, montantDzd, caisse, soldesCaisses } = {}) {
+  const montant = entier(montantDzd);
+  const avance = avanceDisponibleDzd(client);
+  const s = soldesCaisses && typeof soldesCaisses === 'object' ? soldesCaisses : null;
+  const caisseApresDzd = s && CAISSES_REMBOURSEMENT.includes(caisse) ? entier(s[caisse]) - montant : null;
+  const confirmations = [];
+  if (caisseApresDzd !== null && caisseApresDzd < 0) confirmations.push('caisse_negative');
+  return { avanceDzd: avance, avanceApresDzd: Math.max(0, avance - montant), caisseApresDzd, confirmations };
+}
+
+/** Document stocké (sans métadonnées) d'un remboursement. */
+export function documentRemboursement({ client, saisie }) {
+  return {
+    clientId: client.id,
+    clientNom: String(client.nom ?? '').slice(0, 80),
+    type: 'remboursement',
+    date: saisie.date,
+    caisse: saisie.caisse,
+    montantDzd: saisie.montantDzd,
+    motif: typeof saisie.motif === 'string' ? saisie.motif.trim() : '',
+    annuleId: null,
+  };
+}
+
+/** Document stocké (sans métadonnées) de l'écriture inverse d'un remboursement. */
+export function documentAnnulation({ original, saisie }) {
+  return {
+    clientId: original.clientId,
+    clientNom: String(original.clientNom ?? '').slice(0, 80),
+    type: 'annulation',
+    date: saisie.date,
+    caisse: original.caisse,
+    montantDzd: original.montantDzd,
+    motif: String(saisie.motif).trim(),
+    annuleId: original.id,
+  };
+}
+
+/** Écritures d'un client, de la plus récente à la plus ancienne (date, puis createdAt, puis id). */
+export function remboursementsDuClient(clientId, toutes) {
+  return liste(toutes).filter((x) => x && x.clientId === clientId).sort((a, b) => {
+    const d = String(b.date ?? '').localeCompare(String(a.date ?? ''));
+    if (d !== 0) return d;
+    const t = entier(b.createdAt) - entier(a.createdAt);
+    return t !== 0 ? t : String(b.id ?? '').localeCompare(String(a.id ?? ''));
+  });
+}
+
+/** Total net rendu à un client (remboursements − annulations), en DA. */
+export function totalRenduDzd(clientId, toutes) {
+  let s = 0;
+  for (const x of liste(toutes)) if (x && x.clientId === clientId) s += deltaSolde(x);
+  return s;
+}

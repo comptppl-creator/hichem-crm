@@ -39,10 +39,18 @@ const COLLECTIONS = [
   ['trackingPublic', 'Zx9Zx9Zx9Zx9Zx9Zx9Zx9Zx9', { equipeGet: true, equipeList: false, adminGet: true, adminList: false }],
   ['trackingLiens', 'c1', { equipeGet: true, equipeList: false, adminGet: true, adminList: true }],
   ['demandesActualisation', 'c1_2027-01-01', E],
+  // D57 : demandes de vérification — l'équipe ne lit que SES demandes (testé dans verification.test.mjs) ; admin et assistant : tout.
+  ['demandesVerification', 'ver_sp1', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   // D41 : l'employé ne lit (get) que SON bilan (id = son uid + jour : testé dans bilans-jour.test.mjs) ; ici l'id (préfixé l29_) n'est pas le sien ; jamais en liste.
   ['bilansJour', 'x_2027-01-01', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   // D43 : relances tracées lues par l'équipe, l'admin et l'assistant (écriture : bloc dédié, testé dans relances.test.mjs).
   ['relances', 're1', E],
+  // D54 : objectifs de la semaine — global (id = semaine) lu par l'admin et l'assistant ; l'employé lit seulement SON document (testé dans objectifs-semaine.test.mjs).
+  ['objectifsSemaine', '2027-S01', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
+  // D55 : clôture de caisse — l'équipe lit (get) seulement SES comptages (id absent permis) ; ici le document semé a un autre uid.
+  ['comptagesCaisse', '2027-01-01_16h', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
+  // D51 : avances rendues aux clients — lues par l'admin et l'assistant ; l'équipe ne voit rien (écriture : remboursements.test.mjs).
+  ['remboursements', 'rm1', A],
   ['propositionsAssistant', 'pa_x1', A],
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],

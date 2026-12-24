@@ -1,0 +1,23 @@
+// نصوص — «أهداف الأسبوع» (D54، §47): بطاقة «لوحة اليوم» ونافذة الضبط (للمدير).
+export default {
+  'objectifs.titre_employe': 'أهدافي لهذا الأسبوع',
+  'objectifs.titre_admin': 'أهداف الأسبوع',
+  'objectifs.sous_titre': 'الأسبوع {semaine} · من الاثنين {du} إلى الأحد {au}',
+  'objectifs.global': 'كل الفريق',
+  'objectifs.par_employe': 'حسب الموظف ({n})',
+  'objectifs.vide_admin': 'لا يوجد هدف لهذا الأسبوع. اضغط «ضبط الأهداف» لوضع أهداف.',
+  'objectifs.regler': 'ضبط الأهداف',
+  'objectifs.regler_aide': 'أعداد صحيحة؛ 0 = بلا هدف. أهداف الفريق لا يراها إلا المدير، وكل موظف يرى أهدافه فقط.',
+  'objectifs.qui': 'لمن؟',
+  'objectifs.aide_max': 'عدد صحيح، {max} كحد أقصى.',
+  'objectifs.type.sponsors': 'إعلانات ممولة للإطلاق',
+  'objectifs.type.encaisseDzd': 'مدفوعات للتحصيل (دج)',
+  'objectifs.type.relances': 'تذكيرات للقيام بها',
+  'objectifs.type.clients': 'زبائن للتواصل معهم',
+  'objectifs.pct': '{pct} %',
+  'objectifs.atteint': 'تحقق',
+  'objectifs.detail': '{fait} من {objectif} · المتبقي {reste}',
+  'objectifs.detail_atteint': '{fait} من {objectif} · تحقق الهدف',
+  'objectifs.erreur_valeur': 'قيمة غير صالحة لـ «{champ}»: يلزم عدد صحيح موجب.',
+  'objectifs.enregistre': 'تم حفظ الأهداف.',
+};

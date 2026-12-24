@@ -299,15 +299,17 @@ async function ecranPassation(conteneur, ctx) {
   const p = ctx.reglages.passation;
   const cDebut = C.champ({ nom: 'debut', libelle: t('reglages.passation.debut'), type: 'time', requis: true, valeur: p.debut });
   const cFin = C.champ({ nom: 'fin', libelle: t('reglages.passation.fin'), type: 'time', requis: true, valeur: p.fin });
+  // D55 : heure de fermeture (rappel du comptage « fin » de la clôture de caisse)
+  const cFermeture = C.champ({ nom: 'heureFermeture', libelle: t('cloture.reglage.libelle'), aide: t('cloture.reglage.aide'), type: 'time', requis: true, valeur: ctx.reglages.heureFermeture ?? '20:00' });
   return monter(conteneur, ctx, {
     titre: t('reglages.passation.titre'), sousTitre: t('reglages.passation.sous_titre'),
     rendre: (_, d) => {
       const form = C.formulaire({
-        id: 'form-passation', champs: [cDebut, cFin],
-        valider: (v) => validerReglages({ passation: { debut: v.debut, fin: v.fin } }).erreurs
+        id: 'form-passation', champs: [cDebut, cFin, cFermeture],
+        valider: (v) => validerReglages({ passation: { debut: v.debut, fin: v.fin }, heureFermeture: v.heureFermeture }).erreurs
           .map((e) => ({ champ: e.champ.replace('passation.', ''), code: e.code })),
         onEnvoyer: async (v) => {
-          await d.reglages.ecrireReglages({ passation: { debut: v.debut, fin: v.fin } });
+          await d.reglages.ecrireReglages({ passation: { debut: v.debut, fin: v.fin }, heureFermeture: v.heureFermeture });
           ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages;
           ctx.toast(t('reglages.enregistre'), 'succes');
         },
@@ -1016,15 +1018,16 @@ async function ecranControle(conteneur, ctx) {
     titre: t('reglages.controle.titre'), sousTitre: t('reglages.controle.sous_titre'),
     actions: (recharger) => [C.bouton({ libelle: t('reglages.controle.relancer'), variante: 'discret', icone: 'rafraichir', id: 'btn-relancer-controle', onClick: recharger })],
     charger: async (d) => {
-      const [clients, operations, ventes, encaissements, caisses, ouverts] = await Promise.all([
+      const [clients, operations, ventes, encaissements, caisses, ouverts, remboursements] = await Promise.all([
         d.repos.clients.list(), d.repos.operations.list(), d.repos.ventes.list(), d.repos.encaissements.list(), d.chargements.chargerCaisses(ctx.reglages),
-        d.chargements.chargerLignesOuvertes(),
+        d.chargements.chargerLignesOuvertes(), d.repos.remboursements.list(),
       ]);
-      return { clients, operations, ventes, encaissements, caisses, lignesOuvertes: ouverts.lignesOuvertes };
+      return { clients, operations, ventes, encaissements, caisses, lignesOuvertes: ouverts.lignesOuvertes, remboursements };
     },
-    rendre: ({ clients, operations, ventes, encaissements, caisses, lignesOuvertes }, d, recharger) => {
-      // Même formule que metier.recalculerSoldesClients : lignes des sponsors ouverts non clôturés comprises (D20).
-      const soldes = soldesClients(clients, operations, ventes, encaissements, lignesOuvertes);
+    rendre: ({ clients, operations, ventes, encaissements, caisses, lignesOuvertes, remboursements }, d, recharger) => {
+      // Même formule que metier.recalculerSoldesClients : lignes des sponsors ouverts non clôturés comprises (D20),
+      // et avances rendues (D51).
+      const soldes = soldesClients(clients, operations, ventes, encaissements, lignesOuvertes, remboursements);
       const ecarts = ecartsSoldes(clients, soldes);
       const noms = new Map(clients.map((c) => [c.id, c.nom]));
       const inconnus = operations.filter((o) => o.executePar === 'inconnu').length;

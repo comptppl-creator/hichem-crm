@@ -1,0 +1,23 @@
+// Textes — « Objectifs de la semaine » (D54, §47) : carte de « Mon tableau du jour » et fenêtre de réglage (admin).
+export default {
+  'objectifs.titre_employe': 'Mes objectifs de la semaine',
+  'objectifs.titre_admin': 'Objectifs de la semaine',
+  'objectifs.sous_titre': 'Semaine {semaine} · du lundi {du} au dimanche {au}',
+  'objectifs.global': 'Toute l’équipe',
+  'objectifs.par_employe': 'Par employé ({n})',
+  'objectifs.vide_admin': 'Aucun objectif fixé cette semaine. Touchez « Régler les objectifs » pour en poser.',
+  'objectifs.regler': 'Régler les objectifs',
+  'objectifs.regler_aide': 'Nombres entiers ; 0 = pas d’objectif. Les objectifs de l’équipe ne sont vus que par l’admin ; chaque employé voit les siens.',
+  'objectifs.qui': 'Pour qui ?',
+  'objectifs.aide_max': 'Entier, {max} au maximum.',
+  'objectifs.type.sponsors': 'Sponsors à lancer',
+  'objectifs.type.encaisseDzd': 'Paiements à encaisser (DA)',
+  'objectifs.type.relances': 'Relances à faire',
+  'objectifs.type.clients': 'Clients à contacter',
+  'objectifs.pct': '{pct} %',
+  'objectifs.atteint': 'Atteint',
+  'objectifs.detail': '{fait} sur {objectif} · reste {reste}',
+  'objectifs.detail_atteint': '{fait} sur {objectif} · objectif atteint',
+  'objectifs.erreur_valeur': 'Valeur invalide pour « {champ} » : un nombre entier positif est attendu.',
+  'objectifs.enregistre': 'Objectifs enregistrés.',
+};

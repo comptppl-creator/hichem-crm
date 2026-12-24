@@ -209,13 +209,28 @@ service cloud.firestore {
           && pageRang(l, 10) && pageRang(l, 11) && pageRang(l, 12) && pageRang(l, 13) && pageRang(l, 14)
           && pageRang(l, 15) && pageRang(l, 16) && pageRang(l, 17) && pageRang(l, 18) && pageRang(l, 19);
     }
+    // Lot « ciblage » (D56) — `ciblageAttendu` FACULTATIF sur clients / operations / sponsorsOuverts : contrôle LÉGER de la forme
+    // et des bornes (âges entiers 13–65 ou null, genre, placements sans doublon, note ≤ 200). ageMin ≤ ageMax est garanti par
+    // l'application (core/ciblage.js) : un test de plus sur chaque document alourdirait le budget d'expressions.
+    function ciblageAgeOk(v) { return v == null || (v is int && v >= 13 && v <= 65); }
+    function ciblageValide(c) {
+      return c is map && c.keys().hasAll(['ageMin', 'ageMax', 'genre', 'placements'])
+          && c.keys().hasOnly(['ageMin', 'ageMax', 'genre', 'placements', 'note'])
+          && ciblageAgeOk(c.ageMin) && ciblageAgeOk(c.ageMax)
+          && c.genre in ['tous', 'femmes', 'hommes']
+          && c.placements is list && c.placements.size() <= 4
+          && c.placements.toSet().hasOnly(['facebook', 'instagram', 'whatsapp', 'tiktok'])
+          && c.placements.toSet().size() == c.placements.size()
+          && texte(c.get('note', ''), 200);
+    }
     function clientExtrasValides(d) {
       return (!d.keys().hasAny(['pixel']) || texte(d.pixel, 64))
           && (!d.keys().hasAny(['siteWeb']) || lienHttpsOuVide(d.siteWeb))
           && (!d.keys().hasAny(['plateformesVoulues'])
               || (d.plateformesVoulues is list && d.plateformesVoulues.size() <= 4
                   && d.plateformesVoulues.toSet().hasOnly(['instagram', 'facebook', 'whatsapp', 'tiktok'])
-                  && d.plateformesVoulues.toSet().size() == d.plateformesVoulues.size()));
+                  && d.plateformesVoulues.toSet().size() == d.plateformesVoulues.size()))
+          && (!d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu));
     }
     function clientValide(d) {
       return texteRequis(d.nom, 80) && texte(d.nomRecherche, 80)
@@ -240,7 +255,7 @@ service cloud.firestore {
                     && (estAdmin() || (nouv().soldeOuvertureDzd == 0 && nouv().soldeDzd == 0));
       // Chemin léger « fiche client » (D38) : modification des SEULS champs pages / pixel / siteWeb / plateformesVoulues (le
       // document stocké est valide par construction : on ne revalide que ce qui change) — 20 entrées tiennent dans le budget.
-      allow update: if estEquipe() && changes().hasOnly(['pages', 'pixel', 'siteWeb', 'plateformesVoulues', 'updatedAt', 'updatedBy'])
+      allow update: if estEquipe() && changes().hasOnly(['pages', 'pixel', 'siteWeb', 'plateformesVoulues', 'ciblageAttendu', 'updatedAt', 'updatedBy'])
                     && metaMaj() && clientExtrasValides(nouv())
                     && (!nouv().keys().hasAny(['pages']) || !changes().hasAny(['pages']) || pagesListeValide(nouv().pages));
       // Le solde (cache) est mis à jour par les transactions métier ; le solde d'ouverture est admin.
@@ -381,7 +396,7 @@ service cloud.firestore {
           && df.removedKeys().size() == 0
           && df.addedKeys().hasOnly(['ancien'].concat(CHAMPS_LIEN_CAMPAGNE()))
           && (!ch.hasAny(CHAMPS_LIEN_CAMPAGNE()) || lienCampagneValide(d))
-          && !ch.hasAny(['enregistrePar', 'createdBy', 'createdAt', 'source', 'campagne', 'pageId'])   // `campagne`, `pageId` : chemin léger seulement
+          && !ch.hasAny(['enregistrePar', 'createdBy', 'createdAt', 'source', 'campagne', 'pageId', 'ciblageAttendu'])   // `campagne`, `pageId`, `ciblageAttendu` : chemin léger seulement
           && d.updatedBy == request.auth.uid && ms(d.updatedAt)
           // Équipe : ni montants, ni client, ni exécutant, ni historique importé ; pas après 'termine' ;
           // nbErreurs ne diminue pas ; dateExecution jamais dans le futur
@@ -417,6 +432,9 @@ service cloud.firestore {
       // appartienne à `client.pages` n'est PAS vérifiable ici (une règle ne parcourt pas la liste du client sans coûter cher) : l'application.
       allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
                     && texte(nouv().pageId, 80);
+      // Lot « ciblage » (D56) — chemin léger « ciblage attendu » du sponsoring : `ciblageAttendu` seul (+ updatedAt/By), à tout moment.
+      allow update: if changes().hasOnly(['ciblageAttendu', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
+                    && (nouv().ciblageAttendu == null || ciblageValide(nouv().ciblageAttendu));
       allow update: if opMaj(roleActif(), nouv(), anc());
       allow delete: if estAdmin();
     }
@@ -532,6 +550,41 @@ service cloud.firestore {
                          && entierStrict(nouv().montant)));
       allow update: if false;
       allow delete: if estAdmin();
+    }
+
+    // =====================================================================
+    // remboursements/{id} — avances rendues aux clients (admin, APPEND-ONLY) — §44, décision D51
+    // =====================================================================
+    // Un remboursement SORT de la caisse qui paie (liquide ou baridimob) et fait remonter le solde du client (son avance
+    // diminue) ; l'écran écrit les deux dans la même transaction. Jamais modifié ni supprimé : une erreur se corrige par
+    // une écriture inverse `annulation` (id imposé `ann_<id du remboursement>` : une seule par remboursement, motif obligatoire).
+    // Lecture : admin et assistante (lot 29) ; l'équipe ne voit et ne fait rien. Plafond : le montant ne peut pas dépasser
+    // l'avance du client (solde en cache, relu par la règle : un seul get).
+    function remboursementCommun(d) {
+      return d.keys().hasOnly(['clientId', 'clientNom', 'type', 'date', 'caisse', 'montantDzd', 'motif', 'annuleId', 'source',
+                                'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+          && d.keys().hasAll(['clientId', 'clientNom', 'type', 'date', 'caisse', 'montantDzd', 'motif', 'annuleId', 'source'])
+          && d.source == 'app'
+          && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
+          && estJour(d.date) && d.caisse in ['liquide', 'baridimob'] && entierStrict(d.montantDzd)
+          && texte(d.motif, 200);
+    }
+    function remboursementAvance(d) {
+      return get(/databases/$(database)/documents/clients/$(d.clientId)).data.soldeDzd <= -d.montantDzd;
+    }
+    function annulationCoherente(d, id) {
+      return id == 'ann_' + d.annuleId && texteRequis(d.motif, 200) && d.motif.size() > 0
+          && get(/databases/$(database)/documents/remboursements/$(d.annuleId)).data.type == 'remboursement'
+          && get(/databases/$(database)/documents/remboursements/$(d.annuleId)).data.clientId == d.clientId
+          && get(/databases/$(database)/documents/remboursements/$(d.annuleId)).data.caisse == d.caisse
+          && get(/databases/$(database)/documents/remboursements/$(d.annuleId)).data.montantDzd == d.montantDzd;
+    }
+    match /remboursements/{id} {
+      allow read: if estAdmin() || estAssistant();
+      allow create: if estAdmin() && metaCreation() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
+                    && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv()))
+                     || (nouv().type == 'annulation' && nouv().annuleId is string && annulationCoherente(nouv(), id)));
+      allow update, delete: if false;
     }
 
     // =====================================================================
@@ -764,7 +817,8 @@ service cloud.firestore {
     }
     function soValide(d) {
       let champs = CHAMPS_SO();
-      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['campagne', 'pageId']))
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['campagne', 'pageId', 'ciblageAttendu']))
+          && (!d.keys().hasAny(['ciblageAttendu']) || d.ciblageAttendu == null || ciblageValide(d.ciblageAttendu))   // D56
           && texte(d.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF (≤ 120)
           && texte(d.get('pageId', ''), 80)   // D45/D47 : clé de page « plateforme:pageId » (≤ 80) ou ancien pageId, FACULTATIVE
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
@@ -796,7 +850,7 @@ service cloud.firestore {
       let ch = d.diff(a).affectedKeys();
       let arret = ['statut', 'fin', 'arreteLe', 'arreteJour', 'arreteParUid', 'updatedAt', 'updatedBy'];
       return a.statut in ['actif', 'arrete']                        // cloture / annule : figés (admin compris)
-          && !ch.hasAny(['clientId', 'executePar', 'enregistrePar', 'debut', 'tauxAchat', 'plateforme', 'campagne', 'pageId'])
+          && !ch.hasAny(['clientId', 'executePar', 'enregistrePar', 'debut', 'tauxAchat', 'plateforme', 'campagne', 'pageId', 'ciblageAttendu'])
           && (
             // 1. Même statut : budget (actif seulement), note, compte pub
             (d.statut == a.statut
@@ -845,6 +899,9 @@ service cloud.firestore {
       // D45 — chemin léger « Rattacher à une page » (comme `campagne`) : `pageId` seul, tous états.
       allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
                     && texte(nouv().pageId, 80);
+      // Lot « ciblage » (D56) — chemin léger « ciblage attendu » : `ciblageAttendu` seul, tous états.
+      allow update: if changes().hasOnly(['ciblageAttendu', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
+                    && (nouv().ciblageAttendu == null || ciblageValide(nouv().ciblageAttendu));
       allow update: if estEquipe() && soValide(nouv()) && metaMaj() && soMaj(id, nouv(), anc(), estAdmin());
       allow delete: if false;
     }
@@ -1377,6 +1434,90 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // demandesVerification/{id} — « Demande de vérification d'un sponsor lancé » (D57, ARCHITECTURE §45). Contrat : core/verification.js.
+    // L'employé DEMANDE, seul le compte assistant RÉPOND : personne ne peut se déclarer « vérifié » (anti fausses frappes).
+    //  - id `ver_{sponsorId}` = la demande ACTIVE ; après un verdict, la suivante est `ver_{sponsorId}_{n}` (n ≥ 2, consécutif) :
+    //    elle n'est créée que si la précédente a reçu son verdict (verifie | ecart) → UNE seule demande active par sponsor.
+    //  - Création : compte actif (équipe ou admin), demandePar == auth.uid, etat == 'en_attente', champs de réponse ABSENTS, sponsor
+    //    et client existants. Aucun montant autre que `budgetCrmUsdCents` (interne ; jamais montré au client).
+    //  - Mise à jour : rôle assistant SEULEMENT ; en_attente → en_cours (+ priseEnChargeLe) ; en_cours → en_attente (abandon) ;
+    //    en_attente | en_cours → verifie | ecart avec verifieLe, verifiePar == auth.uid, criteres, verdict (ok ⇔ verifie ⇔ les 3
+    //    critères ok) et note ≤ 500. Un verdict est définitif. Jamais de suppression.
+    //  - Lecture : l'auteur (équipe : seulement SES demandes), l'admin et l'assistant.
+    // =====================================================================
+    function CHAMPS_VER_OBLIG() {
+      return ['sponsorId', 'type', 'clientId', 'clientNom', 'plateforme', 'dateDebut', 'dateFin', 'ciblageAttendu', 'etat',
+              'demandePar', 'demandeLe', 'source'];
+    }
+    function cheminVer(id) { return /databases/$(database)/documents/demandesVerification/$(id); }
+    function verPrecedenteJugee(sid, n) {
+      let pid = n == 2 ? 'ver_' + sid : 'ver_' + sid + '_' + string(n - 1);
+      return exists(cheminVer(pid)) && get(cheminVer(pid)).data.etat in ['verifie', 'ecart'];
+    }
+    function verIdValide(id, sid) {
+      let pre = 'ver_' + sid + '_';
+      return id == 'ver_' + sid
+          || (id.size() > pre.size() && id[0:pre.size()] == pre
+              && id[pre.size():id.size()].matches('^([2-9]|[1-9][0-9]{1,2})$')
+              && verPrecedenteJugee(sid, int(id[pre.size():id.size()])));
+    }
+    function verCiblageDemande(c) {
+      return c is map && c.keys().hasOnly(['ageMin', 'ageMax', 'genre', 'placements']) && ciblageValide(c);
+    }
+    function verSponsorLie(d) {
+      return d.type == 'operation'
+          ? exists(cheminOp(d.sponsorId)) && get(cheminOp(d.sponsorId)).data.clientId == d.clientId
+          : exists(cheminSo(d.sponsorId)) && get(cheminSo(d.sponsorId)).data.clientId == d.clientId;
+    }
+    function verCreation(id, d) {
+      return d.keys().hasOnly(CHAMPS_VER_OBLIG().concat(['compteId', 'pageId', 'budgetCrmUsdCents']))
+          && d.keys().hasAll(CHAMPS_VER_OBLIG())
+          && d.sponsorId is string && d.sponsorId.matches('^[A-Za-z0-9_.:-]{1,100}$')
+          && d.type in ['operation', 'sponsorOuvert']
+          && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
+          && d.plateforme in ['meta', 'tiktok']
+          && texte(d.get('compteId', ''), 64) && texte(d.get('pageId', ''), 80)
+          && (!d.keys().hasAny(['budgetCrmUsdCents']) || entierPos(d.budgetCrmUsdCents))
+          && estJour(d.dateDebut) && (d.dateFin == null || estJour(d.dateFin))
+          && verCiblageDemande(d.ciblageAttendu)
+          && d.etat == 'en_attente' && d.source == 'crm'
+          && d.demandePar == request.auth.uid && ms(d.demandeLe)
+          && verIdValide(id, d.sponsorId)
+          && verSponsorLie(d);
+    }
+    function verCriteresValides(c, etat) {
+      return c is map && c.keys().hasOnly(['budget', 'dates', 'ciblage']) && c.keys().hasAll(['budget', 'dates', 'ciblage'])
+          && c.budget is map && c.budget.ok is bool && c.dates is map && c.dates.ok is bool
+          && c.ciblage is map && c.ciblage.ok is bool
+          && c.ciblage.get('ecarts', []) is list && c.ciblage.get('ecarts', []).size() <= 10
+          && (etat == 'verifie' ? (c.budget.ok && c.dates.ok && c.ciblage.ok)
+                                : !(c.budget.ok && c.dates.ok && c.ciblage.ok));
+    }
+    function verMaj(role, n, a) {
+      return role == 'assistant'
+          && (
+            // prise en charge (anti-doublon d'un relais) puis abandon éventuel
+            (a.etat == 'en_attente' && n.etat == 'en_cours' && changes().hasOnly(['etat', 'priseEnChargeLe'])
+              && ms(n.get('priseEnChargeLe', null)))
+            || (a.etat == 'en_cours' && n.etat == 'en_attente' && changes().hasOnly(['etat']))
+            // verdict (définitif)
+            || (a.etat in ['en_attente', 'en_cours'] && n.etat in ['verifie', 'ecart']
+                && changes().hasOnly(['etat', 'verifieLe', 'verifiePar', 'criteres', 'verdict', 'note'])
+                && n.keys().hasAll(['verifieLe', 'verifiePar', 'criteres', 'verdict'])
+                && ms(n.verifieLe) && n.verifiePar == request.auth.uid
+                && n.verdict == (n.etat == 'verifie' ? 'ok' : 'a_corriger')
+                && verCriteresValides(n.criteres, n.etat)
+                && texte(n.get('note', ''), 500))
+          );
+    }
+    match /demandesVerification/{id} {
+      allow get, list: if estAdmin() || estAssistant() || (estEquipe() && resource.data.get('demandePar', '') == request.auth.uid);
+      allow create: if estEquipe() && verCreation(id, nouv());
+      allow update: if verMaj(roleActif(), nouv(), anc());
+      allow delete: if false;
+    }
+
+    // =====================================================================
     // bilansJour/{uid}_{AAAA-MM-JJ} — « Fin de journée » (ARCHITECTURE §34, décision D41). Contrat : src/core/bilan-jour.js.
     //  - Un employé (rôle « equipe ») crée / remet à jour SEULEMENT son document du JOUR (id = son uid + le jour d'Alger de
     //    request.time ; un jour passé ne se modifie plus), jamais celui d'un autre, jamais de suppression, pour personne.
@@ -1402,6 +1543,81 @@ service cloud.firestore {
       allow list: if estAdmin() || estAssistant();
       allow create: if roleActif() == 'equipe' && bilanValide(id, nouv());
       allow update: if roleActif() == 'equipe' && anc().uid == request.auth.uid && bilanValide(id, nouv());
+      allow delete: if false;
+    }
+
+    // =====================================================================
+    // objectifsSemaine/{AAAA-Sww} et objectifsSemaine/{AAAA-Sww}_{uid} — « Objectifs de la semaine » (ARCHITECTURE §47, D54).
+    // Contrat : src/core/objectifs-semaine.js. Semaine ISO d'Alger (lundi → dimanche).
+    //  - Deux sortes de documents : GLOBAL (id = semaine, uid null ; contient un montant d'argent de la société → lecture admin
+    //    et assistant seulement) et PAR EMPLOYÉ (id = semaine + '_' + uid ; l'employé lit le sien, jamais celui d'un collègue).
+    //  - Écriture : l'admin seul (création et modification des objectifs), jamais de suppression, pour personne.
+    //  - Champs exacts : semaine, uid, sponsors, encaisseDzd, relances, clients (entiers ≥ 0 plafonnés, 0 = pas d'objectif),
+    //    majLe == request.time, majPar == uid de l'admin. Aucun lien avec les primes. ~20 expressions.
+    // =====================================================================
+    function CHAMPS_OBJECTIFS() { return ['semaine', 'uid', 'sponsors', 'encaisseDzd', 'relances', 'clients', 'majLe', 'majPar']; }
+    function objectifsValides(id, d) {
+      return d.keys().hasOnly(CHAMPS_OBJECTIFS()) && d.keys().hasAll(CHAMPS_OBJECTIFS())
+          && d.semaine is string && d.semaine.matches('^[0-9]{4}-S(0[1-9]|[1-4][0-9]|5[0-3])$')
+          && (d.uid == null ? id == d.semaine
+              : (d.uid is string && d.uid.size() > 0 && d.uid.size() <= 128 && id == d.semaine + '_' + d.uid))
+          && d.sponsors is int && d.sponsors >= 0 && d.sponsors <= 200
+          && d.encaisseDzd is int && d.encaisseDzd >= 0 && d.encaisseDzd <= 100000000
+          && d.relances is int && d.relances >= 0 && d.relances <= 500
+          && d.clients is int && d.clients >= 0 && d.clients <= 500
+          && d.majLe == request.time && d.majPar == request.auth.uid;
+    }
+    match /objectifsSemaine/{id} {
+      allow get: if estAdmin() || estAssistant()
+                 || (roleActif() == 'equipe' && id.matches('[0-9]{4}-S[0-9]{2}_' + request.auth.uid));
+      allow list: if estAdmin() || estAssistant();
+      allow create: if estAdmin() && objectifsValides(id, nouv());
+      allow update: if estAdmin() && objectifsValides(id, nouv()) && anc().semaine == nouv().semaine && anc().uid == nouv().uid;
+      allow delete: if false;
+    }
+
+    // =====================================================================
+    // comptagesCaisse/{AAAA-MM-JJ}_{16h|fin} — « Clôture de caisse » : 2 comptages du LIQUIDE par jour (ARCHITECTURE §48, D55).
+    // Contrat : src/core/cloture-caisse.js.
+    //  - Création : l'équipe ET l'admin (uid == leur uid), UN document par jour et par créneau (id = date + '_' + créneau),
+    //    SEULEMENT pour le jour d'Alger de request.time (l'heure 16:00 / fermeture réglable est vérifiée par l'application :
+    //    les règles ne peuvent pas la lire sans rendre les tests dépendants de l'heure), jamais avant `caisses.depuis` (verrou), montant compté entier ≥ 0, `ecartDzd` == compté − théorique,
+    //    theoriqueDzd calculé par l'application (non vérifiable ici : il dépend de tout le livre de caisse), creeLe == request.time.
+    //  - Une SEULE correction de saisie, par l'auteur, dans les 10 minutes : seuls montantDzd, ecartDzd, note, corrige, corrigeLe
+    //    (== request.time) et montantInitialDzd (== ancien montant) changent ; le théorique et l'heure du comptage jamais.
+    //  - Aucune suppression, pour personne. AUCUN effet sur les soldes ni sur `caisses.depuis` (aucune écriture d'argent).
+    //  - Lecture : admin et assistant (get + liste) ; l'équipe lit (get) SEULEMENT ses propres comptages (ou un id encore absent) :
+    //    elle ne voit pas le théorique d'un comptage d'un collègue. Le comptage à l'aveugle est garanti par l'application
+    //    (le théorique n'est calculé et montré qu'APRÈS la saisie) ; les règles ne cachent pas les AUTRES caisses (BaridiMob, USDT),
+    //    lisibles par l'équipe comme avant : seule l'interface les masque. ~30 expressions.
+    // =====================================================================
+    function CHAMPS_COMPTAGE() {
+      return ['date', 'creneau', 'uid', 'nom', 'montantDzd', 'theoriqueDzd', 'ecartDzd', 'note', 'creeLe', 'corrige', 'corrigeLe', 'montantInitialDzd'];
+    }
+    function comptageValide(id, d) {
+      return d.keys().hasOnly(CHAMPS_COMPTAGE()) && d.keys().hasAll(CHAMPS_COMPTAGE())
+          && estJour(d.date) && d.creneau in ['16h', 'fin'] && id == d.date + '_' + d.creneau
+          && jourDe(request.time.toMillis(), d.date)
+          && dateOuverte(d.date)
+          && d.uid == request.auth.uid && texte(d.nom, 60)
+          && entierPos(d.montantDzd) && d.theoriqueDzd is int && d.theoriqueDzd >= -1000000000 && d.theoriqueDzd <= 1000000000
+          && d.ecartDzd == d.montantDzd - d.theoriqueDzd
+          && texte(d.note, 140)
+          && d.creeLe == request.time && d.corrige == false && d.corrigeLe == null && d.montantInitialDzd == null;
+    }
+    function comptageCorrection() {
+      return anc().uid == request.auth.uid && anc().corrige == false
+          && request.time.toMillis() <= anc().creeLe.toMillis() + 600000
+          && changes().hasOnly(['montantDzd', 'ecartDzd', 'note', 'corrige', 'corrigeLe', 'montantInitialDzd'])
+          && entierPos(nouv().montantDzd) && nouv().ecartDzd == nouv().montantDzd - anc().theoriqueDzd
+          && texte(nouv().note, 140)
+          && nouv().corrige == true && nouv().corrigeLe == request.time && nouv().montantInitialDzd == anc().montantDzd;
+    }
+    match /comptagesCaisse/{id} {
+      allow get: if estAdmin() || estAssistant() || (estEquipe() && (resource == null || resource.data.uid == request.auth.uid));
+      allow list: if estAdmin() || estAssistant();
+      allow create: if estEquipe() && comptageValide(id, nouv());
+      allow update: if estEquipe() && comptageCorrection();
       allow delete: if false;
     }
 

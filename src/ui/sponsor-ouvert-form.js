@@ -16,6 +16,7 @@ import { formatDzd, formatTaux, formatUsd, usdCentsVersDzd } from '../core/money
 import { PLATEFORMES } from '../core/constants.js';
 import { validerSponsorOuvert } from '../core/validation.js';
 import { MAX_CAMPAGNE, normaliserCampagne } from '../core/campagne-nom.js';
+import { blocCiblageForm } from './ciblage.js';
 import { avertissementsSponsorOuvert, parametres } from '../core/sponsors-ouverts.js';
 import { joursEntre } from '../core/dates.js';
 import { champPageSponsor } from './par-page.js';
@@ -94,7 +95,9 @@ export async function afficher(conteneur, ctx) {
   const apercu = C.el('p', { class: 'carte ton-info', id: 'apercu-ouvert', attrs: { role: 'status' } });
   const executePar = C.selecteurExecutant();
   const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
-  const champs = [client, page, debut, plateforme, comptePub, campagne, budget, taux,
+  const ciblage = blocCiblageForm({ client: clientDe(client.lire()), precedent });   // D56 : suggestion modifiable, posée après la création
+  client.input.addEventListener('change', () => ciblage.maj(clientDe(client.lire())));
+  const champs = [client, page, debut, plateforme, comptePub, campagne, ciblage.champ, budget, taux,
     { el: apercu, nom: '_apercu', lire: () => null, erreur() {}, focus() {} }, executePar, note].filter(Boolean);
 
   const saisie = (v) => ({
@@ -159,6 +162,7 @@ export async function afficher(conteneur, ctx) {
         if (r !== true) return;
       }
       const id = await sod.creerSponsorOuvert(s);
+      if (ciblage.valeur()) { try { await sod.cibler(id, ciblage.valeur()); } catch { ctx.toast(t('ciblage.echec'), 'alerte'); } }
       ctx.toast(t('so.cree_ok', { client: fiche.client?.nom ?? '' }), 'succes');
       ctx.aller(lienSponsorOuvert(id));
       return id;

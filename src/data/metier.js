@@ -41,8 +41,12 @@ import {
   validerMouvementCaisse, validerService, validerReclamation,
 } from '../core/validation.js';
 import { nouveauSolde, soldesClients } from '../core/debts.js';
+import {
+  validerRemboursement, validerAnnulation, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde,
+} from '../core/remboursements.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
 import { construireLien } from '../core/campagnes.js';
+import { normaliserCiblage, validerCiblage } from '../core/ciblage.js';
 import { normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
 import { champPageId, normaliserPageId, pageChoisissable, pageParDefaut, validerPageSponsor } from '../core/par-page.js';
 import { appliquerPage, archiverPage, normaliserPages, normaliserVoulues } from '../core/client-pages.js';
@@ -204,7 +208,7 @@ export async function creerClient(saisie) {
 }
 
 const CHAMPS_CLIENT = ['nom', 'telephone', 'instagram', 'notes', 'studio', 'archive', 'creditMaxDzd', 'promesse', 'aliasCampagnes',
-  'pages', 'pixel', 'siteWeb', 'plateformesVoulues'];
+  'pages', 'pixel', 'siteWeb', 'plateformesVoulues', 'ciblageAttendu'];
 
 export async function modifierClient(id, patch) {
   const { uid, now } = contexte();
@@ -220,6 +224,7 @@ export async function modifierClient(id, patch) {
     const voulues = propre.plateformesVoulues;
     propre.plateformesVoulues = voulues.every((v) => typeof v === 'string') ? normaliserVoulues(voulues) : voulues;
   }
+  if ('ciblageAttendu' in propre && propre.ciblageAttendu !== null) propre.ciblageAttendu = normaliserCiblage(propre.ciblageAttendu);
   return transaction(async (tx) => {
     const client = await lireClient(tx, id);
     exiger(validerClient({ ...client, ...propre }));
@@ -411,6 +416,23 @@ export async function rattacherPageOperation(opId, pageId) {
     if (normaliserPageId(op.pageId) === choisie.ref) return false;
     tx.update(ref('operations', opId), versFirestore({ pageId: choisie.ref, ...metaMaj(ctx.uid, ctx.now) }));
     journaliser(tx, 'operation.page', 'operations', opId, { client: op.clientId, page: choisie.ref });
+    return true;
+  });
+}
+
+/**
+ * Ciblage attendu d'un sponsoring (date fixe) : champ facultatif, modifiable à tout moment par l'équipe et l'admin, posé APRÈS la
+ * création (chemin léger des règles : `ciblageAttendu` seul + updatedAt/By ; la création évalue déjà ~1000 expressions).
+ * Aucun montant, statut, dette ni caisse ne bouge. null = effacer.
+ */
+export async function ciblerOperation(opId, ciblage) {
+  const ctx = contexte();
+  const c = ciblage === null ? null : normaliserCiblage(ciblage);
+  if (c) exiger(validerCiblage(c));
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    tx.update(ref('operations', opId), versFirestore({ ciblageAttendu: c, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'operation.ciblage', 'operations', opId, { client: op.clientId });
     return true;
   });
 }
@@ -653,6 +675,56 @@ export async function enregistrerMouvementCaisse(saisie) {
       : { type: 'transfert', date: m.date, de: m.de, vers: m.vers, montant: m.montant, motif: m.motif };
     tx.set(ref('mouvementsCaisse', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     journaliser(tx, 'caisse.mouvement', 'mouvementsCaisse', id, { type: m.type, montant: m.montant });
+    return id;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Remboursement d'une avance client (admin, D51 / §44) : écriture APPEND-ONLY, jamais supprimée ni modifiée.
+// ---------------------------------------------------------------------------
+/**
+ * « Rendre l'avance » : écrit `remboursements/{id}`, fait REMONTER le solde du client (son avance diminue) et journalise,
+ * dans UNE transaction. Refuse un montant supérieur à l'avance relue DANS la transaction. L'avertissement « la caisse
+ * deviendrait négative » est affiché par l'écran avant l'appel (core/remboursements.controleRemboursement).
+ */
+export async function enregistrerRemboursement(saisie) {
+  const ctx = contexte();
+  exigerAdmin(ctx.s);
+  const id = idChoisi(saisie?.id, 'rmb');
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('remboursements', id))).exists()) return id;
+    const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const r = { ...saisie, date: saisie?.date ?? ctx.today };
+    exiger(validerRemboursement(r, { client, depuis }));
+    const doc = documentRemboursement({ client, saisie: r });
+    tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
+    appliquerSolde(tx, client, deltaSolde(doc), ctx);
+    journaliser(tx, 'remboursement.creer', 'remboursements', id, { client: client.id, montant: doc.montantDzd, caisse: doc.caisse });
+    return id;
+  });
+}
+
+/**
+ * Corrige un remboursement SANS rien supprimer : écrit l'écriture inverse `ann_<id>` (même client, même caisse, même
+ * montant), motif obligatoire. La caisse récupère la somme, l'avance du client est rétablie. Une seule annulation par
+ * remboursement (l'id est déterministe : une 2ᵉ tentative trouve le document et ne fait rien).
+ */
+export async function annulerRemboursement(remboursementId, { date, motif, id: idSaisi } = {}) {
+  const ctx = contexte();
+  exigerAdmin(ctx.s);
+  const id = idSaisi ?? idAnnulation(remboursementId);
+  return transaction(async (tx) => {
+    const original = await lireDoc(tx, 'remboursements', remboursementId, new ErreurMetier('inconnue', { col: 'remboursements', id: remboursementId }));
+    if ((await tx.get(ref('remboursements', id))).exists()) throw new ErreurMetier('doublon', { champ: 'annuleId' });
+    const client = await lireClient(tx, original.clientId);
+    const depuis = depuisDe(await lireReglagesTx(tx));
+    const a = { date: date ?? ctx.today, motif };
+    exiger(validerAnnulation(a, { original, depuis }));
+    const doc = documentAnnulation({ original, saisie: a });
+    tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
+    appliquerSolde(tx, client, deltaSolde(doc), ctx);
+    journaliser(tx, 'remboursement.annuler', 'remboursements', id, { client: client.id, montant: doc.montantDzd, annule: remboursementId });
     return id;
   });
 }
@@ -969,10 +1041,11 @@ export async function recalculerSoldesClients() {
   try {
     // Les lignes des sponsors ouverts non clôturés font partie de la dette (D20) : sans elles, « Réparer »
     // effacerait la dette des sponsors ouverts.
-    const [clients, operations, ventes, encaissements, { lignesOuvertes }] = await Promise.all([
+    const [clients, operations, ventes, encaissements, { lignesOuvertes }, remboursements] = await Promise.all([
       repos.clients.list(), repos.operations.list(), repos.ventes.list(), repos.encaissements.list(), chargerLignesOuvertes(),
+      repos.remboursements.list(), // D51 : les avances rendues font partie du solde (sans elles, « Réparer » annulerait les remboursements)
     ]);
-    const soldes = soldesClients(clients, operations, ventes, encaissements, lignesOuvertes);
+    const soldes = soldesClients(clients, operations, ventes, encaissements, lignesOuvertes, remboursements);
     const corrections = [];
     for (const c of clients) {
       const calcule = soldes.get(c.id) ?? 0;

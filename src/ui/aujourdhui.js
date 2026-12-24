@@ -23,6 +23,8 @@ import { sectionMonTableau } from './mon-tableau.js';
 import { tableauDuJour } from '../core/mon-tableau.js';
 import { annoterTableau } from '../core/bilan-jour.js';
 import { blocTerminerJournee, carteFinDeJournee } from './bilan-jour.js';
+import { preparerObjectifs, sectionObjectifs } from './objectifs-semaine.js';
+import { preparerCloture, sectionCloture, carteEcartsCaisse } from './cloture-caisse.js';
 
 const ACTIONS = {
   passation: { libelle: 'bouton.passation', ton: 'alerte' },
@@ -77,6 +79,10 @@ export async function afficher(conteneur, ctx) {
       const bilans = ctx.estAdmin ? { hier: null, aujourdhui: null }
         : await import('../data/bilans-jour.js').then((M) => M.lireBilansProches(ctx.session?.uid ?? null, today)).catch(() => ({ hier: null, aujourdhui: null }));
       const tableauJour = annoterTableau(tableau, bilans);
+      // D54 : objectifs de la semaine (lecture bornée, calcul à l'ouverture, jamais bloquant : null en cas de panne).
+      const objectifs = await preparerObjectifs(ctx, { today, relances: await relancesLues });
+      // D55 : clôture de caisse (2 lectures d'un document ; admin : + écarts des 7 derniers jours), jamais bloquant.
+      const cloture = await preparerCloture(ctx, { today, now });
       const nbUrgentes = await (await import('../data/alertes.js')).nbAlertesUrgentes({ today, now, d, reglages: ctx.reglages });
       if (!actif) return;
       const taches = aFaire({ now, today, membre: ctx.session.membre ?? null, operations: d.operations, clients: d.clients,
@@ -90,10 +96,13 @@ export async function afficher(conteneur, ctx) {
         boutonNouveau(),
         boutonAlertes(nbUrgentes),
         sectionChiffres(ctx, chiffres),
+        sectionCloture(ctx, cloture, { recharger: charger }),
+        sectionObjectifs(ctx, objectifs, { recharger: charger }),
         sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
           bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
         ctx.estAdmin ? carteFinDeJournee(ctx) : null,
-        ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d) : null,
+        carteEcartsCaisse(ctx, cloture),
+        ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d, { ctx, recharger: charger }) : null,
         sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
         sectionDetails(ctx, chiffres, d, now),
       ].filter(Boolean));
@@ -171,12 +180,26 @@ function texteDecider(cas) {
   return { titre: t(cas.cle, vars), detail };
 }
 
-function sectionDecider(cas, d) {
+/** D51 : client en avance (solde < 0) d'un cas « opération en problème » — pour « Rendre l'avance » (admin seulement). */
+function clientEnAvanceDuCas(c, d) {
+  if (c.type !== 'operation_probleme' || !(Number.isFinite(c.vars.soldeClientDzd) && c.vars.soldeClientDzd < 0)) return null;
+  const op = (d.operations ?? []).find((o) => o.id === c.ref.id);
+  return (d.clients ?? []).find((x) => x.id === op?.clientId) ?? null;
+}
+
+function sectionDecider(cas, d, { ctx = null, recharger = null } = {}) {
   return C.carte({
     id: 'a-decider', titre: t('accueil.a_decider_titre'), ton: 'danger',
     enfants: [C.liste(cas.map((c) => {
       const { titre, detail } = texteDecider(c);
-      return C.ligneCliquable({ titre, detail, ton: c.type === 'marge_faible' || c.type === 'ecart_caisse' ? 'alerte' : 'danger', lien: lienFiche(c.ref, d) });
+      const client = ctx?.estAdmin ? clientEnAvanceDuCas(c, d) : null;
+      return C.ligneCliquable({
+        id: `decider-${c.ref.id}`, titre, detail, ton: c.type === 'marge_faible' || c.type === 'ecart_caisse' ? 'alerte' : 'danger', lien: lienFiche(c.ref, d),
+        action: client ? { libelle: t('rb.bouton'), onClick: async () => {
+          const m = await import('./remboursement.js');
+          await m.rendreAvance(ctx, { client, apres: async (message) => { if (message) ctx.toast(message, 'succes'); if (recharger) await recharger(); } });
+        } } : undefined,
+      });
     }), { etiquette: t('accueil.a_decider_titre') })],
   });
 }

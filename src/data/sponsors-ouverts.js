@@ -27,6 +27,7 @@ import { ajouterJours, joursEntre } from '../core/dates.js';
 import { ErreurMetier, estErreurMetier } from '../core/erreurs.js';
 import { champCampagne, normaliserCampagne, validerCampagne } from '../core/campagne-nom.js';
 import { champPageId, normaliserPageId, pageChoisissable, validerPageSponsor } from '../core/par-page.js';
+import { normaliserCiblage, validerCiblage } from '../core/ciblage.js';
 
 const ref = (col, id) => S.doc(db, col, id);
 const refSo = (id) => ref('sponsorsOuverts', id);
@@ -250,6 +251,19 @@ export async function nommerCampagneSponsorOuvert(id, valeur) {
     if (normaliserCampagne(sp.campagne) === campagne) return false;
     tx.update(refSo(id), { campagne, ...metaMaj(ctx.uid, ctx.now) });
     journaliser(tx, 'sponsor_ouvert.campagne', 'sponsorsOuverts', id, { client: sp.clientId, campagne });
+    return true;
+  });
+}
+
+/** Ciblage attendu d'un sponsor ouvert (facultatif, tous états) : n'écrit QUE `ciblageAttendu` (+ updatedAt/By). null = effacer. */
+export async function cibler(id, ciblage) {
+  const ctx = contexte();
+  const c = ciblage === null ? null : normaliserCiblage(ciblage);
+  if (c) exiger(validerCiblage(c));
+  return transaction(async (tx) => {
+    const sp = await lireSponsor(tx, id);
+    tx.update(refSo(id), versFirestore({ ciblageAttendu: c, ...metaMaj(ctx.uid, ctx.now) }));
+    journaliser(tx, 'sponsor_ouvert.ciblage', 'sponsorsOuverts', id, { client: sp.clientId });
     return true;
   });
 }

@@ -200,6 +200,19 @@ export async function chargerEnteteFiche(clientId) {
 }
 
 /**
+ * D51 : avances rendues à un client (admin et assistante ; refusé aux autres rôles → liste vide). Lecture `clientId ==`
+ * seule, sans index composé. Chaque document porte `__col: 'remboursements'` (forme des lignes de l'historique).
+ */
+export async function chargerRemboursementsClient(clientId) {
+  try {
+    const l = await repos.remboursements.list({ where: [['clientId', '==', clientId]] });
+    return l.map((x) => ({ ...x, __col: 'remboursements' }));
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Flux d'une collection d'un client, du plus récent au plus ancien (date ↓, createdAt ↓).
  * Index composé (clientId, date ↓, createdAt ↓) ; s'il n'est pas publié : lecture simple `clientId ==` puis tri ici.
  * Réclamations : (clientId, date ↓), index existant. Chaque document porte `__col` (nom de sa collection).
@@ -243,11 +256,13 @@ export async function chargerCaisses(reglages) {
   const depuis = reglages?.caisses?.depuis ?? null;
   const parDate = depuis ? { where: [['date', '>=', depuis]] } : {};
   const parJour = depuis ? { where: [['jourExecution', '>=', depuis]] } : { where: [['jourExecution', '!=', null]] };
-  const [encaissements, depenses, achatsUsd, mouvementsCaisse, operations] = await Promise.all([
+  const [encaissements, depenses, achatsUsd, mouvementsCaisse, operations, remboursements] = await Promise.all([
     repos.encaissements.list(parDate), repos.depenses.list(parDate), repos.achatsUsd.list(parDate),
     repos.mouvementsCaisse.list(parDate), repos.operations.list(parJour),
+    // D51 : avances rendues (admin et assistante seulement : refusé pour l'équipe, qui ne calcule pas les caisses)
+    repos.remboursements.list(parDate).catch(() => []),
   ]);
-  return { encaissements, depenses, achatsUsd, mouvementsCaisse, operations };
+  return { encaissements, depenses, achatsUsd, mouvementsCaisse, operations, remboursements };
 }
 
 export async function chargerPeriode(du, au) {

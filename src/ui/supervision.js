@@ -48,7 +48,8 @@ export async function afficher(conteneur, ctx) {
       const autres = await core.chargerAlertes(today);
       if (!actif) return;
       const autos = alertesAutomatiques({ today, now: ctx.now(), clients: autres.clients, operations: autres.operations,
-        comptesPub: autres.comptesPub, reclamations: autres.reclamations, services: autres.services, reglages: ctx.reglages, observations: autres.observations });
+        comptesPub: autres.comptesPub, reclamations: autres.reclamations, services: autres.services, reglages: ctx.reglages, observations: autres.observations,
+        sponsorsOuverts: autres.sponsorsOuverts, verifications: autres.verifications, moi: { uid: ctx.session?.uid ?? null, estAdmin: true } });
       const sante = santeAlertes(d.stockees, { nbAutos: autos.length });
       const fraicheur = fraicheurAssistant(d.assistant, { now: ctx.now(), seuilHeures: seuilAssistant(d.controle) });
       const { MENU, SOUS_ROUTES_ADMIN } = await import('./app.js');

@@ -82,6 +82,8 @@ export const DEFAUTS_REGLAGES = {
     utiliserPourPaie: false,
   },
   passation: { debut: '16:00', fin: '16:30' },
+  // D55 : heure de fermeture (rappel du comptage « fin » de la clôture de caisse, heure d'Alger).
+  heureFermeture: '20:00',
   caisses: { depuis: null /* posé à l'installation */, liquideDzd: 0, baridimobDzd: 0, usdtCents: 0 },
   nomEntreprise: 'Hichem Sponsor',
   // Réglages ajoutés (Réglages › Paiements, Alertes, Relances) : facultatifs, vides = sans effet.
@@ -90,6 +92,8 @@ export const DEFAUTS_REGLAGES = {
   messages: { relanceDouce: '', relanceFerme: '', relanceUrgente: '' },       // '' = message par défaut
   // Lot 36 : rappel du vendredi 20h (achats USDT → assistante). Lien https saisi par l'admin ('' = bouton absent, jamais codé en dur).
   lienAssistant: '',
+  // D57 : délai annoncé après « Demander la vérification » ('' = texte par défaut), ≤ 200 caractères.
+  delaiVerification: '',
   rappelVendredi: { semaine: '', faitLe: 0, reporteJusqua: 0 },
   // Pont du site de réservation du studio (§39) : valeurs PUBLIQUES de la console du projet du site, saisies par l'admin
   // (jamais codées en dur) ; vide = pont inactif. `caisseAcompte` : caisse où entre l'acompte du site ('liquide' | 'baridimob').

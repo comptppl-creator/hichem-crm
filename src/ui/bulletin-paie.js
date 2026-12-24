@@ -1,0 +1,84 @@
+// =============================================================================
+// src/ui/bulletin-paie.js — Bulletin de paie et reçu de paiement d'un salaire (D51, §44) : vues imprimables A4, ADMIN seul.
+//
+//   ouvrirBulletin(ctx, donnees)     donnees = core/bulletin-paie.donneesBulletin(…)   (chiffres DÉJÀ calculés par la paie)
+//   ouvrirRecuPaie(ctx, donnees)     donnees = core/bulletin-paie.donneesRecuPaie(…)
+//
+// Même mécanique que les reçus clients (ui/documents.js) : feuille plein écran, boutons Imprimer / Enregistrer en PDF
+// (window.print : le navigateur propose « Enregistrer en PDF »), feuille de style @media print (assets/app.css, A4).
+// Aucune bibliothèque, aucun innerHTML. Données privées : si le compte n'est pas admin, RIEN ne s'ouvre.
+// =============================================================================
+import * as C from './composants.js';
+import { t, formatDate, langue } from '../i18n/index.js';
+import { formatDzd } from '../core/money.js';
+import { montantEnLettres } from '../core/montant-lettres.js';
+import { peutOuvrirBulletin } from '../core/bulletin-paie.js';
+import { afficherDocument, enteteFeuille, tableau } from './documents.js';
+
+const montant = (n) => C.isoler(formatDzd(n));
+const libelleMois = (m) => `${t(`equipe.mois.${m.slice(5, 7)}`)} ${m.slice(0, 4)}`;
+
+/** Peut-on ouvrir ces documents ? (admin seulement) — un refus ne montre rien. */
+function autorise(ctx) {
+  const ok = peutOuvrirBulletin(ctx?.session?.role) && ctx?.estAdmin === true;
+  if (!ok) ctx?.toast?.(t('commun.reserve_texte'), 'erreur');
+  return ok;
+}
+
+const signatures = () => C.el('div', { class: 'document-signature' },
+  C.el('div', { text: t('bp.signature_employe') }), C.el('div', { text: t('bp.signature_direction') }));
+
+export function ouvrirBulletin(ctx, b) {
+  if (!autorise(ctx) || !b) return null;
+  const titre = t('bp.titre');
+  const lignes = [
+    [t('equipe.paie.base'), montant(b.baseDzd)],
+    [t('bp.primes'), montant(b.primesDzd)],
+    b.joursAbsence ? [t('equipe.paie.absences', { n: b.joursAbsence }), `− ${montant(b.retenueAbsenceDzd)}`] : null,
+    [t('bp.avances_deduites'), `− ${montant(b.retenueAvancesDzd)}`],
+  ].filter(Boolean);
+  const lettres = montantEnLettres(b.netDzd, langue());
+  const feuille = C.el('article', { class: 'document-feuille', id: 'document-feuille', data: { numero: b.numero } },
+    enteteFeuille(b.entreprise, ctx.reglages),
+    C.el('h1', { class: 'document-titre', text: titre }),
+    C.el('div', { class: 'document-meta' },
+      C.el('span', { id: 'document-numero', text: t('doc.numero', { numero: b.numero }) }),
+      C.el('span', { id: 'bulletin-mois', text: t('bp.mois', { mois: libelleMois(b.mois) }) })),
+    C.el('div', { class: 'document-meta' }, C.el('span', { id: 'bulletin-employe', text: t('bp.employe', { nom: b.employe.nom }) })),
+    tableau([t('doc.col_designation'), t('doc.col_montant')], lignes, { classeNum: [1] }),
+    C.el('div', { class: 'document-total', id: 'bulletin-brut' }, C.el('span', { text: t('equipe.paie.brut') }), C.el('span', { text: montant(b.brutDzd) })),
+    C.el('div', { class: 'document-total fort', id: 'bulletin-net' }, C.el('span', { text: t('equipe.paie.net') }), C.el('span', { text: montant(b.netDzd) })),
+    lettres ? C.el('p', { class: 'document-lettres', id: 'bulletin-lettres', text: t('bp.lettres', { texte: lettres }) }) : null,
+    C.el('div', { class: 'document-total', id: 'bulletin-paye' }, C.el('span', { text: t('equipe.paie.paye') }), C.el('span', { text: montant(b.payeDzd) })),
+    C.el('div', { class: 'document-total', id: 'bulletin-reste' }, C.el('span', { text: t('equipe.paie.reste') }), C.el('span', { text: montant(b.resteDzd) })),
+    b.paiements.length
+      ? tableau([t('doc.col_date'), t('bp.paiement'), t('doc.col_montant')],
+        b.paiements.map((p) => [formatDate(p.date), [t(`categorie.${p.categorie}`), p.caisse ? t(`caisse.${p.caisse}`) : null].filter(Boolean).join(' — '), montant(p.montantDzd)]),
+        { classeNum: [2] })
+      : C.el('p', { class: 'document-note', text: t('bp.aucun_paiement') }),
+    signatures(),
+    C.el('p', { class: 'document-pied', text: t('bp.confidentiel') }));
+  return afficherDocument(feuille, { titre });
+}
+
+export function ouvrirRecuPaie(ctx, r) {
+  if (!autorise(ctx) || !r) return null;
+  const titre = t('bp.recu_titre');
+  const lettres = montantEnLettres(r.montantDzd, langue());
+  const feuille = C.el('article', { class: 'document-feuille', id: 'document-feuille', data: { numero: r.numero } },
+    enteteFeuille(r.entreprise, ctx.reglages),
+    C.el('h1', { class: 'document-titre', text: titre }),
+    C.el('div', { class: 'document-meta' },
+      C.el('span', { id: 'document-numero', text: t('doc.numero', { numero: r.numero }) }),
+      C.el('span', { text: t('doc.date', { date: formatDate(r.date) }) })),
+    C.el('div', { class: 'document-meta' }, C.el('span', { id: 'bulletin-employe', text: t('bp.employe', { nom: r.employe.nom }) }),
+      r.mois ? C.el('span', { text: t('bp.mois', { mois: libelleMois(r.mois) }) }) : null),
+    tableau([t('doc.col_designation'), t('doc.col_montant')],
+      [[[t(`categorie.${r.categorie}`), r.caisse ? t(`caisse.${r.caisse}`) : null, r.note || null].filter(Boolean).join(' — '), montant(r.montantDzd)]], { classeNum: [1] }),
+    C.el('div', { class: 'document-total fort', id: 'document-montant' }, C.el('span', { text: t('bp.recu_total') }), C.el('span', { text: montant(r.montantDzd) })),
+    lettres ? C.el('p', { class: 'document-lettres', id: 'document-lettres', text: t('bp.lettres', { texte: lettres }) }) : null,
+    C.el('p', { class: 'document-note', text: t('bp.recu_texte', { nom: r.employe.nom }) }),
+    signatures(),
+    C.el('p', { class: 'document-pied', text: t('bp.confidentiel') }));
+  return afficherDocument(feuille, { titre });
+}
