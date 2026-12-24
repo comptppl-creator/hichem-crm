@@ -23,11 +23,15 @@ const estControleur = (d, uid, role) => (d.controleur === 'assistant'
   : d.controleur === uid && uid !== d.executant && uid !== d.demandePar);
 const estExecutant = (d, uid) => uid === d.executant || uid === d.demandePar;
 
+// Le compte assistant n'ouvre pas le CRM : sur ses entrées, l'admin demande la correction et revérifie (jamais la sienne).
+const adminRelais = (d, role) => d.controleur === 'assistant' && role === 'admin';
+
 const ACTIONS = {
   prendre: { depuis: ['en_attente'], qui: estControleur },
   abandonner: { depuis: ['en_cours'], qui: estControleur },
-  juger: { depuis: ['en_attente', 'en_cours', 'a_reverifier'], qui: estControleur },
-  demander_correction: { depuis: ['ecart'], qui: estControleur },
+  juger: { depuis: ['en_attente', 'en_cours', 'a_reverifier'],
+    qui: (d, uid, role) => estControleur(d, uid, role) || (d.etat === 'a_reverifier' && adminRelais(d, role) && !estExecutant(d, uid)) },
+  demander_correction: { depuis: ['ecart'], qui: (d, uid, role) => estControleur(d, uid, role) || adminRelais(d, role) },
   signaler_corrige: { depuis: ['correction_demandee'], qui: estExecutant },
 };
 

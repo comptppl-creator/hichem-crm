@@ -138,10 +138,14 @@ if (ecartsClients.length) {
   console.log('\n  Chaque client retrouve exactement son ancien solde (alignement §10.5).');
 }
 
+if (plan.rapport.commandesEnAttente) {
+  console.log(`\n  Commandes « à faire » impayées, HORS dette (facturées à leur lancement) : ${da(plan.rapport.commandesEnAttente.dzd)}`);
+}
 if (plan.rapport.studio) {
   const dette = plan.rapport.studio.detteCreeeDzd;
   console.log(`\n  Dette studio CRÉÉE par l'import (hors comparaison ci-dessus, règle D20) : ${da(dette)}`);
-  console.log(`  Reste à encaisser total du nouveau CRM : ${da(detteNouvelle + dette)} (ancien ${da(detteAncienne)} + dette studio ${da(dette)})`);
+  const totalNouveau = (c.clients ?? []).reduce((s, cl) => s + Math.max(0, cl.soldeDzd), 0);
+  console.log(`  Reste à encaisser total du nouveau CRM : ${da(totalNouveau)}`);
 }
 
 // ------------------------------------------------------------------ caisses

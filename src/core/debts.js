@@ -10,9 +10,12 @@ import { deltaSolde } from './remboursements.js';
 
 const liste = (v) => (Array.isArray(v) ? v : []);
 
-/** Une opération compte dans la dette tant qu'elle n'est pas en `probleme` (§6.1). */
-function compteDansDette(op) {
-  return op.statut !== 'probleme';
+/**
+ * Une opération compte dans la dette tant qu'elle n'est pas en `probleme` (§6.1). Exception : commande « à faire » impayée
+ * reprise de l'ancien CRM (`ancien.aFacturer`), qui n'est facturée qu'à son lancement, comme dans l'ancien.
+ */
+export function compteDansDette(op) {
+  return op.statut !== 'probleme' && !(op.statut === 'en_attente' && op.ancien?.aFacturer === true);
 }
 
 function cmpTexte(a, b) {

@@ -27,6 +27,7 @@
 //   - une page ARCHIVÉE (`archivee: true`) n'est plus proposée dans les choix mais reste résolue : ses sponsors et paiements
 //     gardent leur nom (« archivée ») et ses chiffres restent dans « Par page ».
 // =============================================================================
+import { compteDansDette } from './debts.js';
 import { entier } from './money.js';
 import { deltaSolde } from './remboursements.js';
 import { STATUTS_REALISES } from './constants.js';
@@ -206,7 +207,7 @@ export function calculerParPage({ client = null, operations = [], sponsorsOuvert
   for (const o of liste(operations)) {
     if (!deCeClient(o) || estRecap(o)) continue;
     const s = seauDe(o.pageId);
-    if (o.statut !== 'probleme') s.duDzd += entier(o.prixDzd);
+    if (compteDansDette(o)) s.duDzd += entier(o.prixDzd);
     if (STATUTS_REALISES.includes(o.statut) && dansMois(o.jourExecution)) {
       s.depenseDzd += entier(o.prixDzd);
       s.depenseUsdCents += entier(o.budgetUsdCents);

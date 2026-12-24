@@ -15,7 +15,8 @@ const cmpTexte = (a, b) => {
 
 /** Le document entre-t-il dans les caisses ? (pas importé, date valide, pas avant le verrou) */
 function retenu(doc, jour, depuis) {
-  if (!doc || doc.source === 'import') return false;
+  // `ancien.aConsommer` : sponsoring importé pas encore fait (ou en problème) — ses dollars ne sont PAS dans l'ouverture.
+  if (!doc || (doc.source === 'import' && doc.ancien?.aConsommer !== true)) return false;
   if (!estJour(jour)) return false;
   if (depuis && jour < depuis) return false;
   return true;

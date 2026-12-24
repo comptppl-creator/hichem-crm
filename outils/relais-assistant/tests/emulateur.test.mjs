@@ -62,8 +62,10 @@ async function vider() {
   writeFileSync(trace, '');
   writeFileSync(join(dossier, 'en-cours.json'), '[]');
 }
+// L'émulateur coupe parfois l'écoute (« RESOURCE_EXHAUSTED … larger than max ») : le SDK attend alors jusqu'à 90 s avant de se
+// reconnecter. On patiente donc plus longtemps que ça ; quand tout va bien, la condition est vraie en quelques millisecondes.
 async function jusqua(condition, quoi) {
-  for (let i = 0; i < 200; i += 1) {
+  for (const fin = Date.now() + 150_000; Date.now() < fin;) {
     const r = await condition();
     if (r) return r;
     await new Promise((f) => setTimeout(f, 50));
@@ -72,7 +74,11 @@ async function jusqua(condition, quoi) {
 }
 const CHEMIN = 'demandesVerification/ver_ope_1';
 const etatEst = (etat, chemin = CHEMIN) => jusqua(async () => { const d = await lire(chemin); return d?.etat === etat && d; }, etat);
-const lancer = async (options = {}) => { relais = await demarrerRelais({ db, uid, config, journal, dossier, ...options }); };
+// « client hors ligne » juste après une coupure : en vrai, demarrer.bat relance le relais ; ici on réessaie le démarrage.
+const lancer = (options = {}) => jusqua(async () => {
+  try { relais = await demarrerRelais({ db, uid, config, journal, dossier, ...options }); return true; }
+  catch (e) { if (e.code === 'unavailable') return false; throw e; }
+}, 'démarrage du relais');
 
 test('une demande en attente reçoit un verdict « vérifié » (règles réelles respectées)', async () => {
   await vider(); jouer();
