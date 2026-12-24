@@ -171,6 +171,20 @@ describe('D61 — remboursements par l\'équipe (navigateur + émulateurs)', { s
     await contexte.close();
   });
 
+  it('équipe : « Mon encaissé » déduit les remboursements payés par ce compte (pas ceux des autres)', async () => {
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/argent', titre: 'Argent' });
+    await page.locator('#mon-encaisse').waitFor();
+    // Aujourd'hui : +2 000 encaissés − 4 000 rendus par ce compte (le remboursement de 3 000 de l'admin ne compte pas)
+    assert.match(net(await page.locator('#mon-enc-total').textContent()), /-2 000 DA.*remboursements déduits : 4 000 DA/);
+    const r = (await adminList('remboursements')).find((x) => x.clientId === 'cli_av');
+    assert.match(net(await page.locator(`#rmb-${r.id}`).textContent()), /Remboursement payé.*−4 000 DA|−4 000 DA.*Remboursement payé/);
+    assert.equal(await page.locator('#rmb-rmb_old').count(), 0);
+    assert.equal(await page.locator('#mon-enc-avert').count(), 0);
+    await controlesMiseEnPage(page);
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
   it('rapport de fin de service de l\'employé : « rendu aux clients » + caisse attendue qui tombe juste (écart 0)', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/equipe/service', titre: 'Fin de service' });
     await page.locator('#form-service').waitFor();

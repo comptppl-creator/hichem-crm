@@ -2,16 +2,29 @@
 // plafond = avance, append-only, annulation par écriture inverse, assistante en lecture seule.
 import { test } from 'node:test';
 import {
-  env, ROLES, ROLE_UID, U, nid, seed, ok, ko, lire, creer, modifier, supprimer, sans, meta, maj, AVANT_VERROU, TODAY, db, getDocs, collection,
+  env, ROLES, ROLE_UID, U, nid, seed, ok, ko, lire, creer as creerSeul, modifier, supprimer, sans, meta, maj, AVANT_VERROU, TODAY, db, getDocs, collection, doc,
 } from './helpers.mjs';
+import { writeBatch, increment } from 'firebase/firestore';
 import * as F from './fabriques.mjs';
 
 await env();
+
+// Comme l'application : un remboursement et la remontée du solde du client partent dans le même lot (exigé par les règles).
+const clients = new Set();
+async function creer(uid, chemin, data) {
+  if (data.type !== 'remboursement' || !clients.has(data.clientId)) return creerSeul(uid, chemin, data);
+  const d = await db(uid);
+  const b = writeBatch(d);
+  b.set(doc(d, ...chemin.split('/')), data);
+  if (Number.isInteger(data.montantDzd)) b.update(doc(d, 'clients', data.clientId), { soldeDzd: increment(data.montantDzd), ...maj(uid) });
+  return b.commit();
+}
 
 /** Client en avance de `avance` DA (solde −avance), créé hors règles. */
 async function clientEnAvance(avance = 10000, over = {}) {
   const id = nid('cli');
   await seed(`clients/${id}`, F.client(U.admin, { soldeDzd: -avance, ...over }));
+  clients.add(id);
   return id;
 }
 const rmb = (uid, clientId, over = {}) => ({
@@ -25,7 +38,7 @@ const annul = (uid, clientId, annuleId, over = {}) => ({
 const P = () => `remboursements/${nid('rmb')}`;
 
 test('admin : remboursement valide (liquide, baridimob, motif vide, montant = toute l\'avance)', async () => {
-  const c = await clientEnAvance(10000);
+  const c = await clientEnAvance(18000);
   await ok(creer(U.admin, P(), rmb(U.admin, c)));
   await ok(creer(U.admin, P(), rmb(U.admin, c, { caisse: 'baridimob', motif: '' })));
   await ok(creer(U.admin, P(), rmb(U.admin, c, { montantDzd: 10000 })));
@@ -68,7 +81,7 @@ test('l\'assistante, un compte inactif, sans profil ou anonyme ne créent JAMAIS
 });
 
 test('équipe : crée un remboursement (liquide, baridimob, toute l\'avance) avec motif ; uid = le sien', async () => {
-  const c = await clientEnAvance(10000);
+  const c = await clientEnAvance(14100);
   await ok(creer(U.douaa, P(), rmb(U.douaa, c)));
   await ok(creer(U.ryma, P(), rmb(U.ryma, c, { caisse: 'baridimob', montantDzd: 100 })));
   await ok(creer(U.partage, P(), rmb(U.partage, c, { montantDzd: 10000 })));
