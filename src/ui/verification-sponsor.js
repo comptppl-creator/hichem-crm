@@ -56,6 +56,7 @@ function texteCritere(x) {
     const j = (p) => `${p?.debut ? formatDate(p.debut) : '—'} → ${p?.fin ? formatDate(p.fin) : '—'}`;
     return t('ver.ecart.dates', { crm: j(x.crm), plateforme: j(x.plateforme) });
   }
+  if (x.critere === 'statut' || x.critere === 'plateforme') return t('ctl.faux');
   const ec = Array.isArray(x.ecarts) ? x.ecarts.filter((e) => typeof e === 'string').map((e) => coupe(e, 120)).join(' ; ') : '';
   return ec || t('ver.ecart.ciblage');
 }
@@ -68,7 +69,7 @@ export function presentation(ctx, ver) {
   const der = ver?.etat?.derniere ?? null;
   const b = badgeDemande(der);
   const lignes = [{ id: 'ver-etat', libelle: t('ver.label'), valeur: t(`ver.badge.${b.cle}`) }];
-  if (der?.etat === 'ecart') {
+  if (der?.etat === 'ecart' || der?.etat === 'correction_demandee') {
     for (const x of detailEcarts(der).filter((y) => !y.ok)) lignes.push({ id: `ver-ecart-${x.critere}`, libelle: t(`ver.critere.${x.critere}`), valeur: texteCritere(x) });
     if (typeof der.note === 'string' && der.note) lignes.push({ id: 'ver-note', libelle: t('ver.note'), valeur: coupe(der.note, 500) });
   }

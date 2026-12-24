@@ -11,15 +11,15 @@
 import { estJour, jourDe, ajouterJours } from './dates.js';
 import { ciblagePourDemande, validerCiblage, suggestionCiblage, PLACEMENTS } from './ciblage.js';
 
-export const ETATS = ['en_attente', 'en_cours', 'verifie', 'ecart'];
-export const ETATS_ACTIFS = ['en_attente', 'en_cours'];
-export const ETATS_JUGES = ['verifie', 'ecart'];
+export const ETATS = ['en_attente', 'en_cours', 'verifie', 'ecart'];       // D57 ; contrôle 100 % : core/controle-sponsor.js
+export const ETATS_ACTIFS = ['en_attente', 'en_cours', 'correction_demandee', 'a_reverifier'];
+export const ETATS_JUGES = ['verifie', 'ecart', 'valide_apres_correction'];
 export const TRANSITIONS = {
   en_attente: ['en_cours', 'verifie', 'ecart'],
   en_cours: ['en_attente', 'verifie', 'ecart'],
   verifie: [],
   ecart: [],
-};
+};                            // la suite d'un écart (contrôle 100 %) est dans core/controle-sponsor.js
 export const TYPES_SPONSOR = ['operation', 'sponsorOuvert'];
 export const PLATEFORMES_VER = ['meta', 'tiktok'];
 export const VERDICTS = ['ok', 'a_corriger'];
@@ -254,6 +254,9 @@ const BADGES = {
   en_cours: { cle: 'cours', ton: 'info' },
   verifie: { cle: 'verifie', ton: 'bon' },
   ecart: { cle: 'a_corriger', ton: 'danger' },
+  correction_demandee: { cle: 'correction', ton: 'danger' },
+  a_reverifier: { cle: 'reverifier', ton: 'alerte' },
+  valide_apres_correction: { cle: 'valide', ton: 'bon' },
 };
 /** Badge d'une demande (ou absence) : { cle, ton } ; cle = suffixe de la clé i18n `ver.badge.{cle}`. */
 export const badgeDemande = (d) => (d && BADGES[d.etat]) || { cle: 'aucune', ton: 'neutre' };
@@ -262,7 +265,8 @@ export const badgeDemande = (d) => (d && BADGES[d.etat]) || { cle: 'aucune', ton
 export function detailEcarts(d) {
   const c = d?.criteres;
   if (!c) return [];
-  return ['budget', 'dates', 'ciblage'].map((critere) => ({ critere, ok: c[critere]?.ok === true, ...c[critere] }));
+  return ['statut', 'budget', 'dates', 'ciblage', 'plateforme'].filter((k) => k === 'budget' || k === 'dates' || k === 'ciblage' || c[k])
+    .map((critere) => ({ critere, ok: c[critere]?.ok === true, ...c[critere] }));
 }
 
 /**
@@ -281,7 +285,7 @@ export function alertesVerification(demandes, { uid = null, estAdmin = false, to
   const sortie = [];
   for (const [sponsorId, liste] of parSponsor) {
     const der = derniereDemande(liste, sponsorId);
-    if (!der || der.etat !== 'ecart') continue;
+    if (!der || !['ecart', 'correction_demandee'].includes(der.etat)) continue;
     if (!estAdmin && der.demandePar !== uid) continue;
     const ecarts = detailEcarts(der).filter((x) => !x.ok).map((x) => x.critere);
     sortie.push({ sponsorId, demande: der, criteresEnEcart: ecarts, date: Number.isSafeInteger(der.verifieLe) ? jourDe(der.verifieLe) : today, ts: der.verifieLe ?? 0 });
