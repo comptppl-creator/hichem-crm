@@ -54,6 +54,7 @@ export const ROUTES = {
   'sponsor-ouvert': { module: () => import('./sponsor-ouvert.js'), menu: 'clients', titre: 'ecran.sponsor_ouvert',
     moduleId: () => import('./sponsor-ouvert.js'), titreId: 'ecran.sponsor_ouvert' },
   'alertes': { module: () => import('./alertes.js'), menu: 'aujourdhui', titre: 'ecran.alertes', sousRoutes: true },
+  'controle': { module: () => import('./controle-sponsors.js'), menu: 'aujourdhui', titre: 'ctl.titre' },
   'argent': { module: () => import('./argent.js'), menu: 'argent', titre: 'menu.argent', sousRoutes: true },
   'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
   'equipe': { module: () => import('./equipe.js'), menu: 'equipe', titre: 'menu.equipe', sousRoutes: true },

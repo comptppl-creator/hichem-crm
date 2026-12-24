@@ -4,9 +4,11 @@ Le contrôle porte sur les `demandesVerification` (D57) qui ont `controleur` ('a
 Ces deux champs et la création automatique sont du lot « création auto » ; sans `controleur`, rien ne change.
 
 ## Propre au lot
-`src/core/controle-sponsor.js`, `tests/unit/controle-sponsor.test.js`, `tests/rules/controle-sponsor.test.mjs`.
+`src/core/controle-sponsor.js`, `tests/unit/controle-sponsor.test.js`, `tests/rules/controle-sponsor.test.mjs`, `src/data/controle-sponsors.js`,
+`src/ui/controle-sponsors.js`, `tests/e2e/ui-controle-sponsors.test.mjs`.
 
 ## Ajouts dans des fichiers partagés
+- Écran `#/controle` : route dans `ui/app.js`, bouton dans `ui/aujourdhui.js`, textes `fr/ar.controle.js` (`i18n/index.js`, `i18n.test.js`).
 - `firestore.rules` (à republier) : fonctions `ctlCriteres`, `ctlVerdict`, `ctlMaj` ; mise à jour = `verMaj` (sans `controleur`)
   ou `ctlMaj` ; lecture aussi par le contrôleur désigné ; `valide_apres_correction` compte comme verdict rendu.
 
@@ -14,7 +16,6 @@ Ces deux champs et la création automatique sont du lot « création auto » ; s
 - `verCreation` accepte `executant` et `controleur` (≠ exécutant) ; `controleur` = `controleurPourCreation`, contrôleurs du jour lus
   avec `posteDe` (`core/planning.js`).
 - `core/verification.js` : les états `correction_demandee` et `a_reverifier` sont actifs ; badges et alertes des 7 états.
-- Écran de contrôle, données, textes fr/ar.
 
 ## Limite
 Les règles imposent contrôleur ≠ exécutant, pas « le contrôleur de la semaine » (calculé par l'application).

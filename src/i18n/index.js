@@ -73,10 +73,12 @@ import frRembours from './fr.rembours.js';
 import arRembours from './ar.rembours.js';
 import frVerif from './fr.verif.js';
 import arVerif from './ar.verif.js';
+import frControle from './fr.controle.js';
+import arControle from './ar.controle.js';
 
 // Un fichier de textes par écran (évite les conflits d'édition) : tous fusionnés ici.
-const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes, ...frSupervision, ...frCampagnes, ...frAValider, ...frPages, ...frFin, ...frRelances, ...frParPage, ...frTuto, ...frObjectifs, ...frCloture, ...frRembours, ...frVerif };
-const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes, ...arSupervision, ...arCampagnes, ...arAValider, ...arPages, ...arFin, ...arRelances, ...arParPage, ...arTuto, ...arObjectifs, ...arCloture, ...arRembours, ...arVerif };
+const fr = { ...frBase, ...frClients, ...frArgent, ...frPub, ...frEquipe, ...frReglages, ...frSuivi, ...frHistorique, ...frRentables, ...frRh, ...frAlertes, ...frSections, ...frStudio, ...frCartes, ...frSupervision, ...frCampagnes, ...frAValider, ...frPages, ...frFin, ...frRelances, ...frParPage, ...frTuto, ...frObjectifs, ...frCloture, ...frRembours, ...frVerif, ...frControle };
+const ar = { ...arBase, ...arClients, ...arArgent, ...arPub, ...arEquipe, ...arReglages, ...arSuivi, ...arHistorique, ...arRentables, ...arRh, ...arAlertes, ...arSections, ...arStudio, ...arCartes, ...arSupervision, ...arCampagnes, ...arAValider, ...arPages, ...arFin, ...arRelances, ...arParPage, ...arTuto, ...arObjectifs, ...arCloture, ...arRembours, ...arVerif, ...arControle };
 
 const DICOS = { fr, ar };
 const CLE_STOCKAGE = 'hichem.langue';
