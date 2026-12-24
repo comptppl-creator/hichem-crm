@@ -17,8 +17,9 @@ const iso = (s) => C.isoler(s);
  * @param lire          () → { prixDzd, budgetUsdCents, dureeJours, taux } (typés ; null/NaN si vides ou illisibles)
  * @param appliquer     (offre) → écrit prix, budget et durée de l'offre dans le formulaire
  * @param tolerancePct  tolérance du contrôle de taux (défaut 8)
+ * @param estAdmin      sans lui, le contrôle de taux ne montre ni le coût ni le taux d'achat
  */
-export function blocAntiFautes({ offres, lire, appliquer, tolerancePct }) {
+export function blocAntiFautes({ offres, lire, appliquer, tolerancePct, estAdmin = false }) {
   const ligne = C.el('p', { class: 'texte-discret', id: 'ligne-par-jour', attrs: { role: 'status' } });
   const zone = C.el('div', { class: 'pile', id: 'anti-fautes', attrs: { role: 'status', 'aria-live': 'polite' } });
   const voulus = new Map();     // code → signature de la saisie pour laquelle l'employé a dit « c'est voulu »
@@ -33,7 +34,7 @@ export function blocAntiFautes({ offres, lire, appliquer, tolerancePct }) {
         return a.sens === 'mult'
           ? t('af.par_jour_mult', { ...base, budget: iso(formatUsd(s.budgetUsdCents)), jours: s.dureeJours, total: iso(formatUsd(s.budgetUsdCents * s.dureeJours)) })
           : t('af.par_jour_div', { ...base, budget: iso(formatUsd(s.budgetUsdCents)), jours: s.dureeJours, unite: iso(formatUsd(o.budgetUsdCents)) });
-      default: return t('af.taux', { taux: formatTaux(a.vars?.taux), cout: iso(formatDzd(a.vars?.coutDzd)), prix: iso(formatDzd(a.vars?.prixDzd)) });
+      default: return !estAdmin ? t('af.prix_budget') : t('af.taux', { taux: formatTaux(a.vars?.taux), cout: iso(formatDzd(a.vars?.coutDzd)), prix: iso(formatDzd(a.vars?.prixDzd)) });
     }
   };
 
