@@ -100,6 +100,12 @@ test('A2 — clôture à total zéro, sans opération, alors que des jours sont 
 test('A3 — journal antidaté', async () => {
   await ko(creer(U.douaa, `journal/${nid('jrn')}`, F.journal(U.douaa, { ts: Date.UTC(2018, 0, 1) })));
 });
+test('A4 — encaissement antidaté (createdAt) : refusé à l\'équipe, permis à l\'admin', async () => {
+  const t = Date.UTC(2018, 0, 1);
+  await ko(creer(U.douaa, `encaissements/${nid('enc')}`, F.encaissement(U.douaa, { createdAt: t, updatedAt: t })));
+  await ok(creer(U.douaa, `encaissements/${nid('enc')}`, F.encaissement(U.douaa, { createdAt: Date.now() - 3600000 })));
+  await ok(creer(U.admin, `encaissements/${nid('enc')}`, F.encaissement(U.admin, { createdAt: t })));
+});
 test('A5 — pixel créé puis modifié au nom d\'un autre compte', async () => {
   const id = nid('pix');
   await ko(creer(U.douaa, `pixels/${id}`, F.pixel(U.admin, { createdAt: 1600000000000 })));
