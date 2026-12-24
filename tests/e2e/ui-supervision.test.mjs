@@ -42,8 +42,9 @@ describe('Supervision admin (navigateur + émulateurs)', { skip: SAUTER, timeout
     assert.match(await page.locator('#sup-assistant-carte').textContent(), /En retard/);
     assert.match(await page.locator('#sup-assistant-detail').textContent(), /il y a 10 h/);
     assert.match(await page.locator('#sup-controle-date').textContent(), /Jamais exécuté/);
-    for (const r of ['admin', 'equipe', 'assistant']) await page.locator(`#sup-role-${r}`).waitFor();
+    for (const r of ['admin', 'equipe', 'assistant', 'comptable']) await page.locator(`#sup-role-${r}`).waitFor();
     assert.match(await page.locator('#sup-role-assistant').textContent(), /Aucun écran du CRM/);
+    assert.match(await page.locator('#sup-role-comptable').textContent(), /Lecture seule[\s\S]*Aucun écran du CRM/);
     assert.match(await page.locator('#sup-role-equipe').textContent(), /Refusé/);
     await controlesMiseEnPage(page);
     // seuil porté à 12 h : l'assistant devient « À jour »

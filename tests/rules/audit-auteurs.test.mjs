@@ -1,7 +1,7 @@
 // Audit « auteurs et limites d'évaluation » : chaque test affirme le comportement CORRECT.
 // Un test en échec = un défaut des règles. Les tests « témoin » doivent réussir.
 import test from 'node:test';
-import { writeBatch } from 'firebase/firestore';
+import { writeBatch, serverTimestamp } from 'firebase/firestore';
 import { env, U, seed, maj, ok, ko, creer, modifier, db, doc, NOW, TODAY, meta, nid, DEPUIS, AVANT_VERROU, jourDe } from './helpers.mjs';
 import * as F from './fabriques.mjs';
 import * as C from '../../src/core/operations.js';
@@ -150,4 +150,10 @@ test('A13 — studio : un encaissement déjà tracé est rattaché une 2e fois �
     versements: [v], statut: 'a_faire', livreLe: null, venteId: null, note: '', source: 'app', ...meta(U.douaa),
   });
   await ko(modifier(U.douaa, `shootingsStudio/${id}`, { versements: [v, { ...v, date: '2020-01-01', caisse: 'usdt' }], ...maj(U.douaa) }));
+});
+
+test('nom affiché : un compte équipe ne signe pas sous le nom d\'un collègue (bilan du jour)', async () => {
+  const bilan = (nom) => ({ uid: U.douaa, nom, jour: TODAY, lignes: '', majLe: serverTimestamp() });
+  await ko(creer(U.douaa, `bilansJour/${U.douaa}_${TODAY}`, bilan('Ryma')));
+  await ok(creer(U.douaa, `bilansJour/${U.douaa}_${TODAY}`, bilan('Douaa')));
 });

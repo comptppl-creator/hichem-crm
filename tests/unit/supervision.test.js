@@ -80,3 +80,8 @@ test('matrice des rôles : générée depuis les constantes (rôles, menu, sous-
   assert.equal(s.crm, false); assert.deepEqual(s.ecrans, []); assert.equal(s.api, true);
   assert.equal(a.crm, true); assert.equal(a.api, false);
 });
+
+test('matrice des rôles : le comptable n’a aucun écran du CRM (page Comptabilité en lecture seule)', () => {
+  const [c] = matriceRoles({ roles: ['comptable'], menu: ['aujourdhui', 'clients'], sousRoutesAdmin: ['equipe/paie'] });
+  assert.deepEqual(c, { role: 'comptable', crm: false, api: false, ecrans: [], ecransAdmin: [], refuse: [] });
+});

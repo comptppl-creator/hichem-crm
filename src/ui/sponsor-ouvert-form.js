@@ -133,7 +133,7 @@ export async function afficher(conteneur, ctx) {
   function texteAvertissement(a) {
     const v = a.vars ?? {};
     switch (a.code) {
-      case 'marge_faible': return t('so.avert.marge_faible', { marge: formatTaux(v.marge), min: formatTaux(v.min) });
+      case 'marge_faible': return !ctx.estAdmin ? t('sponso.avert.prix_bas') : t('so.avert.marge_faible', { marge: formatTaux(v.marge), min: formatTaux(v.min) });
       case 'taux_inhabituel': return t('so.avert.taux_inhabituel', { taux: formatTaux(v.taux), min: v.min, max: v.max });
       case 'rattrapage': return t('so.avert.rattrapage', { n: v.n, montant: montant(v.dzd) });
       case 'doublon': return t('so.avert.doublon', { n: v.n });
