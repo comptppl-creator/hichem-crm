@@ -27,7 +27,8 @@ function aplatir(v, chemin, sortie, profondeur = 0) {
     if (profondeur < 4) for (const [k, x] of Object.entries(v)) aplatir(x, chemin ? `${chemin}.${k}` : k, sortie, profondeur + 1);
     return sortie;
   }
-  if (!natureDe(chemin)) return sortie;
+  const nature = natureDe(chemin);
+  if (!nature || (nature === 'montant' && typeof v === 'boolean')) return sortie;     // « stockUsd : oui » n'est pas un montant
   if (v === null || typeof v === 'number' || typeof v === 'boolean') sortie[chemin] = v;
   else if (typeof v === 'string') sortie[chemin] = v.slice(0, 80);
   return sortie;

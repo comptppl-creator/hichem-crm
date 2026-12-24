@@ -33,7 +33,7 @@ function valeur(champ, v) {
 
 function carteEntree(e, noms) {
   const jour = jourDe(e.ts);
-  return C.el('li', { class: 'carte journal-entree' },
+  return C.el('div', { class: 'carte journal-entree' },
     C.el('p', { class: 'carte-titre', text: [nomCol(e.col), e.details?.nom].filter(Boolean).join(' · ') }),
     C.el('p', { class: 'texte-discret', text: [`${formatDate(jour)} ${formatHeure(e.ts)}`, noms.get(e.uid) ?? t('journal.inconnu'),
       t(`journal.op.${e.details?.op ?? 'modification'}`)].join(' · ') }),
@@ -66,7 +66,7 @@ export async function ecranJournal(conteneur, ctx) {
     C.vider(zone).append(...[
       C.el('p', { class: 'texte-discret', id: 'journal-lus', text: t('journal.lus', { n: liste.length }) }),
       liste.length
-        ? C.el('ul', { class: 'pile', id: 'journal-liste', aria: { label: t('journal.liste') } }, liste.map((e) => carteEntree(e, noms)))
+        ? C.el('div', { class: 'pile', id: 'journal-liste', attrs: { role: 'group' }, aria: { label: t('journal.liste') } }, liste.map((e) => carteEntree(e, noms)))
         : C.etatVide({ titre: t('journal.vide'), icone: 'vide' }),
       plus,
     ].filter(Boolean));

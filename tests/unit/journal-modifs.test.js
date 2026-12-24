@@ -18,6 +18,9 @@ describe('changementsDe', () => {
     assert.deepEqual(changementsDe(null, { soldeDzd: 0, soldeOuvertureDzd: 0, archive: false }), []);
     assert.deepEqual(changementsDe({ soldeDzd: 0, prixDzd: 3 }, null), [{ champ: 'prixDzd', avant: 3, apres: null }]);
   });
+  it('un oui/non n’est pas un montant (stockUsd), mais reste un statut (actif)', () => {
+    assert.deepEqual(changementsDe({ stockUsd: false, actif: true }, { stockUsd: true, actif: false }), [{ champ: 'actif', avant: true, apres: false }]);
+  });
   it('descend dans les objets et les listes (réglages, paliers)', () => {
     assert.deepEqual(changementsDe(
       { caisses: { liquideDzd: 0, depuis: '2026-01-01' }, paliers: [{ budgetUsdCents: 500 }] },

@@ -31,6 +31,7 @@ quand, avant → après. Filtres : période, auteur, type, montants ou statuts, 
 | `src/ui/app.js` | `reglages/journal` dans `SOUS_ROUTES_ADMIN` |
 | `src/i18n/index.js` | fusion des deux fichiers de textes |
 | `tests/unit/i18n.test.js` | `fr.journal` / `ar.journal` dans les deux listes |
+| `tests/e2e/ui-reglages.test.mjs` | 19 liens sur l’accueil des réglages (au lieu de 18) |
 
 Publication : la règle ajoutée est facultative pour que l'application fonctionne (les anciennes règles acceptent déjà
 ces entrées). Aucun index, rien de payant.
