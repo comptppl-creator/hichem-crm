@@ -196,6 +196,27 @@ describe('Fusion de doublons clients + Nouveau client en ligne (navigateur + ém
     await contexte.close();
   });
 
+  it('client fusionné : son remboursement est sur la fiche principale et dans le relevé', async () => {
+    const meta = { createdAt: S.now, createdBy: S.uids.admin, updatedAt: S.now, updatedBy: S.uids.admin };
+    const client = (id, nom, soldeDzd, plus = {}) => adminSet(`clients/${id}`, { nom, nomRecherche: nom.toLowerCase(), telephone: '', telKey: '', instagram: '', notes: '',
+      studio: false, archive: false, soldeOuvertureDzd: 0, soldeDzd, detteDepuis: null, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta, ...plus });
+    await client('cli_m', 'Fiche Principale', 0);
+    await client('cli_n', 'Fiche Absorbée', -600, { archive: true, fusionneDans: 'cli_m', fusionneLe: S.now });
+    await adminSet('encaissements/enc_n', { clientId: 'cli_n', clientNom: 'Fiche Absorbée', date: ajouterJours(S.today, -2), caisse: 'liquide', montantDzd: 1000, montantUsdCents: 0, operationId: null, note: '', source: 'app', ...meta });
+    await adminSet('remboursements/rmb_n', { clientId: 'cli_n', clientNom: 'Fiche Absorbée', type: 'remboursement', date: S.today, caisse: 'liquide', montantDzd: 400, motif: 'Trop perçu', annuleId: null, source: 'app', ...meta });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients/cli_m', titre: 'Fiche client' });
+    await page.locator('#h-rmb_n').waitFor();
+    const det = page.locator('details.details', { has: page.locator('#btn-releve') });
+    if (!(await det.evaluate((n) => n.open))) await det.locator('summary').click();
+    await page.locator('#btn-releve').click();
+    await dlg(page).getByRole('button', { name: 'Voir le relevé' }).click();
+    await page.locator('#document-feuille').waitFor();
+    assert.match(await page.locator('#document-feuille').textContent(), /Trop perçu/);
+    assert.match(await page.locator('#releve-solde-fin').textContent(), SOMME(600));
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
   it('arabe : écran Doublons traduit (RTL), aucune clé affichée', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients?vue=doublons', titre: 'Doublons de clients' });
     await page.locator('#btn-langue').click();

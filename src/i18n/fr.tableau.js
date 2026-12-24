@@ -1,0 +1,23 @@
+// Textes — « Tableau de bord » du dirigeant (§52).
+export default {
+  'ecran.tableau': 'Tableau de bord',
+  'dirigeant.titre': 'Tableau de bord',
+  'dirigeant.bouton': 'Tableau de bord',
+  'dirigeant.controle': 'Sponsors à contrôler',
+  'dirigeant.controle_vide': 'Rien à contrôler.',
+  'dirigeant.retard': 'Dossiers en retard',
+  'dirigeant.retard_vide': 'Aucun dossier en retard.',
+  'dirigeant.motif.ecart': 'À corriger (assistante)',
+  'dirigeant.motif.sans_reponse': 'Vérification sans réponse depuis plus de 2 h',
+  'dirigeant.motif.lance': 'Lancé, pas encore vérifié',
+  'dirigeant.motif.probleme': 'Problème signalé',
+  'dirigeant.motif.non_lance': 'En attente depuis plus de 24 h',
+  'dirigeant.caisse.fait': 'Fait par {nom} · écart {ecart}',
+  'dirigeant.caisse.manque': 'Pas encore fait',
+  'dirigeant.caisse.pas_encore': 'Pas encore l’heure',
+  'dirigeant.caisse.ecarts': 'Comptages avec écart sur 7 jours : {n}',
+  'dirigeant.activite': 'Activité de l’équipe aujourd’hui',
+  'dirigeant.activite_aide': 'Temps actif approximatif : pauses de plus de 5 minutes non comptées.',
+  'dirigeant.activite_aucune': 'Aucune activité aujourd’hui',
+  'dirigeant.activite_ligne': 'De {debut} à {fin} · {min} min actives · {n} saisies',
+};

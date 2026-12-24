@@ -265,6 +265,8 @@ export default {
   'argent.moi.periode.mois': 'Ce mois',
   'argent.moi.total': 'Total encaissé',
   'argent.moi.liste': 'Mes encaissements',
+  'argent.moi.rendu': 'Remboursement payé',
+  'argent.moi.rendu_total': 'remboursements déduits : {montant}',
   'argent.moi.vide': 'Aucun encaissement sur cette période.',
   'argent.moi.vide_texte': 'Touchez « Noter un reçu » quand un client vous paie.',
   'argent.moi.depenses_aide': 'Seulement les dépenses que vous avez notées.',

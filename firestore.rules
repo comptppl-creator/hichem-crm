@@ -98,7 +98,16 @@ service cloud.firestore {
         ? get(cheminSettings()).data.get('caisses', {}).get('depuis', '0000-00-00')
         : '0000-00-00';
     }
-    function dateOuverte(d) { return estImport() || d >= depuis(); }
+    // LOT4 début — mois clos (verrouCompta = premier jour ouvert), y compris pour l'import.
+    function dateOuverte(d) { return moisOuvert(d) && (estImport() || d >= depuis()); }
+    function verrouCompta() { return exists(cheminSettings()) ? get(cheminSettings()).data.get('verrouCompta', '') : ''; }
+    function moisOuvert(d) { return d >= verrouCompta(); }
+    // Document existant : encore dans un mois ouvert, et pas une écriture inverse (celles-là sont figées).
+    function figeable(d) { return moisOuvert(d.get('date', '9999')) && d.get('inverseDe', null) == null; }
+    function sansInverse(d) { return !d.keys().hasAny(['inverseDe', 'inverseCol']); }
+    function estComptable() { return actif() && profil().get('role', '') == 'comptable'; }
+    function CATEGORIES_HORS_PAIE() { return ['loyer', 'internet_telephone', 'transport', 'materiel', 'pub_interne', 'autre']; }
+    // LOT4 fin
     // Modification : si `champ` (une date) change, la nouvelle valeur doit être ouverte.
     function dateMajOuverte(champ) {
       return !changes().hasAny([champ]) || nouv().get(champ, null) == null || dateOuverte(nouv().get(champ, null));
@@ -120,10 +129,10 @@ service cloud.firestore {
                                'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
           && texteRequis(d.nom, 60)
           && texte(d.email, 120)
-          && d.role in ['admin', 'equipe', 'assistant']
+          && d.role in ['admin', 'equipe', 'assistant', 'comptable']
           && (d.membre == null || d.membre in EXECUTANTS())
           // Compte « assistant » (agent externe, « Alertes et suivi ») : jamais lié à un membre
-          && (d.role != 'assistant' || d.membre == null)
+          && (!(d.role in ['assistant', 'comptable']) || d.membre == null)
           && d.actif is bool
           && d.langue in ['fr', 'ar'];
     }
@@ -165,7 +174,8 @@ service cloud.firestore {
                    && taux(nouv().tauxAchat) && taux(nouv().tauxUsdt) && taux(nouv().tauxVente)
                    && nouv().caisses is map && estJour(nouv().caisses.depuis)
                    && nouv().caisses.liquideDzd is int && nouv().caisses.baridimobDzd is int
-                   && nouv().caisses.usdtCents is int;
+                   && nouv().caisses.usdtCents is int
+                   && verrouValide();   // LOT4
     }
 
     // =====================================================================
@@ -387,6 +397,7 @@ service cloud.firestore {
           && (imp ? metaCreationImport() : metaCreation())
           // Enregistré par = la personne connectée (automatique)
           && d.enregistrePar == request.auth.uid
+          && (d.jourExecution == null || moisOuvert(d.jourExecution))   // LOT4
           && (imp || (d.statut in ['en_attente', 'lance']
                       && d.verifiePar == null && d.erreur == null
                       && d.nbErreurs == 0 && d.stockUsd == true
@@ -428,12 +439,22 @@ service cloud.firestore {
           // Verrou de caisse : le jour d'exécution (sortie USDT) ne passe pas avant `depuis`
           && (!ch.hasAny(['jourExecution']) || d.jourExecution == null || d.source == 'import'
               || d.jourExecution >= depuis())
+          && opMoisClos(ch, d, a)   // LOT4
           // Qui vérifie : tracé automatiquement ; un membre ne vérifie qu'en son nom.
           // Les 3 champs sont contrôlés ensemble (sinon on pourrait réécrire verifieParUid seul).
           && (!ch.hasAny(['verifiePar', 'verifieParUid', 'verifieLe']) || d.verifiePar == null
               || (d.verifieParUid == request.auth.uid && ms(d.verifieLe)
                   && (monMembre() == null || d.verifiePar == monMembre())));
     }
+    // LOT4 début — un sponsoring exécuté dans un mois clos : ni montant, ni date, ni client, ni sortie du réalisé.
+    function opMoisClos(ch, d, a) {
+      return !ch.hasAny(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat', 'date', 'jourExecution', 'dateExecution', 'stockUsd', 'statut'])
+          || ((a.jourExecution == null || moisOuvert(a.jourExecution)
+                 || (!ch.hasAny(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat', 'date', 'jourExecution', 'dateExecution', 'stockUsd'])
+                     && d.statut in ['lance', 'verifie', 'termine']))
+              && (!ch.hasAny(['jourExecution']) || d.jourExecution == null || moisOuvert(d.jourExecution)));
+    }
+    // LOT4 fin
     match /operations/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if opCreation(roleActif(), nouv());
@@ -450,7 +471,7 @@ service cloud.firestore {
       allow update: if changes().hasOnly(['ciblageAttendu', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
                     && (nouv().ciblageAttendu == null || ciblageValide(nouv().ciblageAttendu));
       allow update: if opMaj(roleActif(), nouv(), anc());
-      allow delete: if estAdmin();
+      allow delete: if estAdmin() && (anc().get('jourExecution', null) == null || moisOuvert(anc().jourExecution));   // LOT4
     }
 
     // =====================================================================
@@ -472,14 +493,18 @@ service cloud.firestore {
     }
     match /encaissements/{id} {
       allow read: if estEquipe() || estAssistant();
-      allow create: if estEquipe() && sourceValide() && encaissementValide(nouv())
+      allow create: if estEquipe() && sourceValide() && encaissementValide(nouv()) && sansInverse(nouv())
                     && metaCreationSelonSource() && dateOuverte(nouv().date);
+      // LOT4 début — lecture comptable, écriture inverse (admin)
+      allow read: if estComptable();
+      allow create: if estAdmin() && inverseEncaissement(id, nouv());
+      // LOT4 fin
       // D45 — chemin léger « Affecter à une page » : `pageId` seul (+ updatedAt/By). Aucun montant, date, caisse ni client ne
       // peut changer avec lui ; le verrou de caisse ne s'applique pas (rien ne bouge dans les caisses). Équipe et admin.
       allow update: if changes().hasOnly(['pageId', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
                     && texte(nouv().pageId, 80);
-      allow update: if estAdmin() && encaissementValide(nouv()) && metaMaj() && dateMajOuverte('date');
-      allow delete: if estAdmin();
+      allow update: if estAdmin() && encaissementValide(nouv()) && metaMaj() && dateMajOuverte('date') && figeable(anc());
+      allow delete: if estAdmin() && figeable(anc());
     }
 
     // =====================================================================
@@ -494,10 +519,14 @@ service cloud.firestore {
                     && texte(nouv().get('clientNom', ''), 80) && texte(nouv().get('note', ''), 300)
                     // Verrou de date : une vente entre dans le CA et la dette (comme l'argent)
                     && dateOuverte(nouv().date)
-                    && nouv().keys().size() <= 15;
+                    && nouv().keys().size() <= 15 && sansInverse(nouv());
       allow update: if estAdmin() && metaMaj() && entierStrict(nouv().prixDzd) && estJour(nouv().date)
-                    && dateMajOuverte('date');
-      allow delete: if estAdmin();
+                    && dateMajOuverte('date') && figeable(anc()) && sansInverse(nouv());
+      allow delete: if estAdmin() && figeable(anc());
+      // LOT4 début
+      allow read: if estComptable();
+      allow create: if estAdmin() && (inverseVente(id, nouv()) || inverseOperation(id, nouv()));
+      // LOT4 fin
     }
 
     // =====================================================================
@@ -519,12 +548,17 @@ service cloud.firestore {
     match /depenses/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && depenseValide(nouv()) && metaCreationSelonSource()
-                    && dateOuverte(nouv().date)
+                    && dateOuverte(nouv().date) && sansInverse(nouv())
                     // Équipe : hors paie, et jamais rattachée à une avance ni à une charge fixe (admin)
                     && (estAdmin() || (!(nouv().categorie in CATEGORIES_PAIE())
                                        && nouv().avanceId == null && nouv().chargeFixeId == null));
-      allow update: if estAdmin() && depenseValide(nouv()) && metaMaj() && dateMajOuverte('date');
-      allow delete: if estAdmin();
+      allow update: if estAdmin() && depenseValide(nouv()) && metaMaj() && dateMajOuverte('date')
+                    && figeable(anc()) && sansInverse(nouv());
+      allow delete: if estAdmin() && figeable(anc());
+      // LOT4 début — le comptable ne voit jamais la paie (requêtes filtrées par catégorie).
+      allow get, list: if estComptable() && resource.data.categorie in CATEGORIES_HORS_PAIE();
+      allow create: if estAdmin() && inverseDepense(id, nouv());
+      // LOT4 fin
     }
 
     // =====================================================================
@@ -542,11 +576,16 @@ service cloud.firestore {
                     && entierStrict(nouv().usdCents) && taux(nouv().taux)
                     && entierStrict(nouv().totalDzd)
                     && nouv().caisseDzd in ['liquide', 'baridimob']
-                    && texte(nouv().fournisseur, 60) && achatFacultatifsValides();
+                    && texte(nouv().fournisseur, 60) && achatFacultatifsValides() && sansInverse(nouv());
       allow update: if estAdmin() && metaMaj() && entierStrict(nouv().usdCents) && taux(nouv().taux)
                     && entierStrict(nouv().totalDzd) && nouv().caisseDzd in ['liquide', 'baridimob']
-                    && estJour(nouv().date) && dateMajOuverte('date') && achatFacultatifsValides();
-      allow delete: if estAdmin();
+                    && estJour(nouv().date) && dateMajOuverte('date') && achatFacultatifsValides()
+                    && figeable(anc()) && sansInverse(nouv());
+      allow delete: if estAdmin() && figeable(anc());
+      // LOT4 début
+      allow read: if estComptable();
+      allow create: if estAdmin() && inverseAchat(id, nouv());
+      // LOT4 fin
     }
 
     // =====================================================================
@@ -563,7 +602,8 @@ service cloud.firestore {
                          && nouv().vers in ['liquide', 'baridimob'] && nouv().de != nouv().vers
                          && entierStrict(nouv().montant)));
       allow update: if false;
-      allow delete: if estAdmin();
+      allow delete: if estAdmin() && moisOuvert(anc().get('date', '9999'));   // LOT4 : correction = mouvement opposé
+      allow read: if estComptable();   // LOT4
     }
 
     // =====================================================================
@@ -596,7 +636,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/remboursements/$(d.annuleId)).data.montantDzd == d.montantDzd;
     }
     match /remboursements/{id} {
-      allow read: if estEquipe() || estAssistant();
+      allow read: if estEquipe() || estAssistant() || estComptable();   // LOT4 : comptable
       allow create: if estEquipe() && metaCreation() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
                     && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv())
                          && (estAdmin() || texteRequis(nouv().motif, 200)))
@@ -1587,6 +1627,35 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // activiteJour/{uid}_{AAAA-MM-JJ} — compteurs d'activité LÉGERS par employé (ARCHITECTURE §52). Contrat : core/activite.js.
+    //  - Un employé crée / augmente SEULEMENT ses compteurs du JOUR ; ils ne redescendent jamais et montent par pas bornés
+    //    (6 minutes, 200 saisies). Heures = horodatage serveur. Aucun nom, aucun montant. Jamais de suppression.
+    //  - Lecture : soi (get), l'admin et l'assistant.
+    // =====================================================================
+    function CHAMPS_ACTIVITE() { return ['uid', 'jour', 'premiereLe', 'derniereLe', 'actifMin', 'saisies']; }
+    function activiteCreation(id, d) {
+      return d.keys().hasOnly(CHAMPS_ACTIVITE()) && d.keys().hasAll(CHAMPS_ACTIVITE())
+          && d.uid == request.auth.uid && estJour(d.jour) && id == d.uid + '_' + d.jour
+          && jourDe(request.time.toMillis(), d.jour)
+          && d.premiereLe == request.time && d.derniereLe == request.time
+          && d.actifMin == 0 && d.saisies is int && d.saisies >= 0 && d.saisies <= 200;
+    }
+    function activiteMaj(n, a) {
+      return a.uid == request.auth.uid && changes().hasOnly(['derniereLe', 'actifMin', 'saisies'])
+          && jourDe(request.time.toMillis(), a.jour) && n.derniereLe == request.time
+          && n.actifMin is int && n.actifMin >= a.actifMin && n.actifMin <= a.actifMin + 6 && n.actifMin <= 1440
+          && n.saisies is int && n.saisies >= a.saisies && n.saisies <= a.saisies + 200;
+    }
+    match /activiteJour/{id} {
+      allow get: if estAdmin() || estAssistant()
+                 || (roleActif() == 'equipe' && id.matches(request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}'));
+      allow list: if estAdmin() || estAssistant();
+      allow create: if roleActif() == 'equipe' && activiteCreation(id, nouv());
+      allow update: if roleActif() == 'equipe' && activiteMaj(nouv(), anc());
+      allow delete: if false;
+    }
+
+    // =====================================================================
     // bilansJour/{uid}_{AAAA-MM-JJ} — « Fin de journée » (ARCHITECTURE §34, décision D41). Contrat : src/core/bilan-jour.js.
     //  - Un employé (rôle « equipe ») crée / remet à jour SEULEMENT son document du JOUR (id = son uid + le jour d'Alger de
     //    request.time ; un jour passé ne se modifie plus), jamais celui d'un autre, jamais de suppression, pour personne.
@@ -2005,6 +2074,121 @@ service cloud.firestore {
       allow delete: if false;
     }
     // ===== FIN lots 9, 10 et planning =====
+    // =====================================================================
+    // LOT4 début — écritures inverses et clôture mensuelle
+    // =====================================================================
+    // Écriture inverse : même collection, montants OPPOSÉS, datée d'un mois ouvert, motif (note) obligatoire, id imposé
+    // (une seule par écriture), seulement pour une écriture d'un mois clos. Ni modifiable, ni supprimable.
+    function inverseCommun(id, d, prefixe) {
+      return d.inverseDe is string && id == prefixe + d.inverseDe && d.source == 'app' && metaCreation()
+          && texteRequis(d.note, 300) && estJour(d.date) && dateOuverte(d.date);
+    }
+    function origineClose(o) { return o.get('inverseDe', null) == null && !moisOuvert(o.date); }
+    function champsInverse(d, champs) {
+      let tous = champs.concat(['inverseDe', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'source']);
+      return d.keys().hasOnly(tous) && d.keys().hasAll(champs.concat(['inverseDe', 'source']));
+    }
+    function inverseEncaissement(id, d) {
+      let o = get(/databases/$(database)/documents/encaissements/$(d.inverseDe)).data;
+      return d.keys().hasOnly(CHAMPS_ENCAISSEMENT().concat(['inverseDe'])) && d.keys().hasAll(CHAMPS_ENCAISSEMENT())
+          && inverseCommun(id, d, 'inv_') && origineClose(o)
+          && d.clientId == o.clientId && texte(d.clientNom, 80) && d.caisse == o.caisse && d.operationId == o.operationId
+          && d.montantDzd == -o.montantDzd && d.montantUsdCents == -o.montantUsdCents;
+    }
+    function inverseVente(id, d) {
+      let o = get(/databases/$(database)/documents/ventes/$(d.inverseDe)).data;
+      return champsInverse(d, ['clientId', 'clientNom', 'date', 'type', 'libelle', 'prixDzd', 'note'])
+          && inverseCommun(id, d, 'inv_') && origineClose(o)
+          && d.clientId == o.clientId && texte(d.clientNom, 80) && d.type == o.type && texteRequis(d.libelle, 80)
+          && d.prixDzd == -o.prixDzd;
+    }
+    // « Avoir » sur un sponsoring d'un mois clos : vente négative du prix exact (le coût publicitaire, réel, reste).
+    function inverseOperation(id, d) {
+      let o = get(/databases/$(database)/documents/operations/$(d.inverseDe)).data;
+      return champsInverse(d, ['clientId', 'clientNom', 'date', 'type', 'libelle', 'prixDzd', 'note', 'inverseCol'])
+          && d.inverseCol == 'operations' && inverseCommun(id, d, 'inv_op_')
+          && o.statut in ['lance', 'verifie', 'termine'] && o.jourExecution != null && !moisOuvert(o.jourExecution)
+          && d.clientId == o.clientId && texte(d.clientNom, 80) && d.type == 'autre' && texteRequis(d.libelle, 80)
+          && d.prixDzd == -o.prixDzd;
+    }
+    function inverseDepense(id, d) {
+      let o = get(/databases/$(database)/documents/depenses/$(d.inverseDe)).data;
+      return champsInverse(d, ['date', 'categorie', 'libelle', 'caisse', 'montantDzd', 'montantUsdCents', 'employeId', 'periode',
+                               'chargeFixeId', 'avanceId', 'note'])
+          && inverseCommun(id, d, 'inv_') && origineClose(o)
+          && d.categorie == o.categorie && d.caisse == o.caisse && d.employeId == o.employeId && d.periode == o.periode
+          && d.chargeFixeId == o.chargeFixeId && d.avanceId == o.avanceId && texte(d.libelle, 80)
+          && d.montantDzd == -o.montantDzd && d.montantUsdCents == -o.montantUsdCents;
+    }
+    function inverseAchat(id, d) {
+      let o = get(/databases/$(database)/documents/achatsUsd/$(d.inverseDe)).data;
+      return d.keys().hasOnly(['date', 'usdCents', 'taux', 'totalDzd', 'caisseDzd', 'fournisseur', 'plateforme', 'reference', 'note',
+                               'inverseDe', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+          && inverseCommun(id, d, 'inv_') && origineClose(o)
+          && d.taux == o.taux && d.caisseDzd == o.caisseDzd && texte(d.fournisseur, 60)
+          && d.usdCents == -o.usdCents && d.totalDzd == -o.totalDzd;
+    }
+
+    // Clôture : cloturesMois/{AAAA-MM} (totaux, sans paie ni soldes : le comptable les lit) + cloturesMoisPrive/{AAAA-MM}
+    // (paie, résultat, soldes : dirigeant) + settings/general.verrouCompta, écrits dans le MÊME lot. Jamais modifiés.
+    // Mois terminés et consécutifs. Les montants sont calculés par l'application (les règles ne font pas de sommes).
+    function cheminCloture(m) { return /databases/$(database)/documents/cloturesMois/$(m); }
+    function cheminCloturePrive(m) { return /databases/$(database)/documents/cloturesMoisPrive/$(m); }
+    function jourTs(v) { return timestamp.date(int(v[0:4]), int(v[5:7]), int(v[8:10])); }
+    // Le mois qui se termine la veille du verrou.
+    function moisClos(v) {
+      let veille = jourTs(v) - duration.value(1, 'd');
+      return string(veille.year()) + (veille.month() < 10 ? '-0' : '-') + string(veille.month());
+    }
+    function verrouValide() {
+      let avant = resource == null ? '' : resource.data.get('verrouCompta', '');
+      let apres = request.resource.data.get('verrouCompta', '');
+      return apres == avant
+          || (apres > avant && apres.matches('^[0-9]{4}-(0[1-9]|1[0-2])-01$')
+              && !exists(cheminCloture(moisClos(apres))) && existsAfter(cheminCloture(moisClos(apres))));
+    }
+    function entierSigne(v) { return v is int && v >= -100000000000 && v <= 100000000000; }
+    function TOTAUX_CLOTURE() {
+      return ['caDzd', 'coutPubDzd', 'margeBruteDzd', 'encaisseDzd', 'depensesHorsPaieDzd', 'achatsUsdDzd', 'achatsUsdCents',
+              'rembourseDzd', 'annuleRembourseDzd', 'rembourseNetDzd', 'creancesDzd', 'nbSponsoring', 'nbVentes',
+              'nbEncaissements', 'nbDepenses', 'nbRemboursements'];
+    }
+    function clotureValide(m, d) {
+      let champs = TOTAUX_CLOTURE();
+      let tous = champs.concat(['mois', 'ouvertDepuis', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
+      let avant = verrouCompta();
+      return d.keys().hasOnly(tous) && d.keys().hasAll(tous)
+          && estMois(m) && d.mois == m && d.source == 'app' && metaCreation()
+          && estJour(d.ouvertDepuis) && d.ouvertDepuis.matches('^.{8}01$') && moisClos(d.ouvertDepuis) == m
+          && jourTs(d.ouvertDepuis).toMillis() - 3600000 <= request.time.toMillis()
+          && (avant == '' || avant == m + '-01')
+          && getAfter(cheminSettings()).data.get('verrouCompta', '') == d.ouvertDepuis
+          && existsAfter(cheminCloturePrive(m))
+          && entierSigne(d.caDzd) && entierSigne(d.coutPubDzd) && entierSigne(d.margeBruteDzd) && entierSigne(d.encaisseDzd)
+          && entierSigne(d.depensesHorsPaieDzd) && entierSigne(d.achatsUsdDzd) && entierSigne(d.achatsUsdCents)
+          && entierSigne(d.rembourseDzd) && entierSigne(d.annuleRembourseDzd) && entierSigne(d.rembourseNetDzd)
+          && entierSigne(d.creancesDzd) && d.nbSponsoring is int && d.nbVentes is int && d.nbEncaissements is int
+          && d.nbDepenses is int && d.nbRemboursements is int;
+    }
+    function cloturePriveValide(m, d) {
+      let tous = ['mois', 'paieDzd', 'depensesDzd', 'resultatDzd', 'liquideDzd', 'baridimobDzd', 'usdtCents', 'source',
+                  'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+      return d.keys().hasOnly(tous) && d.keys().hasAll(tous) && d.mois == m && d.source == 'app' && metaCreation()
+          && entierSigne(d.paieDzd) && entierSigne(d.depensesDzd) && entierSigne(d.resultatDzd)
+          && entierSigne(d.liquideDzd) && entierSigne(d.baridimobDzd) && entierSigne(d.usdtCents)
+          && !exists(cheminCloture(m)) && existsAfter(cheminCloture(m));
+    }
+    match /cloturesMois/{mois} {
+      allow read: if estAdmin() || estAssistant() || estComptable();
+      allow create: if estAdmin() && clotureValide(mois, nouv());
+      allow update, delete: if false;
+    }
+    match /cloturesMoisPrive/{mois} {
+      allow read: if estAdmin() || estAssistant();
+      allow create: if estAdmin() && cloturePriveValide(mois, nouv());
+      allow update, delete: if false;
+    }
+    // LOT4 fin
 
     // Tout le reste est interdit.
     match /{document=**} {
