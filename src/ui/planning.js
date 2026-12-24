@@ -19,8 +19,10 @@ function vueJours(semaine, feries, du, nom) {
   return Array.from({ length: 7 }, (_, i) => ajouterJours(du, i)).map((jour) => C.carte({ titre: formatDate(jour),
     enfants: personnes.map((uid) => {
       const p = posteDe(semaine, feries, jour, uid);
-      const poste = p.poste ? tl(`poste.${p.poste}`) : '—';
-      const details = [p.equipe === 'soir' ? tl('sem.soir_court') : null, p.repos ? tl(`repos.${p.repos}`) : null,
+      // Au repos, le motif (vendredi, samedi, férié) remplace « Repos ».
+      const motif = p.poste === 'repos' && p.repos;
+      const poste = motif ? tl(`repos.${p.repos}`) : p.poste ? tl(`poste.${p.poste}`) : '—';
+      const details = [p.equipe === 'soir' ? tl('sem.soir_court') : null, !motif && p.repos ? tl(`repos.${p.repos}`) : null,
         changes.has(`${jour}_${uid}`) ? tl('sem.reaffecte') : null].filter(Boolean).join(', ');
       return C.el('p', { text: `${nom(uid)} : ${poste}${details ? ` (${details})` : ''}` });
     }) }));

@@ -58,7 +58,7 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     await page.locator('#sem-rot-2').selectOption(autres[0].id);
     await page.locator('#sem-prod').selectOption(autres[1].id);
     await page.locator('#sem-enregistrer').click();
-    await page.getByText('Réaffecter pour un jour').click();
+    await page.locator('summary', { hasText: 'Réaffecter pour un jour' }).click();
     await page.locator('#re-jour').selectOption(S.today);
     await page.locator('#re-qui').selectOption(S.uids.douaa);
     await page.locator('#re-poste').selectOption('controle');
@@ -66,7 +66,7 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     await page.getByText('Douaa : Contrôle').first().waitFor();
     const doc = await adminGet(`planningSemaines/${du}`);
     assert.equal(doc.reaffectations[`${S.today}_${S.uids.douaa}`], 'controle');
-    await page.getByText('Jours fériés').click();
+    await page.locator('summary', { hasText: 'Jours fériés' }).click();
     await page.locator('#ferie-date').fill('2027-01-01');
     await page.locator('#ferie-ajouter').click();
     await page.getByText('Retirer').first().waitFor({ state: 'attached' });
@@ -75,7 +75,7 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
   });
 
   it('équipe : la fiche suit le poste du jour, se coche et garde « qui répond »', async () => {
-    const o = await ouvrir('douaa@test.dz', '#/aujourdhui', 'Aujourd\'hui');
+    const o = await ouvrir('douaa@test.dz', '#/aujourdhui', 'Aujourd’hui');
     const { page } = o;
     await page.locator('#fiche-comptes_pub').click();
     await page.locator('#fiche-note').fill('Douaa puis Ryma');
@@ -92,7 +92,7 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
   it('équipe : signale un problème, le prend, le résout', async () => {
     const o = await ouvrir('douaa@test.dz', '#/problemes', 'Problèmes');
     const { page } = o;
-    await page.getByText('Signaler un problème').click();
+    await page.locator('summary', { hasText: 'Signaler un problème' }).click();
     await page.locator('#pb-titre').fill('Compte pub bloqué');
     await page.locator('#pb-urgence').selectOption('urgent');
     await page.locator('#pb-signaler').click();
@@ -103,7 +103,7 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     await controlesMiseEnPage(page);
     await capture(page, 'problemes-en-cours');
     await page.locator(`#pb-resolu-${p.id}`).click();
-    await page.getByText('0 ouverts', { exact: false }).waitFor();
+    await page.getByText('Ouverts : 0', { exact: false }).waitFor();
     assert.equal((await adminGet(`problemes/${p.id}`)).etat, 'resolu');
     await fin(o, 'problemes');
   });
