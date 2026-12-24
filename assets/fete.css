@@ -90,10 +90,10 @@
   .fete-anime.fete-niveau-semaine .fete-badge { animation: fete-pop .9s .65s ease-out both; }
 }
 @keyframes fete-voile { from { opacity: 0; } to { opacity: 1; } }
-@keyframes fete-glisse {
-  0% { opacity: 0; transform: translateY(-40px) scale(.94); }
-  45% { opacity: 1; transform: translateY(6px) scale(1.02, .97); }
-  70% { transform: translateY(-3px) scale(.995, 1.01); }
+@keyframes fete-glisse { /* translation seule : les boutons gardent leur taille pendant l'entrée */
+  0% { opacity: 0; transform: translateY(-40px); }
+  45% { opacity: 1; transform: translateY(6px); }
+  70% { transform: translateY(-3px); }
   100% { opacity: 1; transform: none; }
 }
 @keyframes fete-rebond {
