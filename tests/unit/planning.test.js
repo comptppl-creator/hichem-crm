@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PREMIER_CYCLE, motifRepos, controleurSemaine, planningSemaine,
+  PREMIER_CYCLE, motifRepos, controleurSemaine, planningSemaine, posteDe, documentSemaine,
 } from '../../src/core/planning.js';
 
 const EQUIPE = Object.freeze({ rotation: Object.freeze(['u1', 'u2', 'u3']), production: 'u4' });
@@ -122,5 +122,33 @@ describe('planning d\'une semaine', () => {
     assert.throws(essai([{ ...r, poste: 'pause' }]), code('valeur_inconnue'));
     assert.throws(essai([{ ...r, jour: 'lundi' }]), code('date_invalide'));
     assert.throws(essai([r, { ...r, poste: 'repos' }]), code('doublon'));
+  });
+});
+
+describe('affectation stockée d\'une semaine', () => {
+  const doc = { du: '2027-01-10', rotation: ['u1', 'u2', 'u3'], production: 'u4', soir: ['u5'], reaffectations: { '2027-01-11_u2': 'production', '2027-01-12_u5': 'controle' } };
+
+  it('donne le poste d\'une personne un jour, réaffectation comprise', () => {
+    assert.deepEqual(posteDe(doc, [], '2027-01-11', 'u2'), { equipe: 'jour', poste: 'production', repos: null });
+    assert.deepEqual(posteDe(doc, [], '2027-01-11', 'u1'), { equipe: 'jour', poste: 'relation_client', repos: null });
+    assert.deepEqual(posteDe(doc, [], '2027-01-15', 'u1'), { equipe: 'jour', poste: 'repos', repos: 'vendredi' });
+  });
+
+  it('équipe du soir : travaille le vendredi, sans poste sauf réaffectation ; férié = repos', () => {
+    assert.deepEqual(posteDe(doc, [], '2027-01-15', 'u5'), { equipe: 'soir', poste: null, repos: null });
+    assert.deepEqual(posteDe(doc, [], '2027-01-12', 'u5'), { equipe: 'soir', poste: 'controle', repos: null });
+    assert.deepEqual(posteDe(doc, ['2027-01-13'], '2027-01-13', 'u5'), { equipe: 'soir', poste: 'repos', repos: 'ferie' });
+  });
+
+  it('personne hors planning ou semaine absente : null', () => {
+    assert.equal(posteDe(doc, [], '2027-01-11', 'u9'), null);
+    assert.equal(posteDe(null, [], '2027-01-11', 'u1'), null);
+  });
+
+  it('construit le document d\'une semaine, contrôleur compris', () => {
+    const d = documentSemaine({ jour: '2027-01-13', rotation: ['u1', 'u2', 'u3'], production: 'u4', soir: ['u5'], reaffectations: doc.reaffectations });
+    assert.deepEqual(d, { ...doc, controleurUid: 'u2' });
+    assert.throws(() => documentSemaine({ jour: '2027-01-13', rotation: ['u1', 'u2', 'u3'], production: 'u4', soir: ['u1'] }), code('doublon'));
+    assert.throws(() => documentSemaine({ jour: '2027-01-13', rotation: ['u1', 'u2', 'u3'], production: 'u4', reaffectations: { '2027-01-20_u1': 'repos' } }), code('valeur_inconnue'));
   });
 });

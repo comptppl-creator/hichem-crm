@@ -116,3 +116,38 @@ export function planningSemaine({ jour, rotation, production, feries = [], reaff
   });
   return { du, au, jours };
 }
+
+// -- Affectation stockée (planningSemaines/{dimanche}) : partagée avec le lot 7 ---------------------------------------
+/** `doc.reaffectations` = {"AAAA-MM-JJ_uid": poste} → [{jour, uid, poste}]. */
+export function reaffectationsDe(doc) {
+  return Object.entries(doc?.reaffectations ?? {}).map(([cle, poste]) => ({ jour: cle.slice(0, 10), uid: cle.slice(11), poste }));
+}
+
+/** {equipe, poste, repos} d'une personne un jour, ou null si elle n'est pas dans le planning de la semaine. */
+export function posteDe(doc, feries, jour, uid) {
+  if (!doc) return null;
+  const change = doc.reaffectations?.[`${jour}_${uid}`];
+  if ((doc.soir ?? []).includes(uid)) {
+    const repos = motifRepos(jour, feries, 'soir');
+    return { equipe: 'soir', poste: change ?? (repos ? 'repos' : null), repos };
+  }
+  if (![...doc.rotation, doc.production].includes(uid)) return null;
+  const semaine = planningSemaine({ jour, rotation: doc.rotation, production: doc.production, feries });
+  const j = semaine.jours.find((x) => x.jour === jour);
+  return { equipe: 'jour', poste: change ?? j.affectations[uid].poste, repos: j.repos };
+}
+
+/** Document d'une semaine prêt à stocker (sans majLe / majPar), validé. */
+export function documentSemaine({ jour, rotation, production, soir = [], reaffectations = {} } = {}) {
+  exigerJour(jour);
+  const equipe = exigerEquipe(rotation, production);
+  if (new Set([...equipe, ...soir]).size !== equipe.length + soir.length) throw new ErreurMetier('doublon', { champ: 'soir' });
+  const { du, au } = bornesSemaine(jour);
+  const doc = { du, rotation: [...rotation], production, soir: [...soir], reaffectations: { ...reaffectations }, controleurUid: controleurSemaine(rotation, du) };
+  for (const r of reaffectationsDe(doc)) {
+    exigerJour(r.jour);
+    if (r.jour < du || r.jour > au || ![...equipe, ...soir].includes(r.uid)) throw new ErreurMetier('valeur_inconnue', { champ: 'reaffectation' });
+    if (!POSTES.includes(r.poste)) throw new ErreurMetier('valeur_inconnue', { champ: 'poste' });
+  }
+  return doc;
+}
