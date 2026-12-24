@@ -9,6 +9,7 @@
     "test:e2e": "firebase emulators:exec --only firestore,auth --project demo-crm \"node tests/e2e/lancer.mjs\"",
     "test:e2e:rapide": "node tests/e2e/paralleles.mjs",
     "test:rapide": "node tests/rapide.mjs",
+    "precharger": "node tools/precharger.mjs",
     "test:all": "npm test && npm run test:rules && npm run test:e2e"
   },
   "devDependencies": {

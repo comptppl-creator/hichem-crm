@@ -17,10 +17,9 @@
   <link rel="icon" href="assets/icone.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800&display=swap">
   <link rel="stylesheet" href="assets/app.css">
-  <link rel="modulepreload" href="src/ui/composants.js">
-  <link rel="modulepreload" href="src/i18n/index.js">
+  <!-- Polices et préchargement des modules : APRÈS la feuille de style, pour ne pas retarder le premier affichage. -->
+  <script async src="assets/demarrage.js"></script>
   <script type="module" src="src/ui/app.js"></script>
 </head>
 <body>

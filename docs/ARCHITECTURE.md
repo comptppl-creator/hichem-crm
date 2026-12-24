@@ -2351,3 +2351,5 @@ Lecture seule : sponsors à contrôler (écart de l'assistante, demande sans ré
 
 ### 52.3 Relais PC
 `outils/relais-assistant/` (voir son README) : répond aux demandes du §49.2 depuis le PC du dirigeant (compte assistant, `claude -p`, outils Meta / TikTok en lecture seule). Aucune donnée lisible → aucun verdict. Il ne compte pas comme écart un âge « sans limite » ni l'absence de placements cochés. Une demande confiée à un contrôleur humain (`controleur`, D58) n'est pas prise.
+
+**Démarrage sur réseau lent** : `assets/demarrage.js` charge les polices et précharge les modules du démarrage après `app.css`. Liste générée par `npm run precharger` (un test unitaire échoue si elle est périmée). Mesure : `tools/mesure-chargement.mjs`.
