@@ -51,6 +51,8 @@ const COLLECTIONS = [
   ['comptagesCaisse', '2027-01-01_16h', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   // D51/D61 : avances rendues aux clients — lues par l'équipe, l'admin et l'assistant (écriture : remboursements.test.mjs).
   ['remboursements', 'rm1', E],
+  // §52 : compteurs d'activité — l'employé lit seulement les siens (testé dans activite.test.mjs) ; admin et assistant : tout.
+  ['activiteJour', 'x_2027-01-01', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   ['propositionsAssistant', 'pa_x1', A],
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],
