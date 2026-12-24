@@ -205,7 +205,6 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
     if (!admin) taches.push(M.repos.remboursements.list({ where: [['date', '>=', debutChargementEncaisse(today)]] })
       .then((x) => { d.remboursements = x; }, () => { d.remboursements = null; }));
   }
-  if (sous === 'recus') taches.push(M.chargerClients().then((x) => { d.clients = x.clients; }));
   if (sous === 'depenses') {
     // Dépenses du mois seulement (catégories, budgets et paie ont besoin du mois entier ; pages numérotées).
     taches.push(M.repos.depenses.list({ where: [['date', '>=', bm.du], ['date', '<=', bm.au]] }).then((x) => {
@@ -363,9 +362,9 @@ function ongletMonEncaisse(R) {
 function formulaireRecu(R) {
   const { ctx, d, m } = R;
   const depuis = R.reglages?.caisses?.depuis ?? null;
-  const clients = (d.clients ?? []).filter((c) => !c.archive);
   const idDoc = nouvelId('enc');
-  const cClient = champClient({ nom: 'clientId', libelle: t('argent.recus.client'), requis: true, clients });
+  const cClient = champClient({ nom: 'clientId', libelle: t('argent.recus.client'), requis: true,
+    charger: async () => (await (await import('../data/chargements.js')).chargerClients()).clients.filter((c) => !c.archive) });
   const cMontant = champMontant('montantDzd', t('argent.recus.montant'), { requis: false, aide: t('argent.recus.montant_aide'), placeholder: '12000' });
   const cCaisse = C.champ({ nom: 'caisse', libelle: t('argent.champ.caisse'), type: 'select', requis: true, options: optionsCaisses(CAISSES) });
   const cUsd = champMontant('montantUsd', t('argent.champ.montant_usd'), { aide: t('argent.recus.usd_aide'), placeholder: '100' });

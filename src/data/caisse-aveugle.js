@@ -4,10 +4,17 @@ import { chargerCaisses } from './chargements.js';
 import { lireReglages } from './reglages.js';
 import { sessionCourante } from './session.js';
 import { lignesCaisse, ouvertureDepuisReglages } from '../core/ledger.js';
-import { theorique } from '../core/cloture-caisse.js';
+import { theorique, partagerEnCours } from '../core/cloture-caisse.js';
 import { estJour } from '../core/dates.js';
 
 const instantDe = (v) => (typeof v === 'number' ? v : (v && typeof v.toMillis === 'function' ? v.toMillis() : Date.now()));
+
+// Quota : l'accueil du dirigeant demande le calcul plusieurs fois en même temps → une seule lecture des caisses.
+let reglagesLus = null;
+const lignesDepuis = partagerEnCours(async () => {
+  const depuis = reglagesLus.caisses.depuis;
+  return lignesCaisse(await chargerCaisses(reglagesLus), { depuis });
+});
 
 /** `(jour, instant, caisse)` → solde théorique, ou null (compte non admin, pas de date de départ, lecture impossible). */
 async function calculateur() {
@@ -16,7 +23,8 @@ async function calculateur() {
     const reglages = await lireReglages();
     const depuis = reglages?.caisses?.depuis ?? null;
     if (!estJour(depuis)) return null;
-    const lignes = lignesCaisse(await chargerCaisses(reglages), { depuis });
+    reglagesLus = reglages;
+    const lignes = await lignesDepuis(depuis);
     const ouverture = ouvertureDepuisReglages(reglages.caisses);
     return (jour, instant, caisse) => (jour < depuis ? null
       : theorique({ lignes, ouvertureLiquide: ouverture[caisse], jour, instant, caisse }));

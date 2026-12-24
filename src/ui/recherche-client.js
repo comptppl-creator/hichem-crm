@@ -18,7 +18,7 @@ import { TAILLE_COMBO } from '../core/pagination.js';
 
 let compteur = 0;
 
-export function champClient({ nom = 'clientId', libelle = t('clients.champ_client'), clients = [], valeur = '', requis = true, aide } = {}) {
+export function champClient({ nom = 'clientId', libelle = t('clients.champ_client'), clients = [], valeur = '', requis = true, aide, charger } = {}) {
   const tous = (clients ?? []).filter(Boolean);
   const base = C.champ({ nom, libelle, type: 'text', requis, aide, inputmode: 'search', autocomplete: 'off',
     placeholder: t('clients.recherche_aide') });
@@ -66,6 +66,7 @@ export function champClient({ nom = 'clientId', libelle = t('clients.champ_clien
   }
 
   function rendre() {
+    if (enCharge) return;
     const r = optionsCombobox(tous, requete(), affiches);
     const idChoisi = cache.value;
     elementsOptions = r.visibles.map((c, k) => {
@@ -87,7 +88,26 @@ export function champClient({ nom = 'clientId', libelle = t('clients.champ_clien
     poserActif(actif < elementsOptions.length ? actif : -1);
   }
 
-  function ouvrir() { rendre(); }
+  // Quota : avec `charger`, la liste des clients n'est lue que lorsqu'on touche le champ (une fois).
+  let aCharger = charger ?? null;
+  let enCharge = false;                       // pas de « aucun client trouvé » pendant la lecture
+  async function remplir() {
+    const lire = aCharger;
+    aCharger = null;
+    enCharge = true;
+    etat.hidden = false;
+    etat.textContent = t('commun.chargement');
+    try {
+      for (const c of (await lire()) ?? []) if (c && !tous.some((x) => x.id === c.id)) tous.push(c);
+      enCharge = false;
+      if (racine.contains(document.activeElement)) rendre(); else etat.hidden = true;
+    } catch (e) {
+      aCharger = lire;                       // on réessaiera au prochain toucher
+      enCharge = false;
+      etat.textContent = C.messageErreur(e);
+    }
+  }
+  function ouvrir() { if (aCharger) remplir(); else if (!charger || tous.length) rendre(); }
   function fermer() {
     liste.hidden = true;
     etat.hidden = true;

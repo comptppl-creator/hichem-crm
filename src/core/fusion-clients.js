@@ -8,6 +8,7 @@
 // les clients reste identique à l'unité près (invariant testé). « Défusionner » retire l'alias (A redevient actif, rien à recalculer).
 // Argent : entiers (DA). Aucun montant USD.
 // =============================================================================
+import { creerFlux, fusionnerFlux } from './pagination-curseur.js';
 import { normaliser, telKey } from './text.js';
 import { entier } from './money.js';
 import { estJour } from './dates.js';
@@ -216,3 +217,27 @@ export function patchDefusion(a) {
 /** Clients fusionnés (pour l'écran « Fusions faites »), plus récents d'abord. */
 export const fusionsFaites = (clients) => liste(clients).filter((c) => c && idValide(c.fusionneDans))
   .sort((a, b) => entier(b.fusionneLe) - entier(a.fusionneLe) || String(a.id).localeCompare(String(b.id)));
+
+/**
+ * Tri « par solde » lu page par page : un client qui a absorbé des doublons est affiché avec le solde ADDITIONNÉ, il doit donc être
+ * rangé selon ce solde (et non le sien seul). `flux` : clients triés par soldeDzd ↓ ; `lire(id)` : une cible (quelques fiches au plus).
+ */
+export function fluxSoldeAvecFusions(flux, absorbes, lire, garder = () => true) {
+  if (!absorbes?.size) return flux;
+  const total = (c) => entier(c.soldeDzd) + (absorbes.get(c.id) ?? []).reduce((s, x) => s + entier(x.soldeDzd), 0);
+  const cibles = creerFlux(async () => {
+    const lus = (await Promise.all([...absorbes.keys()].map((id) => lire(id)))).filter((c) => c && !c.fusionneDans && garder(c));
+    return { docs: lus.sort((a, b) => total(b) - total(a)), fin: true };
+  }, { lot: Number.MAX_SAFE_INTEGER });
+  const autres = {
+    async tete() {
+      let x = await flux.tete();
+      while (x && absorbes.has(x.id)) { flux.prendre(); x = await flux.tete(); }
+      return x;
+    },
+    prendre: () => flux.prendre(),
+    get fini() { return flux.fini; },
+    get lus() { return flux.lus; },
+  };
+  return fusionnerFlux([cibles, autres], (a, b) => total(b) - total(a));
+}

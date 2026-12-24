@@ -44,3 +44,16 @@ quotidienne (minuit, heure du Pacifique).
    tout charger. Change le comportement de l'écran.
 3. **Sauvegarde** : chaque export lit toute la base ; en faire au plus une par jour.
 4. Surveiller la courbe réelle dans la console Firebase (Firestore › Utilisation) la première semaine.
+
+## Réductions du 24/12 (chiffres affichés inchangés)
+
+Vérifié au navigateur : le **nombre de lectures lancées**. Les totaux en documents sont calculés sur la mesure ci-dessus
+(1 500 clients, caisses ≈ 1 500 documents à 40 jours), pas re-mesurés.
+
+| Cas | Avant | Après |
+|---|---|---|
+| Accueil du dirigeant quand un comptage de caisse existe | caisses lues 2 fois (≈ 3 800) | 1 fois (≈ 2 300) |
+| Argent › Reçus, sans toucher le champ « Client » | 1 500 clients lus | 0 client lu (lus au premier toucher du champ) |
+
+Aussi : le tri « par solde » de la liste Clients range un client fusionné selon son solde additionné (quelques fiches lues en plus).
+Reste : le solde des caisses relit toujours tout depuis le départ.
