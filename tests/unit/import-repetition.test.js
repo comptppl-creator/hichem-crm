@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { preparerImport } from '../../src/import/index.js';
 import { soldesClients } from '../../src/core/debts.js';
 import { lignesCaisse } from '../../src/core/ledger.js';
-import { transitionOperation } from '../../src/core/operations.js';
+import { transitionOperation, effetDette } from '../../src/core/operations.js';
 
 const NOW = Date.UTC(2026, 11, 27, 10);
 const importer = (base) => preparerImport(JSON.stringify({ currentTab: 'x', ...base }), { now: NOW, uid: 'u' });
@@ -27,17 +27,26 @@ test('sponsoring « problème » importé puis relancé : les dollars sortent ; 
   assert.equal(sortiesUsdt([relance]), 0);
 });
 
-test('commande « à faire » non payée : son prix entre dans la dette ; payée : rien ne change', () => {
+test('commande « à faire » impayée : hors dette à l\'import, facturée au lancement, une seule fois', () => {
   const plan = importer({ clients: [client('c1', 1000), client('c2', 0)], todoTransactions: [
     vente('a', { status: 'pending' }), vente('b', { status: 'pending', paid: true, paidAccount: 'avance', priceDzd: 500 }),
     vente('c', { clientId: 'c2', status: 'pending', paid: true, paidAccount: 'liquide' })] });
-  const s = Object.fromEntries(plan.collections.clients.map((c) => [c.id, c.soldeDzd]));
-  assert.deepEqual(s, { c1: 5500, c2: 0 });
   const { clients, operations, ventes, encaissements } = plan.collections;
-  const recalcul = soldesClients(clients, operations, ventes, encaissements);
-  for (const c of clients) assert.equal(recalcul.get(c.id), c.soldeDzd, c.id);
+  const soldesDe = (ops) => soldesClients(clients, ops, ventes, encaissements);
+  assert.deepEqual(Object.fromEntries(clients.map((c) => [c.id, c.soldeDzd])), { c1: 1000, c2: 0 });
+  assert.deepEqual(Object.fromEntries(soldesDe(operations)), { c1: 1000, c2: 0 });
   assert.deepEqual(plan.rapport.commandesEnAttente, { nb: 2, dzd: 4500 });
-  assert.equal(plan.rapport.totaux.detteTotaleDzd, 5500);
+  assert.equal(plan.rapport.totaux.detteTotaleDzd, 1000);
+  const [a, , c] = ['a', 'b', 'c'].map((id) => operations.find((o) => o.id === id));
+  const avec = (op, neuf) => operations.map((o) => (o === op ? neuf : o));
+  assert.equal(effetDette(a, lancer(a)), 4000);
+  assert.equal(soldesDe(avec(a, lancer(a))).get('c1'), 5000);
+  assert.equal(effetDette(c, lancer(c)), 0);                           // payée d'avance en espèces : déjà réglée
+  const probleme = { ...a, statut: 'probleme' };
+  assert.equal(effetDette(a, probleme), 0);                            // jamais facturée : rien à retirer
+  assert.equal(effetDette(probleme, { statut: 'en_attente' }), 0);
+  assert.equal(effetDette(probleme, lancer(probleme)), 4000);
+  assert.equal(effetDette(lancer(a), { statut: 'probleme' }), -4000);
 });
 
 test('montant écrit en texte illisible : signalé, plus jamais 0 en silence', () => {

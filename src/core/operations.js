@@ -8,6 +8,7 @@ import { champCampagne } from './campagne-nom.js';
 import { champPageId } from './par-page.js';
 import { tachesParEmploye } from './bonuses.js';
 import { estRecapSponsorOuvert } from './sponsors-ouverts.js';
+import { compteDansDette } from './debts.js';
 
 /** Tolérance pour une date d'exécution dans le futur (horloges décalées). */
 const AVANCE_MAX_MS = 5 * 60_000;
@@ -154,9 +155,8 @@ export function effetDette(op, patch) {
   const de = op?.statut;
   const vers = patch?.statut;
   if (vers === undefined || vers === de) return 0;
-  if (vers === 'probleme') return 0 - entier(op?.prixDzd);
-  if (de === 'probleme') return entier(op?.prixDzd);
-  return 0;
+  const du = (statut) => (compteDansDette({ ...op, statut }) ? entier(op?.prixDzd) : 0);
+  return du(vers) - du(de);
 }
 
 /** Campagne de diffusion : dernierJour = début + durée − 1 (décision D3). */

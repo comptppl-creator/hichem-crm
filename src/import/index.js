@@ -322,7 +322,6 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
     let rapportPartiel;
     let studio = null;
     let corr = null;
-    let attenteParClient = {};
 
     if (format === 'N') {
       ({ collections, reglages, ouvertureCaisses, rapport: rapportPartiel, corr } = preparerN(donnees, { now, uid, corrections }));
@@ -341,7 +340,6 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
       ouvertureCaisses = ouvertureDepuisAnciennes(anciennes, now);
       const c = convertir(baseUtile, { now, uid, depuis, detteStudio });
       studio = c.studio;
-      attenteParClient = c.attenteParClient;
       collections = {};
       if (corr) {
         // « avant » : même conversion SANS exclusion (seulement si un client est exclu ; sinon les soldes d'avant sont ceux d'ici)
@@ -401,7 +399,7 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
     if (corr) rapport.corrections = rapportCorrections({ ...corr, fichier: nomFichierCorrections });
 
     return {
-      format, partiel, collections, reglages, ouvertureCaisses, rapport, studio, attenteParClient,
+      format, partiel, collections, reglages, ouvertureCaisses, rapport, studio,
       // noms et notes saisis dans le fichier de corrections : LOCAUX, jamais dans le rapport enregistré (§42)
       detailsCorrections: corr ? detailsLocaux(corrections) : null,
       // Extension : choix par défaut de « remplacer les caisses » (§10.5) et contexte d'écriture.
@@ -469,7 +467,7 @@ export function apercu(plan) {
   }
   if (r.commandesEnAttente) {
     const { nb, dzd } = r.commandesEnAttente;
-    l.push({ cle: 'commandesEnAttente', nombre: nb, libelle: `${nombreFr(nb)} commande${nb > 1 ? 's' : ''} « à faire » impayée${nb > 1 ? 's' : ''} ajoutée${nb > 1 ? 's' : ''} à la dette : ${dzdFr(dzd)}` });
+    l.push({ cle: 'commandesEnAttente', nombre: nb, libelle: `${nombreFr(nb)} commande${nb > 1 ? 's' : ''} « à faire » impayée${nb > 1 ? 's' : ''}, facturée${nb > 1 ? 's' : ''} au lancement (hors dette) : ${dzdFr(dzd)}` });
   }
   if (r.corrections) {
     const nbOk = r.corrections.lignes.filter((x) => x.statut !== 'non_appliquee').length;

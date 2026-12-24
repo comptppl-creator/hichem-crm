@@ -68,9 +68,7 @@ const arr = (x) => Math.sign(x) * Math.round(Math.abs(x)) + 0;
 
 const lu = await lire();
 console.log('\n=== Totaux après import (relus dans l’émulateur) ===');
-const enPlus = new Map();   // commandes « à faire » impayées : ajoutées à la dette par l'import
-for (const x of verite.attente.ids) if (x.impayee) enPlus.set(x.clientId, (enPlus.get(x.clientId) ?? 0) + x.prix);
-const attendu = (id) => arr(verite.unpaid.get(id)) + (enPlus.get(id) ?? 0);
+const attendu = (id) => arr(verite.unpaid.get(id)) + 0;
 const attendus = [...verite.unpaid.keys()].map(attendu);
 const soldesLus = soldesClients(lu.clients, lu.operations, lu.ventes, lu.encaissements);
 voir('clients', verite.unpaid.size, lu.clients.length);
@@ -103,7 +101,8 @@ const attente = verite.attente.ids.find((x) => x.impayee);
 let u = await usdt(); let s;
 await metier.changerStatut(attente.id, 'lance', { dateExecution: Date.now() });
 voir('commande « à faire » lancée : sortie USDT (cents)', attente.usd * 100, u - await usdt());
-voir('commande « à faire » lancée : son prix est bien dans la dette, une seule fois', attendu(attente.clientId), await solde(attente.clientId));
+voir('commande « à faire » lancée : facturée à ce moment-là', attendu(attente.clientId) + attente.prix, await solde(attente.clientId));
+voir('« Réparer les soldes » ensuite : aucun client corrigé', 0, (await metier.recalculerSoldesClients()).corriges);
 
 const pb = verite.probleme.ids[0];
 u = await usdt();
@@ -113,7 +112,25 @@ voir('sponsoring « problème » relancé : sortie USDT (cents)', arr(pb.usd * 1
 const autre = verite.attente.ids.filter((x) => x.impayee && x.clientId !== attente.clientId)[0];
 s = await solde(autre.clientId);
 await metier.supprimerOperation(autre.id);
-voir('commande « à faire » supprimée : la dette baisse de son prix', s - autre.prix, await solde(autre.clientId));
+voir('commande « à faire » supprimée avant lancement : rien à déduire', s, await solde(autre.clientId));
+
+// le même lancement par un compte « équipe » : les règles doivent accepter la dette qui naît
+const eq = await (await fetch(`http://${AU}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'equipe@test.dz', password: MDP }),
+})).json();
+const pe = await fetch(`http://${FS}/v1/projects/${PROJECT}/databases/(default)/documents/users/${eq.localId}`, {
+  method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+  body: JSON.stringify({ fields: Object.fromEntries(Object.entries({ ...profil, nom: 'Equipe fictive', role: 'equipe', membre: 'ali', email: 'equipe@test.dz' }).map(([k, v]) => [k, champ(v)])) }),
+});
+assert.ok(pe.ok);
+const troisieme = verite.attente.ids.find((x) => x.impayee && x.clientId !== attente.clientId && x.clientId !== autre.clientId);
+s = await solde(troisieme.clientId);
+await session.deconnexion();
+await session.connexion('equipe@test.dz', MDP);
+await metier.changerStatut(troisieme.id, 'lance', { dateExecution: Date.now() });
+await session.deconnexion();
+await session.connexion('admin@test.dz', MDP);
+voir('commande lancée par l’équipe : facturée aussi', s + troisieme.prix, await solde(troisieme.clientId));
 
 console.log(`\n${ecarts} écart(s).`);
 await session.deconnexion();
