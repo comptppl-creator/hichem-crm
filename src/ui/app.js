@@ -54,6 +54,7 @@ export const ROUTES = {
   'sponsor-ouvert': { module: () => import('./sponsor-ouvert.js'), menu: 'clients', titre: 'ecran.sponsor_ouvert',
     moduleId: () => import('./sponsor-ouvert.js'), titreId: 'ecran.sponsor_ouvert' },
   'alertes': { module: () => import('./alertes.js'), menu: 'aujourdhui', titre: 'ecran.alertes', sousRoutes: true },
+  'controle': { module: () => import('./controle-sponsors.js'), menu: 'aujourdhui', titre: 'ctl.titre' },
   'argent': { module: () => import('./argent.js'), menu: 'argent', titre: 'menu.argent', sousRoutes: true },
   'pub': { module: () => import('./pub.js'), menu: 'pub', titre: 'menu.pub', sousRoutes: true },
   // Tableau de bord du dirigeant (§52) : #/tableau, admin ; pas de 7e entrée de menu.
