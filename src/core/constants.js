@@ -19,7 +19,9 @@ export const TYPES_SIGNALEMENT = ['probleme', 'reclamation', 'sponsor']; // `rec
 export const TYPES_VENTE = ['studio', 'shooting', 'autre'];
 export const ROLES = ['admin', 'equipe'];
 // Rôles possibles d'un compte (users.role) : + 'assistant' (agent externe, lit/écrit seulement `alertes`, « Alertes et suivi »).
-export const ROLES_COMPTES = [...ROLES, 'assistant'];
+export const ROLES_COMPTES = [...ROLES, 'assistant', 'comptable'];   // LOT4 : comptable (lecture seule)
+/** Comptes jamais liés à un membre de l'équipe. */
+export const ROLES_SANS_MEMBRE = ['assistant', 'comptable'];
 export const LANGUES = ['fr', 'ar'];
 export const MODES_PRIMES = ['equipe', 'classique'];
 export const POSTES_EVALUATION = ['gerante', 'media_buyer', 'aucun'];   // primesEvaluees.postes

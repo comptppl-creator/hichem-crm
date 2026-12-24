@@ -3,7 +3,7 @@
 import { validerCiblage } from './ciblage.js';
 import {
   EXECUTANTS, CIBLES_SIGNALEMENT, TYPES_SIGNALEMENT, CAISSES, CAISSES_DZD, CATEGORIES, CATEGORIES_PAIE, PLATEFORMES, TYPES_VENTE,
-  ROLES_COMPTES, LANGUES, PLATEFORMES_ACHAT, RE_REFERENCE_ACHAT, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
+  ROLES_COMPTES, ROLES_SANS_MEMBRE, LANGUES, PLATEFORMES_ACHAT, RE_REFERENCE_ACHAT, MAX_DZD, MAX_USD_CENTS, TAUX_LIMITES, MODES_PRIMES, POSTES_EVALUATION, CRITERES_EVALUATION,
 } from './constants.js';
 import { estErreurMetier } from './erreurs.js';
 import { jourDe, estJour, estMois, estHeure, ajouterJours } from './dates.js';
@@ -631,7 +631,7 @@ export function validerUtilisateur(s, { creation = true } = {}) {
   enumere(c, 'role', s.role, ROLES_COMPTES);
   if (s.membre !== null && s.membre !== undefined) {
     // Le compte assistant (« Alertes et suivi ») n'est jamais lié à un membre.
-    if (s.role === 'assistant') c.err('membre', 'valeur_inconnue');
+    if (ROLES_SANS_MEMBRE.includes(s.role)) c.err('membre', 'valeur_inconnue');   // LOT4
     else enumere(c, 'membre', s.membre, EXECUTANTS);
   }
   enumere(c, 'langue', s.langue, LANGUES);

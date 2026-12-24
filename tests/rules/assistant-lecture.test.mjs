@@ -56,6 +56,7 @@ const COLLECTIONS = [
   ['propositionsAssistant', 'pa_x1', A],
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],
+  ['cloturesMois', '2026-01', A], ['cloturesMoisPrive', '2026-01', A],   // LOT4
 ];
 
 // Le contenu des documents semés n'a aucune importance pour une LECTURE : seules les règles de lecture comptent.
