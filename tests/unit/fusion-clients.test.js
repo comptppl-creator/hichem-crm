@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   construireAliases, resoudreClientId, sourcesDe, rattacher, soldesAvecFusion, replierSoldes, sommeSoldes, appliquerFusions, cleNom, clePhone,
-  detecterDoublons, validerFusion, patchFusion, patchDefusion, fusionsFaites,
+  detecterDoublons, validerFusion, patchFusion, patchDefusion, fusionsFaites, ficheUnifiee,
 } from '../../src/core/fusion-clients.js';
+import { releveClient } from '../../src/core/documents.js';
+import { creancesFinPeriode } from '../../src/core/resultat.js';
 import { soldesClients, soldeClient, resteAEncaisser, clientsARelancer } from '../../src/core/debts.js';
 import { filtrerParNom } from '../../src/core/recherche.js';
 
@@ -244,4 +246,23 @@ test('fusionnerFlux : les lignes de B et de A sont mêlées par date (récent d\
   assert.equal(f.lus.length, 7);
   const seul = flux(b);
   assert.equal(fusionnerFlux([seul]), seul, 'un seul flux : renvoyé tel quel');
+});
+
+test('fiche unifiée : le relevé de la cible contient les mouvements et remboursements du client fusionné', () => {
+  const b = { id: 'b', nom: 'Cible', soldeOuvertureDzd: 1000, soldeDzd: 1000 };
+  const a = { id: 'a', nom: 'Doublon', soldeOuvertureDzd: 500, soldeDzd: 500, archive: true, fusionneDans: 'b' };
+  const vide = { operations: [], ventes: [], encaissements: [], lignesOuvertes: [] };
+  const u = ficheUnifiee(b, [a], [vide, { ...vide, encaissements: [{ id: 'e', clientId: 'a', date: '2026-12-01', montantDzd: 2000 }] }],
+    [{ id: 'r', clientId: 'a', type: 'remboursement', date: '2026-12-02', montantDzd: 300, annuleId: null }]);
+  const releve = releveClient(u);
+  assert.equal(releve.soldeFinDzd, -200, '1000 + 500 − 2000 + 300');
+  assert.deepEqual(releve.lignes.map((l) => l.type), ['ouverture', 'encaissement', 'remboursement']);
+});
+
+test('créances à une date passée : un mouvement d’un client fusionné compte sur la fiche principale', () => {
+  const clients = appliquerFusions([
+    { id: 'b', soldeDzd: 1000 }, { id: 'a', soldeDzd: 800, archive: true, fusionneDans: 'b' },
+  ]);
+  const remboursements = [{ id: 'r', clientId: 'a', type: 'remboursement', date: '2026-12-10', montantDzd: 300 }];
+  assert.deepEqual(creancesFinPeriode({ clients, remboursements }, '2026-12-05'), { creancesDzd: 1500, nbClients: 1 });
 });

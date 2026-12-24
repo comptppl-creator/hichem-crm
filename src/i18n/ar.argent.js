@@ -251,6 +251,8 @@ export default {
   'argent.moi.periode.mois': 'هذا الشهر',
   'argent.moi.total': 'مجموع المقبوض',
   'argent.moi.liste': 'مقبوضاتي',
+  'argent.moi.rendu': 'استرجاع مدفوع',
+  'argent.moi.rendu_total': 'الاسترجاعات المخصومة: {montant}',
   'argent.moi.vide': 'لا مقبوضات في هذه الفترة.',
   'argent.moi.vide_texte': 'المس « تسجيل مبلغ مقبوض » عندما يدفع لك زبون.',
   'argent.moi.depenses_aide': 'فقط المصاريف التي سجلتها أنت.',
