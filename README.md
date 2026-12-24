@@ -114,6 +114,7 @@ npm test             # tests unitaires (logique pure)
 npm run test:rules   # règles Firestore sur l'émulateur
 npm run test:e2e     # navigateur + base sur émulateurs
 npm run test:e2e:rapide  # les mêmes e2e sur 3 émulateurs en parallèle (Linux root), environ 2 fois plus vite
+npm run test:rapide  # unitaires + seulement les tests touchés par vos modifications (--liste pour voir le choix)
 npm run test:all
 ```
 Les tests d'émulateur utilisent le projet factice `demo-crm` : aucune donnée réelle n'est touchée. Aller dans `docs/ARCHITECTURE.md` pour le schéma, les contrats de modules et les décisions.

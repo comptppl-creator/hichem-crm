@@ -22,8 +22,15 @@ const dossier = dirname(fileURLToPath(import.meta.url));
 const RACINE = join(dossier, '..', '..');
 const lire = (f) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
 // Les plus gros fichiers d'abord : les ouvriers finissent à peu près en même temps.
-const fichiers = readdirSync(dossier).filter((f) => f.endsWith('.test.mjs'))
+// E2E_FICHIERS="a.test.mjs,b.test.mjs" : seulement ceux-là (test:rapide).
+const demandes = process.env.E2E_FICHIERS?.split(',').filter(Boolean);
+const fichiers = readdirSync(dossier).filter((f) => f.endsWith('.test.mjs') && (!demandes || demandes.includes(f)))
   .sort((a, b) => statSync(join(dossier, b)).size - statSync(join(dossier, a)).size);
+
+if (!fichiers.length || (demandes && fichiers.length !== demandes.length)) {
+  console.error(`Fichiers e2e introuvables (E2E_FICHIERS=${process.env.E2E_FICHIERS ?? ''}).`);
+  process.exit(1);
+}
 
 /** Mode ouvrier (lancé SOUS les émulateurs) : réserve un fichier (mkdir atomique) puis le lance. */
 function ouvrier(sortie) {
@@ -43,7 +50,7 @@ function ouvrier(sortie) {
 /** Mode principal : un `emulators:exec` par ouvrier, puis bilan. */
 async function principal() {
   const isole = spawnSync('unshare', ['--net', 'python3', '-I', join(dossier, 'reseau-isole.py'), 'true'], { stdio: 'ignore' }).status === 0;
-  const jobs = isole ? Math.max(1, Number(process.env.E2E_JOBS) || 3) : 1;
+  const jobs = isole ? Math.min(fichiers.length, Math.max(1, Number(process.env.E2E_JOBS) || 3)) : 1;
   if (!isole) console.warn('Réseau isolé impossible (il faut Linux et root) : un seul ouvrier, pas de parallélisme.');
   const sortie = mkdtempSync(join(os.tmpdir(), 'hichem-e2e-'));
   mkdirSync(join(sortie, 'pris'));
