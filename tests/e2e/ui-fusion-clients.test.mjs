@@ -225,7 +225,7 @@ describe('Fusion de doublons clients + Nouveau client en ligne (navigateur + ém
     it(`${role} : « Rendre l'avance » d'une fiche fusionnée — plafond = somme, un remboursement par client d'origine, soldes et journal`, async () => {
       const meta = { createdAt: S.now, createdBy: S.uids.admin, updatedAt: S.now, updatedBy: S.uids.admin };
       const client = (id, nom, soldeDzd, plus = {}) => adminSet(`clients/${id}`, { nom, nomRecherche: nom.toLowerCase(), telephone: '', telKey: '', instagram: '', notes: '',
-        studio: false, archive: false, soldeOuvertureDzd: 0, soldeDzd, detteDepuis: null, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta, ...plus });
+        studio: false, archive: false, soldeOuvertureDzd: soldeDzd, soldeDzd, detteDepuis: null, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta, ...plus });
       const P = `cli_${pre}p`, A = `cli_${pre}a`, B = `cli_${pre}b`;
       await client(P, `Principal ${pre}`, -200);
       await client(A, `Absorbé ${pre} un`, -600, { archive: true, fusionneDans: P, fusionneLe: S.now });
