@@ -46,7 +46,7 @@ import {
 } from '../core/validation.js';
 import { nouveauSolde, soldeClient, soldesClients } from '../core/debts.js';
 import {
-  validerRemboursement, validerAnnulation, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde, rendusParCompte,
+  validerRemboursement, validerAnnulation, repartirAvance, documentRemboursement, documentAnnulation, idAnnulation, deltaSolde, rendusParCompte,
 } from '../core/remboursements.js';
 import { nouvelleOperation, transitionOperation, effetDette } from '../core/operations.js';
 import { construireLien } from '../core/campagnes.js';
@@ -757,6 +757,8 @@ async function avanceCalculee(clientId) {
 export async function enregistrerRemboursement(saisie) {
   const ctx = contexte();   // D61 : admin ET équipe (l'annulation, elle, reste admin seul) ; l'équipe doit écrire un motif
   const id = idChoisi(saisie?.id, 'rmb');
+  const sourcesIds = Array.isArray(saisie?.sourcesIds) ? [...new Set(saisie.sourcesIds.filter((x) => typeof x === 'string' && x && x !== saisie?.clientId))] : [];
+  if (sourcesIds.length) return enregistrerRemboursementFusion(ctx, id, saisie, sourcesIds);
   // Le solde en cache n'est pas une preuve : l'avance à rendre est recalculée à partir des écritures du client.
   const avance = saisie?.clientId ? await avanceCalculee(saisie.clientId) : 0;
   return transaction(async (tx) => {
@@ -770,6 +772,47 @@ export async function enregistrerRemboursement(saisie) {
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);
     journaliser(tx, 'remboursement.creer', 'remboursements', id, { client: client.id, montant: doc.montantDzd, caisse: doc.caisse });
+    return id;
+  });
+}
+
+/**
+ * D59 — « Rendre l'avance » sur une fiche FUSIONNÉE : l'avance disponible est la somme des avances du principal et de ses clients
+ * absorbés (`saisie.sourcesIds`, revérifiés dans la transaction : chacun doit bien être fusionné dans le principal). Le montant est
+ * réparti sur le(s) client(s) d'où vient l'avance (principal d'abord) : UN remboursement par client d'origine, chacun ≤ l'avance de
+ * ce client (compatible avec les règles Firestore, inchangées), solde de ce client remonté, une ligne de journal par remboursement.
+ * Id du 1er remboursement = `id` ; les suivants `<id>_2`, `<id>_3`… (rejouer la même saisie ne double rien).
+ */
+async function enregistrerRemboursementFusion(ctx, id, saisie, sourcesIds) {
+  // Comme pour un client seul : l'avance de chaque client est RECALCULÉE à partir de ses écritures (le solde en cache n'est pas une preuve).
+  const ordre = [saisie.clientId, ...sourcesIds.slice(0, 20)];
+  const avances = new Map(await Promise.all(ordre.map(async (cid) => [cid, await avanceCalculee(cid)])));
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('remboursements', id))).exists()) return id;
+    const principal = await lireClient(tx, saisie.clientId);
+    const sources = [];
+    for (const sid of sourcesIds.slice(0, 20)) {
+      let c = await lireClient(tx, sid);
+      sources.push(c);
+      for (let n = 0; c.fusionneDans && c.fusionneDans !== principal.id && n < 10; n += 1) c = await lireClient(tx, c.fusionneDans);   // chaîne A→B→principal
+      if (c.fusionneDans !== principal.id) throw new ErreurMetier('valeur_inconnue', { champ: 'sourcesIds' });
+    }
+    const depuis = depuisEcriture(await lireReglagesTx(tx));
+    const r = { ...saisie, date: saisie.date ?? ctx.today };
+    const composants = [principal, ...sources];
+    const { parts, resteDzd } = repartirAvance(composants.map((c) => ({ ...c, soldeDzd: -(avances.get(c.id) ?? 0) })), r.montantDzd);
+    // validation structurelle (date, caisse, motif, montant entier) sur le principal ; plafond = avance TOTALE de la fiche fusionnée
+    const erreurs = validerRemboursement(r, { client: principal, depuis, motifRequis: !ctx.s.estAdmin, plafond: false }).erreurs;
+    if (!erreurs.some((e) => e.champ === 'montantDzd') && (resteDzd > 0 || !parts.length)) erreurs.push({ champ: 'montantDzd', code: 'trop_grand' });
+    exiger({ ok: erreurs.length === 0, erreurs });
+    parts.forEach((p, i) => {
+      const client = composants.find((c) => c.id === p.id);
+      const rid = i === 0 ? id : `${id}_${i + 1}`;
+      const doc = documentRemboursement({ client, saisie: { ...r, clientId: client.id, montantDzd: p.montantDzd } });
+      tx.set(ref('remboursements', rid), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
+      appliquerSolde(tx, client, deltaSolde(doc), ctx);
+      journaliser(tx, 'remboursement.creer', 'remboursements', rid, { client: client.id, montant: doc.montantDzd, caisse: doc.caisse, fusionDans: principal.id });
+    });
     return id;
   });
 }

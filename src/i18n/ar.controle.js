@@ -1,5 +1,6 @@
 // Textes — contrôle 100 % des sponsors (lot 7).
 export default {
+  'ctl.fleche': '←',
   'ver.badge.correction': 'طُلب التصحيح',
   'ver.badge.reverifier': 'تصحيح لإعادة المراقبة',
   'ver.badge.valide': 'مقبول بعد التصحيح',

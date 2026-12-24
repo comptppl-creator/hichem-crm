@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   avanceDisponibleDzd, deltaSolde, idAnnulation, estAnnule, validerRemboursement, validerAnnulation, controleRemboursement,
   documentRemboursement, documentAnnulation, remboursementsDuClient, totalRenduDzd, CAISSES_REMBOURSEMENT, rendusParCompte,
+  avanceFusionDzd, repartirAvance,
 } from '../../src/core/remboursements.js';
 import { preparerRapport } from '../../src/core/services.js';
 import { creancesFinPeriode } from '../../src/core/resultat.js';
@@ -266,4 +267,17 @@ test('D61 contrôle interne : une alerte admin par remboursement saisi par un em
   assert.deepEqual([plan2.creations.length, plan2.majs.length, plan2.inchanges], [0, 0, 1]);
   // auteur inconnu = employé (jamais ignoré)
   assert.equal(controlerPeriode({ today: '2026-12-17', remboursements: [r] }).length, 1);
+});
+
+test('fiche fusionnée : avance = somme des avances par client (un client débiteur ne compte pas), répartition ≤ avance de chacun', () => {
+  const cs = [{ id: 'p', nom: 'Principal', soldeDzd: 500 }, { id: 'a1', nom: 'Absorbé 1', soldeDzd: -800 }, { id: 'a2', nom: 'Absorbé 2', soldeDzd: -300 }];
+  assert.equal(avanceFusionDzd(cs), 1100);
+  assert.equal(avanceFusionDzd([]), 0);
+  assert.deepEqual(repartirAvance(cs, 1000), { parts: [{ id: 'a1', nom: 'Absorbé 1', montantDzd: 800 }, { id: 'a2', nom: 'Absorbé 2', montantDzd: 200 }], resteDzd: 0 });
+  assert.deepEqual(repartirAvance(cs, 300).parts, [{ id: 'a1', nom: 'Absorbé 1', montantDzd: 300 }]);
+  assert.equal(repartirAvance(cs, 1101).resteDzd, 1, 'au-delà de la somme : un reste non nul (refus)');
+  const p = [{ id: 'p', nom: 'P', soldeDzd: -200 }, { id: 'a', nom: 'A', soldeDzd: -500 }];
+  assert.deepEqual(repartirAvance(p, 600).parts.map((x) => [x.id, x.montantDzd]), [['p', 200], ['a', 400]], 'le principal d\'abord');
+  assert.deepEqual(repartirAvance(p, 0), { parts: [], resteDzd: 0 });
+  const copie = JSON.stringify(p); repartirAvance(p, 100); assert.equal(JSON.stringify(p), copie, 'arguments non modifiés');
 });

@@ -1,5 +1,6 @@
 // Textes — contrôle 100 % des sponsors (lot 7).
 export default {
+  'ctl.fleche': '→',
   'ver.badge.correction': 'Correction demandée',
   'ver.badge.reverifier': 'Correction à revérifier',
   'ver.badge.valide': 'Validé après correction',
@@ -27,7 +28,7 @@ export default {
   'ctl.conforme': 'Conforme',
   'ctl.faux': 'Pas conforme',
   'ctl.note': 'Remarque',
-  'ctl.note_requise': 'Explique ce qui n’est pas conforme.',
+  'ctl.note_requise': 'Expliquez ce qui n’est pas conforme.',
   'ctl.consigne': 'Correction à faire',
   'ctl.enregistrer': 'Enregistrer',
   'ctl.juger': 'Résultat du contrôle',

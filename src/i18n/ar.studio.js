@@ -216,6 +216,7 @@ export default {
   'reglages.site_studio.caisse': 'صندوق عربون الموقع',
   'reglages.site_studio.caisse_aide': 'العربون المؤكد على الموقع يُسجَّل في هذا الصندوق.',
   'reglages.site_studio.equipe': 'عنوان استوديو الفريق (اختياري)',
+  'reglages.site_studio.adresseEquipe': 'رابط لوحة إدارة الموقع',
   'reglages.site_studio.equipe_aide': 'رابط https للوحة إدارة الموقع، لزر «فتح استوديو الفريق».',
   'reglages.site_studio.etat': 'حالة الاتصال',
   'reglages.site_studio.aide_domaine': 'قبل أول اتصال: في وحدة تحكم مشروع الموقع › Authentication › الإعدادات › النطاقات المصرّح بها، أضف نطاق هذا النظام؛ ويجب أن يكون حساب غوغل عضوا نشطا في فريق الموقع.',

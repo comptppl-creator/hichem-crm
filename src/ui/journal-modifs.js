@@ -37,7 +37,7 @@ function carteEntree(e, noms) {
     C.el('p', { class: 'carte-titre', text: [nomCol(e.col), e.details?.nom].filter(Boolean).join(' · ') }),
     C.el('p', { class: 'texte-discret', text: [`${formatDate(jour)} ${formatHeure(e.ts)}`, noms.get(e.uid) ?? t('journal.inconnu'),
       t(`journal.op.${e.details?.op ?? 'modification'}`)].join(' · ') }),
-    ...(e.changements ?? []).map((c) => C.el('p', { text: `${nomChamp(c.champ)} : ${valeur(c.champ, c.avant)} → ${valeur(c.champ, c.apres)}` })));
+    ...(e.changements ?? []).map((c) => C.el('p', { text: `${nomChamp(c.champ)} : ${valeur(c.champ, c.avant)} ${t('journal.fleche')} ${valeur(c.champ, c.apres)}` })));
 }
 
 export async function ecranJournal(conteneur, ctx) {

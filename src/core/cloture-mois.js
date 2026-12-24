@@ -11,6 +11,7 @@ import { estJour } from './dates.js';
 import { CATEGORIES_PAIE, STATUTS_REALISES } from './constants.js';
 import { resultatPeriode } from './resultat.js';
 import { soldesClients } from './debts.js';
+import { replierSoldes } from './fusion-clients.js';
 import { lignesCaisse, soldes } from './ledger.js';
 
 const liste = (v) => (Array.isArray(v) ? v : []);
@@ -60,7 +61,9 @@ export function totauxMois({
   const zeros = liste(clients).map((c) => ({ id: c.id, soldeOuvertureDzd: 0 }));
   const delta = soldesClients(zeros, liste(operations).filter(apres), liste(ventes).filter(apres),
     liste(encaissements).filter(apres), liste(lignesOuvertes).filter((l) => l.jour > fin), liste(remboursements).filter(apres));
-  const creancesDzd = liste(clients).reduce((s, c) => s + Math.max(0, entier(c.soldeDzd) - (delta.get(c.id) ?? 0)), 0);
+  // D59 : la dette ou l'avance d'un client fusionné compte chez sa cible, avant de ne garder que les soldes positifs.
+  const aLaFin = new Map(liste(clients).map((c) => [c.id, entier(c.soldeDzd) - (delta.get(c.id) ?? 0)]));
+  const creancesDzd = [...replierSoldes(aLaFin, clients).values()].reduce((s, v) => s + Math.max(0, v), 0);
 
   const rembourseDzd = somme(rmb.filter((r) => r.type === 'remboursement'), 'montantDzd');
   const annuleRembourseDzd = somme(rmb.filter((r) => r.type === 'annulation'), 'montantDzd');
@@ -129,6 +132,8 @@ export function contrepassation(col, original, { date, motif } = {}) {
   const doc = { date, note, inverseDe: original.id };
   for (const k of champs.copie) doc[k] = original[k] ?? (k === 'clientNom' || k === 'fournisseur' || k === 'libelle' ? '' : null);
   for (const k of champs.oppose) doc[k] = 0 - entier(original[k]);
+  // D45 : l'inverse reste sur la page de l'original, sinon la page resterait « payée ».
+  if (col === 'encaissements' && original.pageId !== undefined) doc.pageId = original.pageId;
   if (col === 'achatsUsd') {
     for (const k of ['plateforme', 'reference']) if (original[k] !== undefined) doc[k] = original[k];
   }

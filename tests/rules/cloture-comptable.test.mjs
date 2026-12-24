@@ -314,3 +314,16 @@ test('lecture des clôtures : équipe et anonyme refusés ; partie privée : adm
   await ko(lire(COMPTA, `cloturesMoisPrive/${M}`));
   await effacerClotures();
 });
+
+test('écriture inverse — encaissement affecté à une page : même page, obligatoirement', async () => {
+  await effacerClotures();
+  const id = nid('o');
+  const orig = { ...F.encaissement(U.admin, { date: DANS_M }), pageId: 'facebook:123' };
+  await seed(`encaissements/${id}`, orig);
+  await verrouiller();
+  const inv = inverse(orig, id, ['montantDzd', 'montantUsdCents']);
+  const { pageId, ...sansPage } = inv;
+  await ko(creer(U.admin, `encaissements/inv_${id}`, sansPage));
+  await ko(creer(U.admin, `encaissements/inv_${id}`, { ...inv, pageId: 'facebook:999' }));
+  await ok(creer(U.admin, `encaissements/inv_${id}`, inv));
+});

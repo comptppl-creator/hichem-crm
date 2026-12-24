@@ -6,3 +6,7 @@ node_modules
 # Fichiers de corrections d'import LOCAUX (vrais noms de clients) : jamais committés (D49, §42)
 /corrections*.json
 /*.corrections.json
+
+# Sauvegardes du CRM (données réelles : clients, argent) : jamais committées, le dépôt est PUBLIC
+hichem-crm-sauvegarde-*.json
+cle*.json

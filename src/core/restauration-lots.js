@@ -9,7 +9,10 @@ const SIGNEES = { planningSemaines: { heure: true, auteur: true }, planningFerie
 
 export function ecrituresRestauration(sauvegarde) {
   if (sauvegarde?.format !== 'hichem-crm') throw new ErreurMetier('valeur_inconnue', { champ: 'format' });
-  return COLLECTIONS_RESTAURABLES.flatMap((col) => (sauvegarde.collections?.[col] ?? []).map(({ id, ...champs }) => {
+  return COLLECTIONS_RESTAURABLES.flatMap((col) => (sauvegarde.collections?.[col] ?? []).map((entree) => {
+    const { id, ...reste } = entree ?? {};
+    // Deux formes acceptées : { id, ...champs } (ancienne) et { id, data } (sauvegarde du lot 3).
+    const champs = reste.data && typeof reste.data === 'object' && Object.keys(reste).length === 1 ? reste.data : reste;
     if (typeof id !== 'string' || !id || id.includes('/')) throw new ErreurMetier('requis', { champ: 'id', col });
     const { heure = false, auteur = false } = SIGNEES[col] ?? {};
     const data = { ...champs };
