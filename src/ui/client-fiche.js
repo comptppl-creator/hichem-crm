@@ -341,7 +341,7 @@ export async function afficher(conteneur, ctx) {
     try { offresRef = (await (await import('../data/repo.js')).repos.offres.list({ limit: 200 })) ?? []; } catch { offresRef = []; }
     const { blocAntiFautes } = await import('./anti-fautes.js');
     const af = blocAntiFautes({
-      offres: offresRef, tolerancePct: ctx.reglages?.antiFautes?.tolerancePct,
+      offres: offresRef, estAdmin: ctx.estAdmin, tolerancePct: ctx.reglages?.antiFautes?.tolerancePct,
       lire: () => ({ ...lire({ prix: cPrix.lire(), budget: cBudget.lire(), duree: cDuree.lire() }), taux: Number.isFinite(op.tauxAchat) ? op.tauxAchat : null }),
       appliquer: (o) => {
         cPrix.ecrire(String(o.prixDzd)); cBudget.ecrire(String(o.budgetUsdCents / 100).replace('.', ',')); cDuree.ecrire(String(o.dureeJours));

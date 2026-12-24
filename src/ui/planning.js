@@ -23,7 +23,7 @@ function vueJours(semaine, feries, du, nom) {
       const motif = p.poste === 'repos' && p.repos;
       const poste = motif ? tl(`repos.${p.repos}`) : p.poste ? tl(`poste.${p.poste}`) : '—';
       const details = [p.equipe === 'soir' ? tl('sem.soir_court') : null, !motif && p.repos ? tl(`repos.${p.repos}`) : null,
-        changes.has(`${jour}_${uid}`) ? tl('sem.reaffecte') : null].filter(Boolean).join(', ');
+        changes.has(`${jour}_${uid}`) ? tl('sem.reaffecte') : null].filter(Boolean).join(tl('commun.virgule'));
       return C.el('p', { text: `${nom(uid)} : ${poste}${details ? ` (${details})` : ''}` });
     }) }));
 }
@@ -65,7 +65,7 @@ function formulaireReaffectation(D, du, semaine, nom, recharger) {
 function formulaireFeries(D, feries, recharger) {
   const date = C.champ({ nom: 'ferie-date', libelle: tl('ferie.date'), type: 'date' });
   date.input.id = 'ferie-date';
-  const soir = select('ferie-travaille', tl('ferie.titre'), [{ valeur: 'soir', libelle: tl('ferie.soir') }, { valeur: 'jour', libelle: tl('ferie.jour') }]);
+  const soir = select('ferie-travaille', tl('ferie.qui'), [{ valeur: 'soir', libelle: tl('ferie.soir') }, { valeur: 'jour', libelle: tl('ferie.jour') }]);
   const lignes = [...feries].sort((a, b) => a.jour.localeCompare(b.jour)).map((f) => C.el('div', { class: 'pile' },
     C.el('p', { text: [formatDate(f.jour), ...f.travaille.map((e) => tl(`ferie.${e}`))].join(' · ') }),
     C.bouton({ libelle: tl('ferie.retirer'), variante: 'discret', plein: true, id: `ferie-retirer-${f.jour}`, onClick: async () => {

@@ -3,12 +3,12 @@
 // lecture : équipe, admin, assistant (lot 29).
 import { test } from 'node:test';
 import { serverTimestamp, getDocs, collection, query, where } from 'firebase/firestore';
-import { env, U, ok, ko, seed, creer, modifier, lire, supprimer, nid, db, doc, setDoc, TODAY, NOW, jourDe, sans } from './helpers.mjs';
+import { PROFILS, env, U, ok, ko, seed, creer, modifier, lire, supprimer, nid, db, doc, setDoc, TODAY, NOW, jourDe, sans } from './helpers.mjs';
 
 await env();
 const H24 = 86_400_000;
 const nouvelle = (uid, over = {}) => ({
-  uid, nom: 'Douaa', clientId: 'cli_relance', clientNom: 'Client Relance', type: 'paiement', montantDzd: 30000, jour: TODAY,
+  uid, nom: PROFILS[uid]?.nom ?? 'Douaa', clientId: 'cli_relance', clientNom: 'Client Relance', type: 'paiement', montantDzd: 30000, jour: TODAY,
   issue: '', promesse: '', note: '', creeLe: serverTimestamp(), issueLe: null, ...over,
 });
 const stockee = (uid, over = {}) => nouvelle(uid, { creeLe: NOW - 3 * H24, jour: jourDe(NOW - 3 * H24), ...over });
