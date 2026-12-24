@@ -77,4 +77,36 @@ export default {
   'tuto.valider_propositions.ouvrir': 'المس «للمصادقة».',
   'tuto.valider_propositions.liste': 'لكل اقتراح زر «قبول» وزر «رفض».',
   'tuto.valider_propositions.actualiser': 'المس هنا لإعادة تحميل القائمة.',
+
+  'tuto.controle_sponsors.titre': 'مراقبة الإعلانات',
+  'tuto.controle_sponsors.resume': 'التحقق من كل إعلان ممول تم إطلاقه.',
+  'tuto.controle_sponsors.ouvrir': 'المس «مراقبة الإعلانات».',
+  'tuto.controle_sponsors.ecran': 'كل إعلان تم إطلاقه يراقبه شخص غير الذي أطلقه.',
+  'tuto.controle_sponsors.carte': 'في البطاقة: الحالة وما هو منتظر. الأزرار لإعطاء النتيجة أو الإبلاغ عن التصحيح.',
+
+  'tuto.rembourser_avance.titre': 'إرجاع السلفة',
+  'tuto.rembourser_avance.resume': 'إرجاع المبلغ الزائد للزبون.',
+  'tuto.rembourser_avance.clients': 'المس «الزبائن».',
+  'tuto.rembourser_avance.client': 'افتح بطاقة زبون عنده سلفة.',
+  'tuto.rembourser_avance.rendre': 'هذا الزر يُرجع السلفة: المبلغ والصندوق والتاريخ.',
+
+  'tuto.doublons.titre': 'دمج المكرَّرين',
+  'tuto.doublons.resume': 'جمع بطاقتين لنفس الزبون.',
+  'tuto.doublons.clients': 'المس «الزبائن».',
+  'tuto.doublons.ouvrir': 'المس «المكرَّرون».',
+  'tuto.doublons.groupe': 'اختر البطاقة المحتفظ بها ثم المس «دمج». لا يُحذف شيء.',
+  'tuto.doublons.faites': 'عمليات الدمج المنجزة: يمكنك إلغاء الدمج في أي وقت.',
+
+  'tuto.journal.titre': 'سجل التعديلات',
+  'tuto.journal.resume': 'من غيّر مبلغا أو حالة، ومتى.',
+  'tuto.journal.reglages': 'المس «الإعدادات».',
+  'tuto.journal.ouvrir': 'المس «سجل التعديلات».',
+  'tuto.journal.filtres': 'اختر الفترة أو الشخص أو النوع.',
+  'tuto.journal.liste': 'كل سطر يبيّن القيمة قبل وبعد. لا يمكن تعديل شيء هنا.',
+
+  'tuto.objectifs.titre': 'أهداف الأسبوع',
+  'tuto.objectifs.resume': 'متابعة الأهداف من الأحد إلى السبت.',
+  'tuto.objectifs.presentation': 'الأهداف من الأحد إلى السبت. التقدم يُحسب تلقائيا.',
+  'tuto.objectifs.carte': 'هنا: ما تم إنجازه وما تبقى.',
+  'tuto.objectifs.regler': 'للمدير: «ضبط الأهداف»، لكل شخص أو للفريق كله.',
 };

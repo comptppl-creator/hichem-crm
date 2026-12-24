@@ -22,3 +22,6 @@ Ces deux champs et la création automatique sont du lot « création auto » ; s
 
 ## Limite
 Les règles imposent contrôleur ≠ exécutant, pas « le contrôleur de la semaine » (calculé par l'application).
+
+## Aide intégrée (24/12)
+Ajouts à la fin de `src/core/tuto.js` (5 visites), `src/i18n/{fr,ar}.tuto.js`, `{fr,ar}.faq.js` (9 questions) et 1 test dans `tests/e2e/ui-tuto.test.mjs`. Aucune règle modifiée.
