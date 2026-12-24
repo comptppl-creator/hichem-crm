@@ -29,6 +29,7 @@ import { validerClient } from '../core/validation.js';
 import { nomsProches } from '../core/saisie-rapide.js';
 import { creerPaginateur, creerFlux, pagesMemoire } from '../core/pagination-curseur.js';
 import { listeCurseur } from './pagination.js';
+import { appliquerFusions } from '../core/fusion-clients.js';
 import {
   modaleSaisie, badgeSolde, libelleTranche, tonTranche, relancerClient, lienFiche, lienRenouveler,
 } from './clients-commun.js';
@@ -289,7 +290,10 @@ export async function afficher(conteneur, ctx) {
     C.vider(zoneControles).append(filtres, ...(etat.filtre === 'renouveler' || etat.filtre === 'ouverts' ? [] : [C.el('div', { class: 'filtres-deux' }, tri.el, arch.el)]));
   }
 
-  function ligne(c) {
+  function ligne(brut) {
+    // D59 : les lignes lues page par page sont brutes ; une fiche principale affiche le solde cumulé, comme sur sa fiche
+    const absorbes = brut.fusionnes ? null : etat.absorbes?.get(brut.id);
+    const c = absorbes ? appliquerFusions([brut, ...absorbes])[0] : brut;
     const s = entier(c.soldeDzd);
     const detail = [
       c.fusionneDans ? t('fusion.archive_badge') : (c.archive ? t('clients.archive_badge') : null),
@@ -302,7 +306,7 @@ export async function afficher(conteneur, ctx) {
       lien: lienFiche(c.id), badge: badgeSolde(c),
       action: c.archive ? { libelle: t('clients.reactiver'), onClick: () => reactiver(c) } : undefined,
     });
-    ajouterStats(l, c.id);
+    ajouterStats(l, c.id, c.fusionnes ?? []);
     return l;
   }
 
@@ -310,12 +314,12 @@ export async function afficher(conteneur, ctx) {
    * Lot 16 : « Dépensé · sponsors · réclamations » sous le nom, calculé par le serveur (count()/sum()) seulement pour
    * les lignes affichées, une fois par client et par visite de l'écran (aucune opération téléchargée).
    */
-  function ajouterStats(ligneEl, clientId) {
+  function ajouterStats(ligneEl, clientId, sourcesIds) {
     if (!etat.ch?.statsClientServeur) return;
     const zone = C.el('span', { class: 'ligne-stats', data: { stats: clientId } });
     ligneEl.querySelector('.ligne-textes')?.append(zone);
     let p = etat.stats.get(clientId);
-    if (!p) { p = etat.ch.statsClientServeur(clientId).catch(() => null); etat.stats.set(clientId, p); }
+    if (!p) { p = etat.ch.statsClientServeur(clientId, sourcesIds).catch(() => null); etat.stats.set(clientId, p); }
     p.then((st) => {
       if (!st) { zone.remove(); return; }
       zone.textContent = t('clients.stats_ligne', { montant: C.isoler(formatDzd(st.totalDzd)), n: st.nbSponsors, r: st.nbReclamations });
@@ -399,6 +403,7 @@ export async function afficher(conteneur, ctx) {
         if (filtre === 'dettes') relance = sectionARelancer(source);
       } else {
         const tri = etat.tri ?? 'nom';
+        etat.absorbes = await etat.ch.chargerAbsorbes();
         paginateur = creerPaginateur({ flux: etat.ch.fluxClients({ studio: filtre === 'studio', tri, archives: etat.archives }) });
         total = await etat.ch.compterClients({ studio: filtre === 'studio', archives: etat.archives });
         resume = t('clients.resume', { n: total });

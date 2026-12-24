@@ -187,6 +187,20 @@ export async function chargerFicheClient(clientId) {
 }
 
 /**
+ * D59 — Pour la liste Clients lue page par page : Map idCible → clients fusionnés en elle. Seuls les clients fusionnés sont lus
+ * (`fusionneDans > ''`, index automatique d'un champ). Jamais bloquant : Map vide si la lecture échoue.
+ */
+export async function chargerAbsorbes() {
+  try {
+    const lus = await repos.clients.list({ where: [['fusionneDans', '>', '']] });
+    const parId = new Map(lus.map((c) => [c.id, c]));
+    const r = new Map();
+    for (const [src, cible] of construireAliases(lus)) r.set(cible, [...(r.get(cible) ?? []), parId.get(src)]);
+    return r;
+  } catch { return new Map(); }
+}
+
+/**
  * D59 — Identifiants des clients fusionnés DANS `clientId` (directement ou en chaîne), lus par `fusionneDans ==` (index automatique d'un champ).
  * Jamais bloquant : [] si la lecture échoue.
  */
@@ -277,7 +291,12 @@ export function fluxClient(col, clientId, { du = null, ...options } = {}) {
  * (core/etat-fin.requetesStatsClient), aucun document lu. Index (clientId, statut) pour la somme.
  * Lève l'erreur traduite (l'écran affiche « — ») ; un refus de lecture des réclamations compte 0.
  */
-export async function statsClientServeur(clientId) {
+export async function statsClientServeur(clientId, sourcesIds = []) {
+  // D59 : les 3 chiffres d'une fiche fusionnée additionnent ceux des clients absorbés
+  if (sourcesIds.length) {
+    const r = await Promise.all([clientId, ...sourcesIds].map((id) => statsClientServeur(id)));
+    return r.reduce((t, x) => ({ totalDzd: t.totalDzd + x.totalDzd, nbSponsors: t.nbSponsors + x.nbSponsors, nbReclamations: t.nbReclamations + x.nbReclamations }));
+  }
   const q = requetesStatsClient(clientId);
   const lire = (r) => totaux(r.collection, r.where, { sommes: r.sommes });
   const [operations, realises, reclamations] = await Promise.all([

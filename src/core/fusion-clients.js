@@ -80,6 +80,7 @@ export function ficheUnifiee(client, sources, fiches, remboursements = []) {
     client: { ...client, soldeOuvertureDzd: [client, ...liste(sources)].reduce((t, c) => t + entier(c.soldeOuvertureDzd), 0) },
     operations: reunir('operations'), ventes: reunir('ventes'), encaissements: reunir('encaissements'),
     lignesOuvertes: reunir('lignesOuvertes'), remboursements: rattacher(remboursements, alias),
+    sponsorsOuverts: reunir('sponsorsOuverts'), lignesSo: reunir('lignesSo'),        // onglet « Par page »
   };
 }
 

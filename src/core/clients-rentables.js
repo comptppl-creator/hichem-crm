@@ -8,6 +8,7 @@ import { STATUTS_REALISES } from './constants.js';
 import { normaliser } from './text.js';
 import { filtrerParNom } from './recherche.js';
 import { rentabiliteParGroupe } from './resultat.js';
+import { construireAliases, rattacher } from './fusion-clients.js';
 
 export const SEUIL_MARGE_DEFAUT = 10;
 export const PERIODES_RENTABLES = ['30', '90', '365', 'tout'];
@@ -64,9 +65,12 @@ const parNom = (a, b) => String(a.nom ?? '\uffff').localeCompare(String(b.nom ??
  * Classement des clients par bénéfice (CA − coût) sur la période, du plus rentable au moins rentable.
  * @param {{operations?:object[], lignes?:object[], clients?:object[], du?:string|null, au?:string|null, seuilPct?:number, inclureSansVente?:boolean}} p
  */
-export function classementClients({ operations = [], lignes = [], clients = [], du = null, au = null, seuilPct, inclureSansVente = false } = {}) {
+export function classementClients({ operations = [], ventes = [], lignes = [], clients = [], du = null, au = null, seuilPct, inclureSansVente = false } = {}) {
   const seuil = seuilValide(seuilPct);
-  const ops = liste(operations);
+  // D59 : les sponsorings d'un client fusionné comptent sur la fiche principale
+  const alias = construireAliases(clients);
+  const ops = rattacher(operations, alias);
+  lignes = rattacher(lignes, alias);
   const noms = nomsClients(clients, ops, lignes);
   const acc = new Map();
   for (const g of rentabiliteParGroupe(ops.filter((o) => o && typeof o === 'object'), du, au, 'clientId')) {
@@ -76,6 +80,14 @@ export function classementClients({ operations = [], lignes = [], clients = [], 
     const k = l.clientId ?? null;
     const a = acc.get(k) ?? { nb: 0, ca: 0, cout: 0 };
     a.nb += 1; a.ca += entier(l.caDzd); a.cout += entier(l.coutDzd);
+    acc.set(k, a);
+  }
+  // Lot 4 : un sponsoring d'un mois clos contre-passé = vente négative ; le CA est annulé à sa date (le coût, réel, reste).
+  for (const v of rattacher(ventes, alias)) {
+    if (!v || v.inverseCol !== 'operations' || !estJour(v.date) || !dansPeriode(v.date, du ?? null, au ?? null)) continue;
+    const k = v.clientId ?? null;
+    const a = acc.get(k) ?? { nb: 0, ca: 0, cout: 0 };
+    a.ca += entier(v.prixDzd);
     acc.set(k, a);
   }
   const rows = [...acc.entries()].map(([id, a]) => ligneClient(id, id === null ? null : (noms.get(id) ?? null), a.nb, a.ca, a.cout, seuil));
@@ -118,7 +130,9 @@ export function totauxClassement(rows) {
 /** Ventes (opérations réalisées + lignes génériques) dont la marge est sous le seuil ; la pire d'abord. */
 export function ventesMargeFaible({ operations = [], lignes = [], clients = [], du = null, au = null, seuilPct } = {}) {
   const seuil = seuilValide(seuilPct);
-  const ops = liste(operations);
+  const alias = construireAliases(clients);
+  const ops = rattacher(operations, alias);
+  lignes = rattacher(lignes, alias);
   const noms = nomsClients(clients, ops, lignes);
   const toutes = [
     ...ops.filter((o) => realisee(o, du, au)).map((o) => ({
