@@ -23,7 +23,7 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
-import { entier, formatDzd, formatUsd, lireDzd } from '../core/money.js';
+import { entier, formatDzd, formatUsd, formatVariationDzd, lireDzd } from '../core/money.js';
 import { estVivant, estRecapSponsorOuvert } from '../core/sponsors-ouverts.js';
 import { estJour } from '../core/dates.js';
 import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE, STATUTS } from '../core/constants.js';
@@ -86,6 +86,7 @@ export async function afficher(conteneur, ctx) {
   let ongletActif = 'resume';
   const depuis = () => ctx.reglages?.caisses?.depuis ?? null;
   const montant = (n) => C.isoler(formatDzd(n));
+  const variation = (n) => C.isoler(formatVariationDzd(n));
   /** Comptes pub (D44) : lus UNE fois avec l'en-tête de la fiche, index construit une seule fois par chargement. */
   const indexPub = () => { if (!d._indexPub) d._indexPub = indexComptesPub(d.comptesPub); return d._indexPub; };
 
@@ -705,7 +706,7 @@ export async function afficher(conteneur, ctx) {
           id: `fpa-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
           // D45 : la page (ou « Non affecté ») est dans le détail ; toucher la ligne ouvre « Affecter à une page » (aucun montant ne bouge)
           detail: [formatDate(e.date), e.note || null, avecPages ? nomPageAffiche(d.client, e.pageId, t('page.non_affecte')) : null].filter(Boolean).join(' · '),
-          badge: C.badge(`−${montant(entier(e.montantDzd))}`, 'bon'),
+          badge: C.badge(variation(-entier(e.montantDzd)), 'bon'),
           onClick: avecPages ? () => affecterPaiement(e) : undefined,
           action: { libelle: t('doc.bouton_recu'), onClick: () => ouvrirDocumentRecu('encaissement', e.id) },
         }),
@@ -888,7 +889,7 @@ export async function afficher(conteneur, ctx) {
       const date = l.date ? formatDate(l.date) : '';
       if (l.type === 'ouverture') {
         return C.ligneCliquable({ id: 'h-ouverture', titre: t('fiche.h_ouverture'), detail: detailSolde,
-          badge: C.badge(l.debitDzd ? `+${montant(l.debitDzd)}` : `−${montant(l.creditDzd)}`, l.debitDzd ? 'alerte' : 'bon') });
+          badge: C.badge(variation(l.debitDzd ? l.debitDzd : -l.creditDzd), l.debitDzd ? 'alerte' : 'bon') });
       }
       if (l.type === 'operation') {
         const op = x;
@@ -927,7 +928,7 @@ export async function afficher(conteneur, ctx) {
           id: `h-${r.id}`, titre: t(l.type === 'remboursement' ? 'rb.h_titre' : 'rb.h_annule_titre', { caisse: t(`caisse.${r.caisse}`) }),
           ton: l.type === 'remboursement' ? 'alerte' : 'neutre',
           detail: [date, l.libelle || null, annule ? t('rb.h_annule_badge') : null, detailSolde].filter(Boolean).join(' · '),
-          badge: C.badge(l.debitDzd ? `+${montant(l.debitDzd)}` : `−${montant(l.creditDzd)}`, l.debitDzd ? 'alerte' : 'bon'),
+          badge: C.badge(variation(l.debitDzd ? l.debitDzd : -l.creditDzd), l.debitDzd ? 'alerte' : 'bon'),
           action: ctx.estAdmin && l.type === 'remboursement' && !annule
             ? { libelle: t('rb.annuler'), onClick: () => annulerUnRemboursement(ctx, { remboursement: r, apres: apres }) } : undefined,
         });
@@ -935,7 +936,7 @@ export async function afficher(conteneur, ctx) {
       const e = x;
       return C.ligneCliquable({
         id: `h-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
-        detail: [date, l.libelle || null, detailSolde].filter(Boolean).join(' · '), badge: C.badge(`−${montant(l.creditDzd)}`, 'bon'),
+        detail: [date, l.libelle || null, detailSolde].filter(Boolean).join(' · '), badge: C.badge(variation(-l.creditDzd), 'bon'),
         action: ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerEncaissement(e) } : undefined,
       });
     };

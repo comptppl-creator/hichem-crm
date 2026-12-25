@@ -159,7 +159,7 @@ export default {
   'erreur.transition_interdite': 'Ce changement n’est pas possible maintenant.',
   'erreur.date_execution_requise': 'Indiquez la date et l’heure du lancement.',
   'erreur.date_future': 'Cette date est dans le futur.',
-  'erreur.date_verrouillee': 'Cette date est avant le dernier comptage des caisses.',
+  'erreur.date_verrouillee': 'Date verrouillée : elle est avant le dernier comptage des caisses, ou dans un mois clôturé.',
   'erreur.taux_invalide': 'Taux impossible.',
   'erreur.client_introuvable': 'Client introuvable.',
   'erreur.operation_introuvable': 'Sponsoring introuvable.',

@@ -92,7 +92,7 @@ async function ficheClient(client) {
     ...operations.flat().sort(recentDAbord),
   ];
   return {
-    id: c.id, nom: vue.nom, soldeDzd: vue.soldeDzd, detteDepuis: vue.detteDepuis, promesse: vue.promesse, siteWeb: vue.siteWeb,
+    id: c.id, nom: vue.nom, telephone: vue.telephone, soldeDzd: vue.soldeDzd, detteDepuis: vue.detteDepuis, promesse: vue.promesse, siteWeb: vue.siteWeb,
     pages: vue.pages, sponsors,
     paiements: paiements.flat().sort(recentDAbord).map(({ date, montantDzd, caisse }) => ({ date, montantDzd, caisse })),
   };

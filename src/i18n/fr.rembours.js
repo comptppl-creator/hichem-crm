@@ -48,6 +48,7 @@ export default {
   'bp.recu_bouton': 'Reçu',
   'bp.recu_titre': 'Reçu de paiement de salaire',
   'bp.recu_total': 'Somme reçue',
+  'bp.recu_lettres': 'Montant versé en lettres : {texte}.',
   'bp.recu_texte': 'Je soussigné(e) {nom} reconnais avoir reçu la somme indiquée ci-dessus.',
   'argent.livre.type.RMB': 'Avance rendue',
   'rb.motif_equipe': 'Motif',
