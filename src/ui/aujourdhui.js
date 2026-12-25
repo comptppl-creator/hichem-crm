@@ -92,6 +92,8 @@ export async function afficher(conteneur, ctx) {
       const ligneStudio = alertes ? tacheStudio(alertesStudio({ today, ...alertes })) : null;
       if (ligneStudio) taches.push(ligneStudio);
       // (Node.append écrirait « null » : on filtre les sections absentes.)
+      // PC : deux colonnes (assets/app.css) ; sur téléphone ces enveloppes sont transparentes (display: contents).
+      const colonne = (classe, ...x) => C.el('div', { class: `jour-col ${classe}` }, ...x.filter(Boolean));
       C.vider(conteneur).append(...[
         entete(ctx, charger),
         boutonNouveau(),
@@ -99,19 +101,21 @@ export async function afficher(conteneur, ctx) {
         ctx.estAdmin ? C.lienBouton({ libelle: t('dirigeant.bouton'), lien: '#/tableau', variante: 'secondaire', plein: true, id: 'btn-tableau' }) : null,
         C.lienBouton({ libelle: t('ctl.bouton'), lien: '#/controle', variante: 'secondaire', plein: true, id: 'btn-controle' }),
         sectionChiffres(ctx, chiffres),
-        sectionCloture(ctx, cloture, { recharger: charger }),
-        sectionObjectifs(ctx, objectifs, { recharger: charger }),
-        sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
-          bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
-        // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée ») et liens.
-        ctx.estAdmin ? null : blocFicheDuJour(ctx),
-        liensOrganisation({ admin: ctx.estAdmin }),
-        // FIN lots 9, 10
-        ctx.estAdmin ? carteFinDeJournee(ctx) : null,
-        carteEcartsCaisse(ctx, cloture),
-        ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d, { ctx, recharger: charger }) : null,
-        sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
-        sectionDetails(ctx, chiffres, d, now),
+        colonne('jour-col-a',
+          sectionCloture(ctx, cloture, { recharger: charger }),
+          sectionObjectifs(ctx, objectifs, { recharger: charger }),
+          sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
+            bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
+          // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée ») et liens.
+          ctx.estAdmin ? null : blocFicheDuJour(ctx),
+          liensOrganisation({ admin: ctx.estAdmin }),
+          // FIN lots 9, 10
+          ctx.estAdmin ? carteFinDeJournee(ctx) : null,
+          carteEcartsCaisse(ctx, cloture)),
+        colonne('jour-col-b',
+          ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d, { ctx, recharger: charger }) : null,
+          sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
+          sectionDetails(ctx, chiffres, d, now)),
       ].filter(Boolean));
     } catch (e) {
       if (!actif) return;

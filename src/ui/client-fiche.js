@@ -1031,7 +1031,10 @@ export async function afficher(conteneur, ctx) {
         retour: '#/clients',
         sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
       }),
-      banniereFusion, chiffre, blocStats(vivantsSo.length), ecart, ...actions, carteOuverts, onglets, ...ordre.map((k) => panneaux[k]), details,
+      banniereFusion,
+      // PC : résumé et actions à gauche, onglets à droite ; sur téléphone ces enveloppes sont transparentes (display: contents).
+      C.el('div', { class: 'fiche-resume' }, ...[chiffre, blocStats(vivantsSo.length), ecart, ...actions, carteOuverts].filter(Boolean)),
+      C.el('div', { class: 'fiche-detail' }, ...[onglets, ...ordre.map((k) => panneaux[k]), details].filter(Boolean)),
     ].filter(Boolean));
     choisir(sections[ongletActif] ? ongletActif : 'resume');
     suivi.demarrerAuto();

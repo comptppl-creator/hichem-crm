@@ -123,3 +123,4 @@ npm run test:all
 Les tests d'émulateur utilisent le projet factice `demo-crm` : aucune donnée réelle n'est touchée. Aller dans `docs/ARCHITECTURE.md` pour le schéma, les contrats de modules et les décisions.
 
 Arborescence : `src/core` (logique pure), `src/data` (Firestore), `src/import` (ancien CRM), `src/ui` (écrans), `src/i18n` (français, arabe partiel).
+- [x] Mise en page PC (≥ 1024 px, deux colonnes dès 1200 px) : accueil, clients, fiche, nouveau sponsoring, argent, pub, équipe et réglages utilisent la largeur ; téléphone inchangé, ordre clavier gardé, arabe (RTL) ; aucune lecture, aucun calcul ni droit changé (`firestore.rules` et `firestore.indexes.json` inchangés)
