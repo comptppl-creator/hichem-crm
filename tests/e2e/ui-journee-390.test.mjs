@@ -20,6 +20,7 @@ describe('Journée à 390 px (navigateur + émulateurs)', { skip: SAUTER, timeou
   it('Argent : aucun bouton d’en-tête vide', async () => {
     const o = await ouvrir('admin@test.dz', '#/argent', 'Argent');
     for (const id of ['lien-suivi-paiements', 'lien-suivi-frais', 'lien-cloture']) {
+      await o.page.locator(`#${id} .btn-libelle`).waitFor();   // sans attente, la mesure vaut null si la machine est chargée
       const l = await o.page.locator(`#${id} .btn-libelle`).boundingBox();
       assert.ok(l.width > 20, `${id} : libellé invisible`);
     }
