@@ -11,7 +11,7 @@ export default {
   'fete.son_couper': 'كتم الصوت',
   'fete.son_activer': 'تشغيل الصوت',
   'fete.badges_titre': 'شاراتي',
-  'fete.badges_aide': 'تظهر لك وحدك، على هذا الجهاز.',
+  'fete.badges_aide': 'لا يراها أحد غيركم. ترافق حسابكم على كل أجهزتكم.',
   'fete.badge_a_gagner': 'لم تُكسب بعد',
   'fete.badge_gagne': 'مكتسبة',
   'fete.badge.premiere-tache': 'الخطوة الأولى',

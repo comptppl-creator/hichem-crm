@@ -1,8 +1,8 @@
 // =============================================================================
 // src/core/fete.js — Gamification : QUOI fêter et quels badges (logique pure : ni DOM, ni réseau, ni horloge).
 //
-// L'état est celui d'UNE personne sur UN appareil (gardé par ui/fete.js dans localStorage) : aucune lecture ni
-// écriture Firestore, aucun score montré, aucun classement, aucun montant.
+// L'état est celui d'UNE personne (gardé par ui/fete.js dans localStorage ; seuls les badges gagnés sont aussi
+// gardés au compte, data/badges.js) : aucun score montré, aucun classement, aucun montant.
 //
 //   noter(etat, evenement, jour) → { etat, niveau: null|'tache'|'jour'|'semaine', badges: [ids nouveaux], objectifs: [types] }
 //     evenements : {type:'tache', cle, genre?: 'lancer'|'verifier'|'relance'}
@@ -24,6 +24,18 @@ export function prenom(nom) {
 
 const objet = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const textes = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+
+/** Union des badges du compte et de l'appareil (le jour du compte l'emporte) ; `aEcrire` : le compte en ignore au moins un. */
+export function fusionnerBadges(distants, locaux) {
+  const jour = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v);
+  const badges = {};
+  let aEcrire = false;
+  for (const id of BADGES) {
+    if (jour(objet(distants)[id])) badges[id] = distants[id];
+    else if (jour(objet(locaux)[id])) { badges[id] = locaux[id]; aEcrire = true; }
+  }
+  return { badges, aEcrire };
+}
 
 /** Copie saine d'un état lu (absent ou abîmé → état neuf) ; les compteurs du jour repartent à zéro le lendemain. */
 export function etatDuJour(brut, jour) {

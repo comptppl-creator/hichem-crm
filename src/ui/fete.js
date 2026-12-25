@@ -6,7 +6,7 @@
 //
 // Rien ne bloque la saisie : le voile laisse passer les clics, seule la petite carte les reçoit ; elle se ferme seule,
 // au bouton « Fermer » ou avec Échap. Mouvement réduit : carte fixe, sans animation. État : localStorage, par compte.
-// Aucune lecture ni écriture Firestore.
+// Les badges gagnés suivent le compte (data/badges.js) : une lecture par jour et par appareil ; hors ligne, rien ne change.
 // =============================================================================
 import * as C from './composants.js';
 import { t, sens } from '../i18n/index.js';
@@ -17,7 +17,9 @@ import { dessinerBadge } from './fete-badges.js';
 
 const CLE = 'hichem.fete.';
 const RANG = { tache: 1, jour: 2, semaine: 3 };
+const CLE_SYNC = 'hichem.fete.sync.';
 const memoire = new Map(); // repli quand localStorage est indisponible
+let file = Promise.resolve(); // les synchronisations des badges se suivent
 let enCours = null;
 let attente = null;
 
@@ -39,6 +41,26 @@ function ecrire(uid, etat) {
   try { globalThis.localStorage.setItem(CLE + uid, JSON.stringify(etat)); } catch { /* plein ou interdit : la mémoire suffit */ }
 }
 
+function dejaSynchronise(uid, jour) {
+  try { return globalThis.localStorage.getItem(CLE_SYNC + uid) === jour; } catch { return false; }
+}
+
+// Arrière-plan, jamais bloquant : au premier accueil du jour, puis à chaque nouveau badge (`force`).
+function synchroniser(ctx, { force = false } = {}) {
+  const uid = ctx.session.uid;
+  file = file.then(async () => {
+    const jour = ctx.today();
+    if (!force && dejaSynchronise(uid, jour)) return;
+    const { synchroniserBadges } = await import('../data/badges.js');
+    const distants = await synchroniserBadges(uid, etatDuJour(lire(uid), jour).badges);
+    const etat = etatDuJour(lire(uid), jour); // relu : une fête a pu avoir lieu entre-temps
+    etat.badges = { ...etat.badges, ...distants };
+    ecrire(uid, etat);
+    rafraichirCarte(uid, etat);
+    try { globalThis.localStorage.setItem(CLE_SYNC + uid, jour); } catch { /* on relira plus tard */ }
+  }).catch((e) => console.warn('fete badges', e));
+}
+
 export function feter(ctx, evenement) {
   try {
     const uid = ctx.session?.uid;
@@ -46,6 +68,7 @@ export function feter(ctx, evenement) {
     const r = noter(lire(uid), evenement, ctx.today());
     ecrire(uid, r.etat);
     rafraichirCarte(uid, r.etat);
+    if (r.badges.length) synchroniser(ctx, { force: true });
     if (r.niveau) montrer({ niveau: r.niveau, badge: r.badges.at(-1) ?? null, objectifs: r.objectifs, prenom: prenom(ctx.session.nom) });
   } catch (e) {
     console.warn('fete', e);
@@ -151,6 +174,7 @@ export function carteBadges(ctx) {
   try {
     const uid = ctx.session?.uid;
     if (!uid) return null;
+    synchroniser(ctx);
     const bloc = C.blocDetails(t('fete.badges_titre'), [
       C.el('p', { class: 'texte-discret', text: t('fete.badges_aide') }),
       C.el('ul', { class: 'fete-grille', id: 'fete-grille', data: { uid } }, ...grille(etatDuJour(lire(uid), ctx.today()))),

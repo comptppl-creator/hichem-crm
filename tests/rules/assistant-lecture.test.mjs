@@ -73,7 +73,8 @@ const COLLECTIONS = [
 test('couverture : chaque collection de firestore.rules est testée (aucune collection oubliée)', () => {
   const regles = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
   const dansRegles = [...regles.matchAll(/^\s{4}match \/([A-Za-z]+)\/\{/gm)].map((m) => m[1]).filter((c) => c !== 'databases');
-  const testees = new Set([...COLLECTIONS.map(([c]) => c), 'alertes']);
+  // badges : lisible par son seul titulaire, pas même par l'assistant (testé dans badges.test.mjs).
+  const testees = new Set([...COLLECTIONS.map(([c]) => c), 'alertes', 'badges']);
   const manquantes = dansRegles.filter((c) => !testees.has(c));
   const en_trop = [...testees].filter((c) => !dansRegles.includes(c));
   if (manquantes.length || en_trop.length) throw new Error(`manquantes : ${manquantes} ; en trop : ${en_trop}`);

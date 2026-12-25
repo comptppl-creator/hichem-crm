@@ -2487,14 +2487,14 @@ Unit `controle-sponsor.test.js` (9 : états et 5 points, contrôleur à la créa
 
 ## 58. Gamification : « Bravooo <prénom> ! », effets, sons et badges
 
-Demande du dirigeant. **Aucune lecture ni écriture Firestore en plus, aucun calcul ni règle modifiés.**
+Demande du dirigeant. Aucun calcul modifié. Une seule règle ajoutée : la collection `badges` (décision du chef de projet, pour que les badges suivent le compte).
 
 - Déclencheurs (accueil) : tâche marquée « Fait » (fin de journée), relance ou issue notée depuis « Mon tableau du jour », lancer / vérifier / clôturer depuis « À faire » ; **journée bouclée** (toutes les tâches « Fait », ou tableau vidé après y avoir travaillé) ; **objectif de la semaine** atteint (calculé avec ce que l'accueil lit déjà).
 - Hors de l'accueil aussi (même carte discrète, `feter` après l'écriture réussie) : sponsoring créé, encaissement et vente, dépense de sponsor ouvert confirmée, client créé, relance, vérification, service envoyé, réclamation ou problème résolu, ligne de fiche du jour, rendez-vous / shooting avancé, clôture de caisse, paiement pub, propositions validées. Ni réglages, ni annulations, ni suppressions.
 - « Tester les sons » : `#/sons` (`ui/sons.js`), lien dans « Mes badges ».
 - Logique pure : `core/fete.js`. Affichage : `ui/fete.js` + `ui/fete-effets.js`, `ui/fete-sons.js` (Web Audio, aucun fichier son), `ui/fete-badges.js` (SVG), `assets/fete.css`.
 - Une tâche n'est fêtée qu'une fois par jour. Rien ne bloque la saisie ; fermeture seule, par bouton ou Échap ; bouton couper le son ; `prefers-reduced-motion` : carte fixe.
-- **Confidentialité** : aucun score, courbe, classement ni montant. « Mes badges » ne montre que les badges du compte, **gardés sur l'appareil** (`localStorage`) : ils ne suivent pas la personne d'un appareil à l'autre.
+- **Confidentialité** : aucun score, courbe, classement ni montant. « Mes badges » ne montre que les badges du compte, gardés sur l'appareil (`localStorage`) et **au compte** (`badges/{uid}` : lu et écrit par son seul titulaire, pas même par l'admin ni l'assistante ; ni retrait ni suppression). Coût : une lecture par jour et par appareil, une écriture par nouveau badge. ⚠ Hors sauvegarde (l'admin ne peut pas la lire) ; vidée par la remise à zéro, puis recréée depuis les appareils qui les ont encore.
 
 ## 59. Détecteur d'anomalies : les erreurs de l'application remontent à l'admin
 

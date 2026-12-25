@@ -11,7 +11,7 @@ export default {
   'fete.son_couper': 'Couper le son',
   'fete.son_activer': 'Activer le son',
   'fete.badges_titre': 'Mes badges',
-  'fete.badges_aide': 'Visibles par vous seulement, sur cet appareil.',
+  'fete.badges_aide': 'Visibles par vous seulement. Ils suivent votre compte sur tous vos appareils.',
   'fete.badge_a_gagner': 'À gagner',
   'fete.badge_gagne': 'Gagné',
   'fete.badge.premiere-tache': 'Premier pas',

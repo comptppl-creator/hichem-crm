@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { COLLECTIONS_SAUVEGARDE, construireSauvegarde } from '../../src/core/sauvegarde.js';
+import { COLLECTIONS_SAUVEGARDE, COLLECTIONS_HORS_SAUVEGARDE, construireSauvegarde } from '../../src/core/sauvegarde.js';
 
 /** Timestamp Firestore factice (même forme que le SDK). */
 const ts = (seconds, nanoseconds) => ({ seconds, nanoseconds, toMillis: () => seconds * 1000 + Math.floor(nanoseconds / 1e6) });
@@ -11,7 +11,7 @@ test('la sauvegarde couvre exactement les collections de firestore.rules', () =>
   const regles = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
   const dansRegles = [...regles.matchAll(/^\s*match \/([A-Za-z0-9]+)\/\{/gm)].map((m) => m[1]).filter((n) => n !== 'databases');
   assert.ok(dansRegles.includes('remboursements'));
-  assert.deepEqual([...COLLECTIONS_SAUVEGARDE].sort(), [...new Set(dansRegles)].sort());
+  assert.deepEqual([...COLLECTIONS_SAUVEGARDE, ...COLLECTIONS_HORS_SAUVEGARDE].sort(), [...new Set(dansRegles)].sort());
 });
 
 test('les règles n’ont pas de sous-collection (la sauvegarde ne les lirait pas)', () => {

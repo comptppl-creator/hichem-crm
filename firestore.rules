@@ -2447,6 +2447,30 @@ service cloud.firestore {
       allow update: if estAssistant() && suiviDiscussion(anc(), nouv());
       allow delete: if false;
     }
+    // Badges de gamification (§58) : UN document par compte, lu et écrit par son seul titulaire actif. Que des badges gagnés
+    // (liste fermée → jour) ; un badge gagné ne se retire ni ne se redate ; jamais de suppression. Aucun score.
+    function BADGES() {
+      return ['premiere-tache', 'cinq-du-jour', 'journee-bouclee', 'semaine-reussie', 'lanceur', 'verificateur', 'relanceur'];
+    }
+    function jourAbsentOuValide(b, k) { return !(k in b) || estJour(b[k]); }
+    function badgesValides(b) {
+      return b is map && b.keys().hasOnly(BADGES())
+             && jourAbsentOuValide(b, 'premiere-tache') && jourAbsentOuValide(b, 'cinq-du-jour')
+             && jourAbsentOuValide(b, 'journee-bouclee') && jourAbsentOuValide(b, 'semaine-reussie')
+             && jourAbsentOuValide(b, 'lanceur') && jourAbsentOuValide(b, 'verificateur') && jourAbsentOuValide(b, 'relanceur');
+    }
+    function badgesDoc(d) {
+      return d.keys().hasAll(['badges', 'majLe']) && d.keys().hasOnly(['badges', 'majLe'])
+             && badgesValides(d.badges) && d.majLe == request.time;
+    }
+    match /badges/{uid} {
+      allow get: if actif() && request.auth.uid == uid;
+      allow create: if actif() && request.auth.uid == uid && badgesDoc(nouv());
+      allow update: if actif() && request.auth.uid == uid && badgesDoc(nouv())
+                    && nouv().badges.diff(anc().badges).removedKeys().size() == 0
+                    && nouv().badges.diff(anc().badges).changedKeys().size() == 0;
+      allow delete: if false;
+    }
 
     // Tout le reste est interdit.
     match /{document=**} {
