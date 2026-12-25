@@ -24,11 +24,13 @@ async function sponsor(type = 'operation') {
       createdAt: NOW, createdBy: U.admin, updatedAt: NOW, updatedBy: U.admin,
     });
   }
-  return { cid, sid, type };
+  // Budget et date de début : ceux du sponsor (les règles les comparent).
+  const sp = type === 'operation' ? { budget: 5000, debut: F.operationLancee(U.admin).jourExecution } : { budget: 1000, debut: TODAY };
+  return { cid, sid, type, ...sp };
 }
 const demande = (s, uid, over = {}) => Object.fromEntries(Object.entries({
   sponsorId: s.sid, type: s.type, clientId: s.cid, clientNom: 'Client Test', plateforme: 'meta', compteId: 'act_1', pageId: 'facebook:p1',
-  budgetCrmUsdCents: 5000, dateDebut: TODAY, dateFin: null, ciblageAttendu: CIB, etat: 'en_attente', demandePar: uid, demandeLe: Date.now(), source: 'crm', ...over,
+  budgetCrmUsdCents: s.budget, dateDebut: s.debut, dateFin: null, ciblageAttendu: CIB, etat: 'en_attente', demandePar: uid, demandeLe: Date.now(), source: 'crm', controleur: 'assistant', executant: uid, ...over,
 }).filter(([, v]) => v !== undefined));
 const chemin = (sid, k = 1) => `demandesVerification/${k === 1 ? `ver_${sid}` : `ver_${sid}_${k}`}`;
 const sansCle = (o, ...ks) => { const x = { ...o }; for (const k of ks) delete x[k]; return x; };
@@ -42,7 +44,7 @@ test('création : équipe et admin actifs, pour un sponsoring et pour un sponsor
     await ok(creer(uid, chemin(s.sid), demande(s, uid)));
   }
   const s = await sponsor();
-  await ok(creer(U.ryma, chemin(s.sid), demande(s, U.ryma, { compteId: undefined, pageId: undefined, budgetCrmUsdCents: undefined, dateFin: '2026-12-31', plateforme: 'tiktok' })));
+  await ok(creer(U.ryma, chemin(s.sid), demande(s, U.ryma, { compteId: undefined, pageId: undefined, plateforme: 'tiktok' })));
 });
 test('création refusée : assistant, anonyme, sans profil, comptes désactivés', async () => {
   const s = await sponsor();
@@ -55,7 +57,7 @@ test('création refusée : demandePar d\'un autre, état ≠ en_attente, champs 
   for (const extra of [{ verdict: 'ok' }, { verifiePar: U.douaa }, { verifieLe: Date.now() }, { criteres: CRIT_OK }, { note: 'x' }, { priseEnChargeLe: Date.now() }, { inconnu: 1 }]) {
     await ko(creer(U.douaa, chemin(s.sid), demande(s, U.douaa, extra)));
   }
-  for (const k of ['sponsorId', 'type', 'clientId', 'clientNom', 'plateforme', 'dateDebut', 'dateFin', 'ciblageAttendu', 'etat', 'demandePar', 'demandeLe', 'source']) {
+  for (const k of ['sponsorId', 'type', 'clientId', 'clientNom', 'plateforme', 'dateDebut', 'dateFin', 'ciblageAttendu', 'etat', 'demandePar', 'demandeLe', 'source', 'controleur', 'executant']) {
     await ko(creer(U.douaa, chemin(s.sid), sansCle(demande(s, U.douaa), k)));
   }
 });
@@ -81,7 +83,7 @@ test('anti-doublon : la demande ACTIVE n\'est jamais écrasée ; la suivante n\'
   await ko(creer(U.ryma, chemin(s.sid), demande(s, U.ryma)));                   // un collègue non plus
   await ko(creer(U.douaa, chemin(s.sid, 2), demande(s, U.douaa)));             // _2 refusée tant que la 1re n'a pas de verdict
   for (const etat of ['en_cours']) { await modifier(U.assistant, chemin(s.sid), { etat, priseEnChargeLe: Date.now() }); await ko(creer(U.douaa, chemin(s.sid, 2), demande(s, U.douaa))); }
-  await ok(modifier(U.assistant, chemin(s.sid), patchVerdict(U.assistant)));
+  await ok(modifier(U.assistant, chemin(s.sid), patchVerdict(U.assistant, { etat: 'verifie', verdict: 'ok', criteres: CRIT_OK })));
   await ko(creer(U.douaa, chemin(s.sid, 3), demande(s, U.douaa)));             // numéro sauté
   await ok(creer(U.douaa, chemin(s.sid, 2), demande(s, U.douaa)));             // après verdict : OK
   await ko(creer(U.douaa, chemin(s.sid, 3), demande(s, U.douaa)));             // _2 est active
@@ -90,17 +92,16 @@ test('anti-doublon : la demande ACTIVE n\'est jamais écrasée ; la suivante n\'
   await ko(creer(U.douaa, `demandesVerification/ver_${s.sid}_x`, demande(s, U.douaa)));
 });
 
-test('D58 : controleur / executant FACULTATIFS (la demande manuelle d\'avant reste valide) ; "assistant" ou uid humain ≠ exécutant', async () => {
+test('D58 : controleur et executant obligatoires (sans eux l\'entrée échappait au contrôle) ; "assistant" ou uid humain ≠ exécutant', async () => {
   const s = await sponsor();
-  await ok(creer(U.douaa, chemin(s.sid), demande(s, U.douaa, { controleur: 'assistant', executant: U.douaa })));      // création automatique
+  await ok(creer(U.douaa, chemin(s.sid), demande(s, U.douaa)));                                          // création automatique
   const s2 = await sponsor();
-  await ok(creer(U.douaa, chemin(s2.sid), demande(s2, U.douaa)));                                                       // sans les 2 champs
-  const s3 = await sponsor();
-  await ok(creer(U.douaa, chemin(s3.sid), demande(s3, U.douaa, { controleur: U.ryma, executant: U.douaa })));           // humain ≠ exécutant
-  const s4 = await sponsor();
-  await ok(creer(U.douaa, chemin(s4.sid), demande(s4, U.douaa, { controleur: U.ryma })));                              // exécutant absent
+  await ko(creer(U.douaa, chemin(s2.sid), demande(s2, U.douaa, { controleur: undefined, executant: undefined })));
+  await ko(creer(U.douaa, chemin(s2.sid), demande(s2, U.douaa, { controleur: undefined })));
+  await ko(creer(U.douaa, chemin(s2.sid), demande(s2, U.douaa, { executant: undefined })));
+  await ok(creer(U.douaa, chemin(s2.sid), demande(s2, U.douaa, { controleur: U.ryma })));                // humain ≠ exécutant
   const s5 = await sponsor();
-  await ok(creer(U.admin, chemin(s5.sid), demande(s5, U.admin, { controleur: 'assistant', executant: U.admin })));
+  await ok(creer(U.admin, chemin(s5.sid), demande(s5, U.admin)));
 });
 test('D58 : contrôleur humain = exécutant refusé ; champs vides, trop longs ou non texte refusés', async () => {
   const s = await sponsor();
@@ -119,7 +120,8 @@ test('D58 : controleur / executant ne se modifient jamais après coup (champs fi
 });
 
 // ---------------------------------------------------------------- mise à jour
-async function active(uid = U.douaa) { const s = await sponsor(); const d = demande(s, uid); await seed(chemin(s.sid), d); return { s, d, p: chemin(s.sid) }; }
+// Entrées d'avant le lot 7 (sans contrôleur) : la réponse D57 reste celle testée ci-dessous.
+async function active(uid = U.douaa) { const s = await sponsor(); const d = demande(s, uid, { controleur: undefined, executant: undefined }); await seed(chemin(s.sid), d); return { s, d, p: chemin(s.sid) }; }
 
 test('mise à jour : seul le compte assistant actif répond ; employé, admin, désactivé, anonyme : refusé', async () => {
   const { p } = await active();

@@ -1616,7 +1616,7 @@ service cloud.firestore {
           : exists(cheminSo(d.sponsorId)) && get(cheminSo(d.sponsorId)).data.clientId == d.clientId;
     }
     // D58 : `controleur` ('assistant' par défaut, ou l'uid d'un contrôleur humain) et `executant` (uid de l'auteur du lancement) sont
-    // FACULTATIFS (la demande manuelle d'avant reste valide) ; un contrôleur humain ne peut jamais être l'exécutant.
+    // OBLIGATOIRES à la création (sans eux l'entrée échappait au contrôle) ; les anciennes entrées sans eux restent lisibles.
     // Lot 7 : `executant` = le compte qui écrit. Un contrôleur humain est un compte actif, ni l'exécutant, ni celui qui a saisi
     // ou lancé le sponsor (sinon un complice créait l'entrée à son nom et le lanceur approuvait son propre lancement).
     function verControleurHumain(c, d) {
@@ -1627,12 +1627,12 @@ service cloud.firestore {
           && (sp.get('executePar', null) == null || u.get('membre', '') != sp.executePar);
     }
     function verControle(d) {
-      return (!d.keys().hasAny(['executant']) || d.executant == request.auth.uid)
-          && (!d.keys().hasAny(['controleur']) || (texteRequis(d.controleur, 128)
-              && (d.controleur == 'assistant' || (d.controleur != d.get('executant', '') && verControleurHumain(d.controleur, d)))));
+      return d.executant == request.auth.uid
+          && texteRequis(d.controleur, 128)
+          && (d.controleur == 'assistant' || (d.controleur != d.executant && verControleurHumain(d.controleur, d)));
     }
     // Budget et dates copiés DU SPONSOR (pas saisis librement) : sinon le contrôleur compare à une valeur choisie par l'exécutant.
-    // Vaut pour les entrées contrôlées : le budget y est obligatoire quand le sponsor en a un.
+    // Le budget est obligatoire quand le sponsor en a un.
     function verBudgetConforme(d, attendu) {
       return d.keys().hasAny(['budgetCrmUsdCents']) ? d.budgetCrmUsdCents == attendu : attendu == null;
     }
@@ -1654,7 +1654,7 @@ service cloud.firestore {
     }
     function verCreation(id, d) {
       return d.keys().hasOnly(CHAMPS_VER_OBLIG().concat(['compteId', 'pageId', 'budgetCrmUsdCents', 'controleur', 'executant']))
-          && d.keys().hasAll(CHAMPS_VER_OBLIG())
+          && d.keys().hasAll(CHAMPS_VER_OBLIG().concat(['controleur', 'executant']))
           && d.sponsorId is string && d.sponsorId.matches('^[A-Za-z0-9_.:-]{1,100}$')
           && d.type in ['operation', 'sponsorOuvert']
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80)
@@ -1668,7 +1668,7 @@ service cloud.firestore {
           && d.demandePar == request.auth.uid && ms(d.demandeLe)
           && verIdValide(id, d.sponsorId)
           && verSponsorLie(d)
-          && (!d.keys().hasAny(['controleur']) || verConforme(d));   // l'app pose toujours `controleur`
+          && verConforme(d);
     }
     function verCriteresValides(c, etat) {
       return c is map && c.keys().hasOnly(['budget', 'dates', 'ciblage']) && c.keys().hasAll(['budget', 'dates', 'ciblage'])
