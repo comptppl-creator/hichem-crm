@@ -28,10 +28,17 @@ function compteurs(titre, entrees, prefixe, id) {
 }
 
 /** Libellé d'un écran de la matrice : clé de menu traduite, ou « Menu › sous-écran ». */
-function libelleEcran(cle) {
+// Sous-écrans : leur titre traduit, jamais le nom technique de la route.
+const TITRES_SOUS = {
+  'equipe/rh': 'rh.titre', 'equipe/evaluation': 'equipe.eval.titre', 'reglages/utilisateurs': 'reglages.users.titre', 'reglages/import': 'import.titre',
+  'alertes/supervision': 'supervision.titre', 'alertes/a-valider': 'avalider.titre', 'argent/ajustement': 'argent.ajustement.titre',
+  'argent/dollars': 'argent.onglet.dollars', 'argent/dollars-achat': 'argent.onglet.dollars', 'argent/caisses': 'argent.onglet.caisses',
+  'argent/resultat': 'argent.onglet.resultat',
+};
+export function libelleEcran(cle) {
   const [a, b] = String(cle).split('/');
   const base = a === 'alertes' ? t('ecran.alertes') : t(`menu.${a}`);
-  return b ? `${base} › ${b}` : base;
+  return b ? `${base} › ${t(TITRES_SOUS[cle] ?? (a === 'equipe' ? `equipe.${b}.titre` : `reglages.${b}.titre`))}` : base;
 }
 
 export async function afficher(conteneur, ctx) {
