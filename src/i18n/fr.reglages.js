@@ -227,6 +227,13 @@ export default {
   'import.relancer_aide': 'Relancer ne crée aucun doublon et ne touche jamais ce qui a été saisi, modifié ou supprimé dans le CRM. Les caisses ne sont pas touchées.',
   'import.rapport.conserves': 'Gardés tels quels (modifiés ou supprimés dans le CRM)',
   'import.rapport.retenus': 'Non importés, à vérifier à la main',
+  'import.restes.titre': 'Effacées dans l’ancien CRM, encore ici ({n})',
+  'import.restes.aide': 'Ces lignes viennent d’un import précédent et ne sont plus dans ce fichier. Vérifiez qu’il est complet et récent avant de les supprimer.',
+  'import.restes.supprimer': 'Supprimer ces lignes ({n})',
+  'import.restes.confirmer': 'Supprimer {n} ligne(s) de ce CRM ? Les soldes des clients seront corrigés.',
+  'import.restes.fait': '{n} ligne(s) supprimée(s), {refuses} refusée(s).',
+  'import.restes.modifiee': 'modifiée dans ce CRM : à vérifier à la main',
+  'import.restes.erreur': 'Impossible de chercher les lignes effacées dans l’ancien CRM. Relancez l’import.',
   'import.telecharger_rapport': 'Télécharger le rapport',
   'import.telecharger_erreurs': 'Télécharger le rapport d’erreurs',
   'import.autre_fichier': 'Choisir un autre fichier',
@@ -462,7 +469,9 @@ export default {
   'import.coll.auditAssistant': 'Historique des validations',
   'import.coll.paieAssistant': 'Paie (vue assistant)',
   'import.coll.activiteJour': 'Activité du jour',
+  'import.coll.anomalies': 'Anomalies détectées',
   'import.coll.cloturesMois': 'Clôtures mensuelles',
   'import.coll.cloturesMoisPrive': 'Clôtures mensuelles (détail privé)',
   // --- LOT 3 : fin ---
+  'import.coll.discussions': 'Questions à l’assistante',
 };

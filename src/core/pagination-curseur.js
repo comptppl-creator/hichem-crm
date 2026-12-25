@@ -180,9 +180,15 @@ export function lecteurAvecRepli(serveur, toutLire, { trier = (l) => l, estIndex
 }
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-/** Plus récent d'abord : date ('AAAA-MM-JJ') décroissante, puis createdAt décroissant, puis id décroissant. */
+// Ligne ou document qui DIMINUE la dette (paiement, annulation de remboursement).
+const estCredit = (x) => Number(x?.creditDzd) > 0 || (Number(x?.montantDzd) > 0 && !!x?.caisse && x?.type !== 'remboursement');
+/**
+ * Plus récent d'abord : date ('AAAA-MM-JJ') décroissante, puis createdAt décroissant ; à égalité (saisie avec paiement : même
+ * instant) le paiement est le plus récent, donc la dette précède (sinon le solde après la ligne est faux) ; puis id décroissant.
+ */
 export function comparerRecentsDabord(a, b) {
   return cmp(String(b?.date ?? ''), String(a?.date ?? ''))
     || (Number(b?.createdAt) || 0) - (Number(a?.createdAt) || 0)
+    || estCredit(b) - estCredit(a)
     || cmp(String(b?.id ?? ''), String(a?.id ?? ''));
 }

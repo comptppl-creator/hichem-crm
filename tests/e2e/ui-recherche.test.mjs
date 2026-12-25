@@ -60,6 +60,7 @@ describe('Recherche de client et sélection multiple (navigateur + émulateurs)'
     assert.equal(await page.locator('#form-recu select[name="clientId"], #form-recu [name="clientId_recherche"]').count(), 0, 'plus de double champ');
     assert.equal(await zone.locator('input:visible').count(), 1, 'un seul champ visible');
     await rech.focus();
+    await options(zone).nth(3).waitFor();                     // liste lue au premier toucher du champ (quota)
     assert.equal(await rech.getAttribute('aria-expanded'), 'true');
     assert.equal(await options(zone).count(), 4, '4 clients (moins de 7 : pas de « Voir plus »)');
     await rech.fill('eleo');                                  // sans accent ni majuscule

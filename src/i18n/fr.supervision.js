@@ -36,4 +36,11 @@ export default {
   'supervision.reserve': 'Réservé à l’admin',
   'supervision.refuse': 'Refusé',
   'supervision.pas_de_crm': 'Aucun écran du CRM.',
+  "supervision.anomalies": "Anomalies détectées",
+  "supervision.anomalies_resume": "Erreurs de l'application vues sur les téléphones : {h24} ces dernières 24 h, {j7} sur 7 jours.",
+  "supervision.anomalies_vide": "Aucune anomalie détectée.",
+  "supervision.anomalies_illisible": "Les anomalies n'ont pas pu être lues pour l'instant.",
+  "supervision.anomalie_page": "écran « {page} »",
+  "supervision.anomalie_js": "Erreur",
+  "supervision.anomalie_promesse": "Action ratée",
 };

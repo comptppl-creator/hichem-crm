@@ -20,3 +20,11 @@ export function flux({ outil = 'mcp__m__ads_get_ad_entities', outilEnErreur = fa
   l.push({ type: 'result', subtype: erreur ? 'error_during_execution' : 'success', is_error: erreur, structured_output: sortie });
   return l.map((x) => JSON.stringify(x)).join('\n') + '\n';
 }
+/** Imite la sortie de claude pour la discussion (sans schéma : la réponse est dans `result`). */
+export function fluxDiscussion({ reponse = 'Il y a 4 sponsors actifs.', tools = [], mcp = [], outil = null, erreur = false, sansInit = false } = {}) {
+  const l = sansInit ? [] : [{ type: 'system', subtype: 'init', tools, mcp_servers: mcp }];
+  if (outil) l.push({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: outil, input: {} }] } });
+  l.push({ type: 'assistant', message: { content: [{ type: 'text', text: reponse }] } });
+  l.push({ type: 'result', subtype: erreur ? 'error_during_execution' : 'success', is_error: erreur, result: reponse });
+  return l.map((x) => JSON.stringify(x)).join('\n') + '\n';
+}

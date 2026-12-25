@@ -12,6 +12,7 @@ import { listePaginee } from './pagination.js';
 import { jourDe } from '../core/dates.js';
 import { ROLES_COMPTES } from '../core/constants.js';
 import { STATUTS_ALERTE, NIVEAUX_ALERTE, alertesAutomatiques, statutNormalise } from '../core/alertes.js';
+import { resumeAnomalies } from '../core/anomalies.js';
 import {
   santeAlertes, fraicheurAssistant, dernierControle, matriceRoles, seuilAssistant, validerSeuil, SEUIL_MIN_HEURES, SEUIL_MAX_HEURES,
 } from '../core/supervision.js';
@@ -27,10 +28,17 @@ function compteurs(titre, entrees, prefixe, id) {
 }
 
 /** Libellé d'un écran de la matrice : clé de menu traduite, ou « Menu › sous-écran ». */
-function libelleEcran(cle) {
+// Sous-écrans : leur titre traduit, jamais le nom technique de la route.
+const TITRES_SOUS = {
+  'equipe/rh': 'rh.titre', 'equipe/evaluation': 'equipe.eval.titre', 'reglages/utilisateurs': 'reglages.users.titre', 'reglages/import': 'import.titre',
+  'alertes/supervision': 'supervision.titre', 'alertes/a-valider': 'avalider.titre', 'argent/ajustement': 'argent.ajustement.titre',
+  'argent/dollars': 'argent.onglet.dollars', 'argent/dollars-achat': 'argent.onglet.dollars', 'argent/caisses': 'argent.onglet.caisses',
+  'argent/resultat': 'argent.onglet.resultat',
+};
+export function libelleEcran(cle) {
   const [a, b] = String(cle).split('/');
   const base = a === 'alertes' ? t('ecran.alertes') : t(`menu.${a}`);
-  return b ? `${base} › ${b}` : base;
+  return b ? `${base} › ${t(TITRES_SOUS[cle] ?? (a === 'equipe' ? `equipe.${b}.titre` : `reglages.${b}.titre`))}` : base;
 }
 
 export async function afficher(conteneur, ctx) {
@@ -54,7 +62,7 @@ export async function afficher(conteneur, ctx) {
       const fraicheur = fraicheurAssistant(d.assistant, { now: ctx.now(), seuilHeures: seuilAssistant(d.controle) });
       const { MENU, SOUS_ROUTES_ADMIN } = await import('./app.js');
       const matrice = matriceRoles({ roles: ROLES_COMPTES, menu: MENU.map((m) => m.cle), sousRoutesAdmin: [...SOUS_ROUTES_ADMIN] });
-      C.vider(conteneur).append(entete(), blocSante(sante), blocAssistant(fraicheur, api), blocControle(dernierControle(d.controle)), blocMatrice(matrice));
+      C.vider(conteneur).append(entete(), blocSante(sante), blocAssistant(fraicheur, api), blocControle(dernierControle(d.controle)), blocAnomalies(d.anomalies), blocMatrice(matrice));
     } catch (e) {
       if (!actif) return;
       C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: charger }));
@@ -105,6 +113,21 @@ export async function afficher(conteneur, ctx) {
       : [C.el('p', { class: 'texte-discret', id: 'sup-controle-date', text: t('supervision.controle_jamais') })];
     return C.el('section', { class: 'pile', id: 'sup-controle' },
       C.el('h2', { class: 'titre-section', text: t('supervision.controle') }), C.carte({ enfants }));
+  }
+
+  // ----- 3 bis. Anomalies détectées (erreurs de l'application sur les appareils de l'équipe) -----
+  function blocAnomalies(docs) {
+    const titre = C.el('h2', { class: 'titre-section', text: t('supervision.anomalies') });
+    if (docs === null) return C.el('section', { class: 'pile', id: 'sup-anomalies' }, titre, C.el('p', { class: 'texte-discret', id: 'sup-anomalies-illisible', text: t('supervision.anomalies_illisible') }));
+    const r = resumeAnomalies(docs, { now: ctx.now() });
+    const liste = listePaginee({ id: 'sup-anom', etiquette: t('supervision.anomalies'), items: r.liste,
+      vide: C.etatVide({ titre: t('supervision.anomalies_vide'), icone: 'check' }),
+      rendreLigne: (a) => C.ligneCliquable({ id: `sup-an-${a.id}`, titre: a.message, lien: '#/alertes/supervision',
+        detail: [dateHeure(a.creeLe ?? 0), t('supervision.anomalie_page', { page: a.page }), a.role ? t(`supervision.role.${a.role}`) : '', a.appareil].filter(Boolean).join(' · '),
+        ton: 'danger', badge: C.badge(a.type === 'promesse' ? t('supervision.anomalie_promesse') : t('supervision.anomalie_js'), 'alerte') }) });
+    return C.el('section', { class: 'pile', id: 'sup-anomalies' }, titre,
+      C.el('p', { class: 'texte-discret', id: 'sup-anomalies-resume', text: t('supervision.anomalies_resume', { h24: r.derniere24h, j7: r.derniere7j }) }),
+      C.carte({ enfants: [liste.el] }));
   }
 
   // ----- 4. Matrice des rôles -----

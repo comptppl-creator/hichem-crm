@@ -365,3 +365,12 @@ test('messageRelance : gabarit selon la tranche et variables', () => {
   assert.equal(messageRelance({ nom: 'A', soldeDzd: 1, detteDepuis: T }, { today: T, nomEntreprise: 'X', gabarits: { 'relance.douce': '{agence}:{client}' } }), 'X:A');
   assert.equal(messageRelance({ nom: 'A', soldeDzd: 1, detteDepuis: T }, { today: T, gabarits: {} }), '');
 });
+
+test('saisie avec paiement (même date, même instant) : la dette passe avant le paiement, le reçu dit le bon reste dû', async () => {
+  const { comparerRecentsDabord } = await import('../../src/core/pagination-curseur.js');
+  const client = { id: 'c1', soldeDzd: 3000, soldeOuvertureDzd: 0 };
+  const op = { id: 'ope_b', clientId: 'c1', date: '2026-12-20', createdAt: 5, prixDzd: 5000, statut: 'lance' };
+  const enc = { id: 'enc_a', clientId: 'c1', date: '2026-12-20', createdAt: 5, montantDzd: 2000, caisse: 'liquide' };
+  assert.deepEqual(historiqueClient(client, [op], [], [enc]).map((l) => l.soldeDzd), [5000, 3000]);
+  assert.deepEqual([op, enc].sort(comparerRecentsDabord).map((x) => x.id), ['enc_a', 'ope_b']);   // plus récent d'abord
+});

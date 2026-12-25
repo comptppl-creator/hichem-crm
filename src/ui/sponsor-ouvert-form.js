@@ -92,7 +92,7 @@ export async function afficher(conteneur, ctx) {
     valeur: dernierPalier ? String(dernierPalier.budgetUsdCents / 100).replace('.', ',') : '', aide: t('so.budget_jour_aide') });
   const taux = C.champ({ nom: 'taux', libelle: t('so.taux_client'), requis: true, inputmode: 'decimal',
     valeur: formatTaux(dernierPalier?.tauxVente ?? tauxDefaut), aide: ctx.estAdmin ? t('so.taux_client_aide_admin') : t('so.taux_client_aide') });
-  if (!ctx.estAdmin) taux.input.readOnly = true;
+  let tauxPropose = dernierPalier?.tauxVente ?? tauxDefaut;   // valeur proposée (trace si l'équipe la change)
   // Taux proposé = dernier taux de vente d'un sponsor ouvert de CE client (fiches fusionnées comprises), modifiable (admin) ;
   // sans historique : comportement habituel (réglage). Ne recalcule aucun sponsor existant.
   const aideTaux = taux.el?.querySelector?.('.champ-aide') ?? null;
@@ -110,6 +110,7 @@ export async function afficher(conteneur, ctx) {
       const sponsors = await repos.sponsorsOuverts.list({ where: [['clientId', 'in', ids.slice(0, 30)]] });
       const d = dernierTauxClient(sponsors, ids);
       if (n !== numeroTaux || !d) return;
+      tauxPropose = d.tauxVente;
       if (!tauxTouche) { taux.input.value = formatTaux(d.tauxVente); taux.input.dispatchEvent(new Event('input')); tauxTouche = false; }
       if (aideTaux) aideTaux.textContent = `${aideBase} ${t('so.taux_dernier', { date: d.du.split('-').reverse().join('/') })}`.trim();
     } catch { /* jamais bloquant : le taux du réglage reste proposé */ }
@@ -126,7 +127,7 @@ export async function afficher(conteneur, ctx) {
 
   const saisie = (v) => ({
     clientId: v.client, plateforme: v.plateforme, comptePubId: comptes.some((c) => c.id === v.comptePub) ? v.comptePub : null,
-    executePar: v.executePar, debut: v.debut, budgetUsdCents: saisieUsd(v.budget), tauxVente: saisieTaux(v.taux), note: v.note ?? '',
+    executePar: v.executePar, debut: v.debut, budgetUsdCents: saisieUsd(v.budget), tauxVente: saisieTaux(v.taux), tauxPropose, note: v.note ?? '',
     campagne: normaliserCampagne(v.campagne),
     pageId: v.page ?? '',
   });

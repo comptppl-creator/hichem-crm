@@ -307,7 +307,14 @@ export async function afficher(conteneur, ctx) {
       action: c.archive ? { libelle: t('clients.reactiver'), onClick: () => reactiver(c) } : undefined,
     });
     ajouterStats(l, c.id, c.fusionnes ?? []);
+    ajouterContacts(l, c);
     return l;
+  }
+
+  function ajouterContacts(ligneEl, client) {
+    const zone = client.archive ? null : C.boutonsContact(client);
+    if (zone) ligneEl.append(zone);
+    return ligneEl;
   }
 
   /**
@@ -340,11 +347,11 @@ export async function afficher(conteneur, ctx) {
         t('clients.relancer_detail', { montant: C.isoler(formatDzd(r.soldeDzd)), jours: r.jours ?? 0 }),
         ...avert,
       ].join(' · ');
-      return C.ligneCliquable({
+      return ajouterContacts(C.ligneCliquable({
         id: `relancer-${c.id}`, titre: c.nom, detail, ton: tonTranche(r.tranche) === 'danger' ? 'danger' : 'alerte',
         lien: lienFiche(c.id), badge: C.badge(libelleTranche(r.tranche), tonTranche(r.tranche)),
         action: { libelle: t('bouton.relancer'), onClick: () => relancer(c) },
-      });
+      }), c);
     });
     return C.carte({
       id: 'a-relancer', titre: t('clients.a_relancer_titre', { n: liste.length }), sousTitre: t('clients.a_relancer_aide'), ton: 'alerte',
@@ -404,7 +411,7 @@ export async function afficher(conteneur, ctx) {
       } else {
         const tri = etat.tri ?? 'nom';
         etat.absorbes = await etat.ch.chargerAbsorbes();
-        paginateur = creerPaginateur({ flux: etat.ch.fluxClients({ studio: filtre === 'studio', tri, archives: etat.archives }) });
+        paginateur = creerPaginateur({ flux: etat.ch.fluxClients({ studio: filtre === 'studio', tri, archives: etat.archives, absorbes: etat.absorbes }) });
         total = await etat.ch.compterClients({ studio: filtre === 'studio', archives: etat.archives });
         resume = t('clients.resume', { n: total });
       }

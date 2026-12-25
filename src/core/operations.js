@@ -1,4 +1,5 @@
 // Sponsoring : création, transitions, campagnes, doublons, indicateurs (docs/ARCHITECTURE.md §7.12).
+import { estProlongation } from './prolongation.js';
 import { EXECUTANTS, DEFAUTS_REGLAGES } from './constants.js';
 import { ErreurMetier } from './erreurs.js';
 import { entier, arrondi, round1, usdCentsVersDzd, margeParDollar } from './money.js';
@@ -161,8 +162,9 @@ export function effetDette(op, patch) {
 
 /** Campagne de diffusion : dernierJour = début + durée − 1 (décision D3). */
 export function campagne(op, today) {
-  if (!op || !estJour(op.jourExecution) || !estJour(today)) return null;
-  const duree = Math.max(1, entier(op.dureeJours));
+  // Lot 11 : une ligne de prolongation n'est pas une campagne à part ; ses jours sont cumulés sur le sponsoring d'origine.
+  if (!op || estProlongation(op) || !estJour(op.jourExecution) || !estJour(today)) return null;
+  const duree = Math.max(1, entier(op.dureeJours)) + Math.max(0, entier(op.suite?.jours));
   const debut = op.jourExecution;
   const dernierJour = ajouterJours(debut, duree - 1);
   let etat = 'en_cours';
@@ -347,7 +349,7 @@ export function campagnesARenouveler(operations, today, { joursAvant, joursApres
   const apres = Number.isSafeInteger(joursApres) && joursApres >= 0 ? joursApres : FENETRE_RENOUVELLEMENT.joursApres;
   const derniere = new Map();
   for (const o of Array.isArray(operations) ? operations : []) {
-    if (!o || typeof o.clientId !== 'string' || o.clientId === '' || o.statut === 'probleme') continue;
+    if (!o || estProlongation(o) || typeof o.clientId !== 'string' || o.clientId === '' || o.statut === 'probleme') continue;
     const k = cleRenouvellement(o);
     const x = derniere.get(k);
     if (!x || departOperation(o) > departOperation(x)) derniere.set(k, o);

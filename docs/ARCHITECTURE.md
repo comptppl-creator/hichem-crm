@@ -2476,3 +2476,33 @@ Unit `journal-modifs.test.js` (12 : filtres montant / statut, création et suppr
 
 ### 56.5 Tests
 Unit `controle-sponsor.test.js` (9 : états et 5 points, contrôleur à la création, parcours conforme, anomalie → correction → revérification, jamais l'exécutant, entrée de l'assistante, D57 inchangé, états actifs) ; règles `controle-sponsor.test.mjs` (7 : parcours complet par un collègue, 5 points de l'assistante et réponse D57, exécutant jamais contrôleur, refus de verdict incohérent / note absente / champ figé / saut d'état / compte désactivé, demande sans contrôleur, réaffectation, lecture) ; e2e `ui-controle-sponsors.test.mjs` (contrôleur trouve une anomalie puis demande la correction, l'exécutant ne peut pas juger, correction signalée puis validée).
+
+## 57. Prolonger et mettre en pause un sponsor à date fixe (lot 11, décision D66)
+
+- **Prolongation = paiement.** Tous les employés. C'est une LIGNE `operations/pro_{origine}_{…}` (saisie par le formulaire habituel : offre ou personnalisée, paiement ou dette), reconnue à son identifiant ; aucun nouveau champ à la création (le budget d'expressions de la règle de création est épuisé).
+- **Même sponsor** : l'origine porte un seul champ `suite` = `{jours, dzd, usd, derniere, pause, pauseLe, pausePar}`, écrit dans le même lot que la ligne. La fin recule, le lien de suivi est le même (durée et budget cumulés) ; la ligne n'apparaît ni comme campagne, ni au renouvellement, ni au suivi client.
+- **Pause** : `suite.pause` seulement ; ni la date de fin ni le prix ne changent. La page de suivi client affiche « En pause » (republiée dès la pause ou la reprise).
+- **Règles** : l'équipe ne change `suite` que par la pause ou par un cumul égal à la ligne créée (jours, prix, budget, même client) ; elle n'annule pas une ligne `pro_` ; l'admin corrige ou supprime (le cumul suit ; un sponsor prolongé ne se supprime qu'après ses prolongations). Une ligne `pro_` écrite sans cumul (hors application) reste facturée mais n'apparaît pas comme campagne.
+- **Limites** : sponsors ouverts non concernés (ils ont arrêter / reprendre) ; une prolongation compte comme un sponsor de plus dans les statistiques de la fiche.
+
+## 58. Gamification : « Bravooo <prénom> ! », effets, sons et badges
+
+Demande du dirigeant. **Aucune lecture ni écriture Firestore en plus, aucun calcul ni règle modifiés.**
+
+- Déclencheurs (accueil) : tâche marquée « Fait » (fin de journée), relance ou issue notée depuis « Mon tableau du jour », lancer / vérifier / clôturer depuis « À faire » ; **journée bouclée** (toutes les tâches « Fait », ou tableau vidé après y avoir travaillé) ; **objectif de la semaine** atteint (calculé avec ce que l'accueil lit déjà).
+- Logique pure : `core/fete.js`. Affichage : `ui/fete.js` + `ui/fete-effets.js`, `ui/fete-sons.js` (Web Audio, aucun fichier son), `ui/fete-badges.js` (SVG), `assets/fete.css`.
+- Une tâche n'est fêtée qu'une fois par jour. Rien ne bloque la saisie ; fermeture seule, par bouton ou Échap ; bouton couper le son ; `prefers-reduced-motion` : carte fixe.
+- **Confidentialité** : aucun score, courbe, classement ni montant. « Mes badges » ne montre que les badges du compte, **gardés sur l'appareil** (`localStorage`) : ils ne suivent pas la personne d'un appareil à l'autre.
+
+## 59. Détecteur d'anomalies : les erreurs de l'application remontent à l'admin
+
+Demande du dirigeant : pouvoir repérer les bugs sans attendre qu'un employé les signale.
+
+- **Écoute** (`src/data/anomalies.js`, lancée au démarrage de `ui/app.js`, jamais bloquante) : `window.error` et `unhandledrejection`. Chaque erreur devient au plus UN document `anomalies/{AAAA-MM-JJ_empreinte}` (la même erreur, le même jour, ne s'écrit qu'une fois, tous appareils confondus ; création seule, jamais de modification ni de suppression).
+- **Données écrites** : type (`js` ou `promesse`), message (≤ 200), nom du fichier et ligne, pile réduite (≤ 600, sans dossier ni adresse), écran (`clients`, jamais un identifiant ni un lien secret), navigateur et système en clair, rôle, uid, heure du serveur. **Aucune donnée personnelle** : e-mails, numéros, longues suites de chiffres et identifiants sont remplacés (`[mail]`, `[n]`, `[id]`) avant l'envoi (`src/core/anomalies.js`, pur, testé).
+- **Gratuit (Spark)** : 5 envois au plus par session d'un appareil, aucun service extérieur, aucune clé, aucune fonction serveur. Les erreurs de bruit connu (ResizeObserver, « Script error. », extensions du navigateur) sont ignorées.
+- **Qui écrit, qui lit** : écrivent l'admin et l'équipe ; lisent l'admin et l'assistante (règles `anomalies`, ⚠ à republier). Comptable et assistante n'écrivent pas.
+- **Où le voir** : Alertes › Supervision, bloc « Anomalies détectées » (compteur 24 h / 7 jours, liste en pages numérotées, la plus récente d'abord). Si la lecture échoue, le bloc le dit et le reste de l'écran fonctionne.
+- **Sauvegarde et remise à zéro** : `anomalies` est dans la sauvegarde complète et dans la liste vidée par la remise à zéro du CRM de test.
+- **Limites** : une erreur qui empêche l'application de démarrer avant la connexion n'est envoyée qu'une fois la session ouverte (au plus 5 en attente) ; un téléphone hors ligne ne remonte rien ; une erreur dont le message change à chaque fois compte comme plusieurs.
+- **Tests** : unit `anomalies.test.js` (9), règles `anomalies.test.mjs` (3), e2e `ui-anomalies.test.mjs` (3 : vraie erreur sur le navigateur d'un employé, absence de doublon, bruit ignoré, écran admin à 390 px, état vide).

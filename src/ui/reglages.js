@@ -752,6 +752,43 @@ function textesCorrections(plan, inclureNoms, fd, fu) {
   return { resume: t('import.corrections.resume', { ok: nb('appliquee'), conf: nb('confirmee'), non: nb('non_appliquee') }), lignes, autres };
 }
 
+/** « Effacées dans l'ancien CRM, encore ici » (import delta) : liste, puis suppression confirmée. Remplie après lecture. */
+function carteRestes(plan, ctx) {
+  const hote = C.el('div', { id: 'import-restes-hote' });
+  const ligne = (r) => [libelleSi(`import.coll.${r.col}`, r.col), r.doc.clientNom ?? r.doc.libelle, r.doc.date ? formatDate(r.doc.date) : null,
+    formatDzd(r.doc.montantDzd ?? r.doc.prixDzd ?? r.doc.totalDzd ?? 0), r.intact ? null : t('import.restes.modifiee')].filter(Boolean).join(' · ');
+  const remplir = async () => {
+    const { listerRestes, supprimerRestes } = await import('../data/import-restes.js');
+    const restes = await listerRestes(plan);
+    C.vider(hote);
+    if (!restes.length) return;
+    const n = restes.filter((r) => r.intact).length;
+    hote.append(C.carte({ id: 'import-restes', ton: 'alerte', titre: t('import.restes.titre', { n: restes.length }), sousTitre: t('import.restes.aide'), enfants: [
+      C.el('ul', { class: 'liste' }, restes.slice(0, 200).map((r) => C.el('li', { text: ligne(r) }))),
+      n ? C.bouton({ libelle: t('import.restes.supprimer', { n }), variante: 'secondaire', plein: true, id: 'btn-supprimer-restes', onClick: async () => {
+        if (!(await ctx.confirmer(t('import.restes.confirmer', { n }), { titre: t('import.restes.titre', { n: restes.length }), ok: t('import.restes.supprimer', { n }) }))) return;
+        const res = await supprimerRestes(restes);
+        await remplir();
+        hote.prepend(C.el('p', { id: 'import-restes-fait', attrs: { role: 'status' }, text: t('import.restes.fait', { n: res.supprimes, refuses: res.refuses.length }) }));
+      } }) : null] }));
+  };
+  remplir().catch((e) => { console.error(e); C.vider(hote).append(C.el('p', { class: 'champ-erreur', text: t('import.restes.erreur') })); });
+  return hote;
+}
+
+/** « Non importés, à vérifier » : une ligne lisible par document (quoi, client, date, montant), pas seulement leur nombre. */
+function lignesNonImportees(plan, retenus) {
+  return Object.entries(retenus ?? {}).flatMap(([col, ids]) => {
+    const docs = new Map((plan.collections[col] ?? []).map((d) => [d.id, d]));
+    return ids.map((id) => {
+      const d = docs.get(id) ?? {};
+      const montant = d.montantDzd ?? d.prixDzd;
+      return [libelleSi(`import.coll.${col}`, col), d.clientNom ?? d.nom, d.date ? formatDate(d.date) : null,
+        Number.isFinite(montant) ? formatDzd(montant) : null].filter(Boolean).join(' · ');
+    });
+  });
+}
+
 /** Rapport texte (téléchargeable) : en-tête, comptes, écarts, avertissements, résultat. */
 function rapportTexte(plan, resultat, ctx, catsStudio = null, inclureNoms = false) {
   const r = plan.rapport;
@@ -760,6 +797,8 @@ function rapportTexte(plan, resultat, ctx, catsStudio = null, inclureNoms = fals
     `${t('import.rapport.format')} : ${plan.format}${plan.partiel ? ` (${t('import.apercu.partiel_court')})` : ''}`, '');
   l.push(`${t('import.rapport.resultat')} : ${resultat.ok ? t('import.rapport.ok', { n: resultat.ecrits }) : t('import.rapport.echec', { erreur: texteErreurImport(resultat.erreur) })}`);
   if (resultat.ok && resultat.avertissement) l.push(`${t('import.rapport.avertissement_recalcul')}`);
+  const nonImportees = resultat.ok ? lignesNonImportees(plan, resultat.retenus) : [];
+  if (nonImportees.length) l.push('', `${t('import.rapport.retenus')} (${nonImportees.length})`, ...nonImportees.map((x) => `  - ${x}`));
   l.push('', t('import.rapport.a_importer'));
   for (const n of COLLECTIONS_IMPORT) { const c = plan.collections[n]?.length ?? 0; if (c) l.push(`  - ${t(`import.coll.${n}`)} : ${c}`); }
   for (const [n, liste] of Object.entries(plan.lots ?? {})) l.push(`  - ${libelleCollection(n)} : ${liste.length}`);
@@ -980,7 +1019,7 @@ async function ecranImport(conteneur, ctx) {
         remplacerCaisses,
         onProgression: (fait, total) => { barre.max = total; barre.value = fait; texte.textContent = t('import.progression_texte', { fait: nombre(fait), total: nombre(total) }); },
       });
-      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, laisses: res.laisses, lots: res.lots, remplacerCaisses, categoriesStudio: res.categoriesStudio };
+      dernier = { ok: true, ecrits: res.ecrits, avertissement: res.avertissement, recalcul: res.recalcul, laisses: res.laisses, retenus: res.retenus, lots: res.lots, remplacerCaisses, categoriesStudio: res.categoriesStudio };
       if (res.categoriesStudio) catsStudio = res.categoriesStudio;
     } catch (e) {
       dernier = { ok: false, erreur: e, remplacerCaisses };
@@ -996,6 +1035,7 @@ async function ecranImport(conteneur, ctx) {
       onClick: () => ecrire(res.ok ? false : res.remplacerCaisses) });
     if (res.ok) {
       const recalcul = res.recalcul && typeof res.recalcul.corriges === 'number' ? res.recalcul.corriges : null;
+      const nonImportees = lignesNonImportees(plan, res.retenus);
       montrer(
         C.carte({ id: 'import-succes', ton: undefined, titre: t('import.succes'), enfants: [
           C.el('p', { id: 'import-succes-texte', text: t('import.succes_texte', { n: nombre(res.ecrits) }) }),
@@ -1004,6 +1044,9 @@ async function ecranImport(conteneur, ctx) {
             res.laisses?.conserves ? kv(t('import.rapport.conserves'), nombre(res.laisses.conserves), 'import-conserves') : null,
             res.laisses?.retenus ? kv(t('import.rapport.retenus'), nombre(res.laisses.retenus), 'import-retenus') : null),
           res.avertissement ? C.el('p', { class: 'champ-erreur', id: 'import-avertissement', text: t('import.rapport.avertissement_recalcul') }) : null] }),
+        nonImportees.length ? C.carte({ id: 'import-non-importes', ton: 'alerte', titre: t('import.rapport.retenus'), enfants: [
+          C.el('ul', { class: 'liste' }, nonImportees.slice(0, 200).map((x) => C.el('li', { text: x })))] }) : null,
+        carteRestes(plan, ctx),
         carteCorrections(),
         carteStudioApercu(),
         C.lienBouton({ libelle: t('import.controler'), lien: '#/reglages/controle', plein: true, id: 'lien-controle' }),

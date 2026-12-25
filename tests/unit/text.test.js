@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normaliser, chiffres, telKey, numeroWhatsApp, lienWhatsApp, remplir, instagramPropre,
+  normaliser, chiffres, telKey, noteAffichable, numeroWhatsApp, lienWhatsApp, remplir, instagramPropre,
 } from '../../src/core/text.js';
 
 test('normaliser', () => {
@@ -35,7 +35,7 @@ test('telKey : variantes', () => {
   assert.equal(telKey('213555123456'), '555123456');
   assert.equal(telKey('555123456'), '555123456');
   assert.equal(telKey('0555 12 34 56'), '555123456');
-  assert.equal(telKey('+213 (0)555123456'), '');       // 13 chiffres : invalide
+  assert.equal(telKey('+213 (0)555123456'), '555123456'); // « (0) » recopié d'une carte de visite : accepté
   assert.equal(telKey('05551234567'), '');             // 11 chiffres
   assert.equal(telKey('0021355512345'), '');           // 11 chiffres après 00
   assert.equal(telKey(''), '');
@@ -83,4 +83,16 @@ test('instagramPropre', () => {
   assert.equal(instagramPropre(''), '');
   assert.equal(instagramPropre(null), '');
   assert.equal(instagramPropre(undefined), '');
+});
+
+test('telKey : chiffres d’un clavier arabe', () => {
+  assert.equal(telKey('٠٥٥٥ ١٢ ٣٤ ٥٦'), '555123456');
+  assert.equal(telKey('۰۵۵۵۱۲۳۴۵۶'), '555123456');
+});
+
+test('numéro incomplet commençant par 0 : pas de lien WhatsApp ; anciennes notes techniques masquées', () => {
+  assert.equal(telKey('055512345'), '');
+  assert.equal(telKey('021 23 45 67'), '');
+  assert.equal(noteAffichable('vente ven_910ab-2'), '');
+  assert.equal(noteAffichable('vente du flyer'), 'vente du flyer');
 });

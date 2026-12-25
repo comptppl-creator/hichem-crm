@@ -25,7 +25,9 @@ import { tableauDuJour } from '../core/mon-tableau.js';
 import { annoterTableau } from '../core/bilan-jour.js';
 import { blocTerminerJournee, carteFinDeJournee } from './bilan-jour.js';
 import { preparerObjectifs, sectionObjectifs } from './objectifs-semaine.js';
+import { ROLES_DISCUSSION } from '../core/discussion.js';
 import { preparerCloture, sectionCloture, carteEcartsCaisse } from './cloture-caisse.js';
+import { feter, carteBadges } from './fete.js';
 
 const ACTIONS = {
   passation: { libelle: 'bouton.passation', ton: 'alerte' },
@@ -92,27 +94,38 @@ export async function afficher(conteneur, ctx) {
       const ligneStudio = alertes ? tacheStudio(alertesStudio({ today, ...alertes })) : null;
       if (ligneStudio) taches.push(ligneStudio);
       // (Node.append écrirait « null » : on filtre les sections absentes.)
+      // PC : deux colonnes (assets/app.css) ; sur téléphone ces enveloppes sont transparentes (display: contents).
+      const colonne = (classe, ...x) => C.el('div', { class: `jour-col ${classe}` }, ...x.filter(Boolean));
       C.vider(conteneur).append(...[
         entete(ctx, charger),
         boutonNouveau(),
         boutonAlertes(nbUrgentes),
+        ROLES_DISCUSSION.includes(ctx.session?.role)
+          ? C.lienBouton({ libelle: t('discu.bouton'), lien: '#/assistante', variante: 'secondaire', plein: true, id: 'btn-assistante' }) : null,
         ctx.estAdmin ? C.lienBouton({ libelle: t('dirigeant.bouton'), lien: '#/tableau', variante: 'secondaire', plein: true, id: 'btn-tableau' }) : null,
         C.lienBouton({ libelle: t('ctl.bouton'), lien: '#/controle', variante: 'secondaire', plein: true, id: 'btn-controle' }),
         sectionChiffres(ctx, chiffres),
-        sectionCloture(ctx, cloture, { recharger: charger }),
-        sectionObjectifs(ctx, objectifs, { recharger: charger }),
-        sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
-          bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
-        // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée ») et liens.
-        ctx.estAdmin ? null : blocFicheDuJour(ctx),
-        liensOrganisation({ admin: ctx.estAdmin }),
-        // FIN lots 9, 10
-        ctx.estAdmin ? carteFinDeJournee(ctx) : null,
-        carteEcartsCaisse(ctx, cloture),
-        ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d, { ctx, recharger: charger }) : null,
-        sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
-        sectionDetails(ctx, chiffres, d, now),
+        colonne('jour-col-a',
+          sectionCloture(ctx, cloture, { recharger: charger }),
+          sectionObjectifs(ctx, objectifs, { recharger: charger }),
+          sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
+            bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
+          carteBadges(ctx),
+          // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée ») et liens.
+          ctx.estAdmin ? null : blocFicheDuJour(ctx),
+          liensOrganisation({ admin: ctx.estAdmin }),
+          // FIN lots 9, 10
+          ctx.estAdmin ? carteFinDeJournee(ctx) : null,
+          carteEcartsCaisse(ctx, cloture)),
+        colonne('jour-col-b',
+          ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d, { ctx, recharger: charger }) : null,
+          sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
+          sectionDetails(ctx, chiffres, d, now)),
       ].filter(Boolean));
+      // Gamification : journée bouclée (tableau vidé) et objectifs de la semaine, à partir de ce qui est DÉJÀ lu.
+      feter(ctx, { type: 'tableau', total: tableauJour.total });
+      const lignesObj = (ctx.estAdmin ? objectifs?.lignesGlobal : objectifs?.lignes) ?? [];
+      if (objectifs) feter(ctx, { type: 'objectifs', semaine: objectifs.semaine.id, atteints: lignesObj.filter((l) => l.atteint).map((l) => l.type) });
     } catch (e) {
       if (!actif) return;
       C.vider(conteneur).append(entete(ctx, charger), boutonNouveau(), C.erreurLisible(e, { reessayer: charger }));
@@ -260,18 +273,21 @@ async function agir(ctx, tache, d, metier, recharger, lien) {
         if (!(await ctx.confirmer(t('accueil.lancer_confirmer', vars), { titre: t('bouton.lancer'), ok: t('bouton.lancer') }))) return;
         await metier.changerStatut(tache.ref.id, 'lance', { dateExecution: ctx.now() });
         ctx.toast(t('accueil.lancer_ok'), 'succes');
+        feter(ctx, { type: 'tache', cle: `lancer:${tache.ref.id}`, genre: 'lancer' });
         break;
       case 'verifier': {
         const verifiePar = await choisirVerificateur(ctx, op ?? { executePar: tache.vars.executePar }, vars);
         if (!verifiePar) return;
         await metier.changerStatut(tache.ref.id, 'verifie', { verifiePar });
         ctx.toast(t('accueil.verifier_ok'), 'succes');
+        feter(ctx, { type: 'tache', cle: `verifier:${tache.ref.id}`, genre: 'verifier' });
         break;
       }
       case 'cloturer':
         if (!(await ctx.confirmer(t('accueil.cloturer_confirmer', vars), { titre: t('bouton.cloturer'), ok: t('bouton.cloturer') }))) return;
         await metier.changerStatut(tache.ref.id, 'termine', {});
         ctx.toast(t('accueil.cloturer_ok'), 'succes');
+        feter(ctx, { type: 'tache', cle: `cloturer:${tache.ref.id}` });
         break;
       case 'passation': ctx.aller('#/equipe/service'); return;
       case 'payer_pub': ctx.aller('#/pub'); return;

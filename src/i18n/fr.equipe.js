@@ -190,6 +190,7 @@ export default {
   'equipe.paie.total_paye': 'Déjà payé',
   'equipe.paie.total_reste': 'Reste à payer',
   'equipe.paie.figer': 'Figer la paie du mois',
+  'equipe.paie.prec_non_figee': 'Figez d’abord la paie de {mois} : sinon le reste d’avance non retenu ne sera pas reporté.',
   'equipe.paie.figer_aide': 'Figer garde les chiffres du mois tels quels, même si les règles changent ensuite.',
   'equipe.paie.figer_confirmer': 'Figer la paie de {mois} ? Les fiches ne changeront plus (les paiements restent possibles).',
   'equipe.paie.figee_ok': 'Paie figée.',

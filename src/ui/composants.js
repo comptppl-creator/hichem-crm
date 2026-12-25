@@ -55,6 +55,7 @@
 //   ecranBientot(conteneur, titre)                   → void    (gabarit « bientôt » des écrans à venir)
 // =============================================================================
 import { t, formatDate } from '../i18n/index.js';
+import { liensContact } from '../core/text.js';
 import { EXECUTANTS } from '../core/constants.js';
 import { formatDzd, formatUsd } from '../core/money.js';
 
@@ -233,6 +234,15 @@ export function lienBouton({ libelle, lien, variante = 'principal', taille = 'no
   return el('a', { href: lien, id, class: classesBouton(variante, taille, plein) },
     ic ? icone(ic, { taille: taille === 'geant' ? 28 : 22 }) : null,
     el('span', { class: 'btn-libelle', text: libelle ?? '' }));
+}
+
+/** WhatsApp · Appeler · Instagram d'un client ; null s'il n'a aucune coordonnée exploitable. */
+export function boutonsContact(client, { id } = {}) {
+  const l = liensContact(client);
+  const lien = (href, libelle, dehors) => (href ? el('a', { class: 'btn btn-secondaire', href, attrs: dehors ? { target: '_blank', rel: 'noopener' } : {} },
+    el('span', { class: 'btn-libelle', text: libelle })) : null);
+  const liens = [lien(l.whatsapp, 'WhatsApp', true), lien(l.appel, t('contact.appeler'), false), lien(l.instagram, 'Instagram', true)].filter(Boolean);
+  return liens.length ? el('div', { id, class: 'contacts' }, liens) : null;
 }
 
 // -----------------------------------------------------------------------------
@@ -456,6 +466,32 @@ function estMasque(c) {
 }
 
 /**
+ * Sans internet, une écriture reste en attente sans rien dire et se perd si la page est rechargée :
+ * tant qu'elle n'est pas confirmée, on le dit et on demande confirmation avant de quitter la page.
+ */
+async function surveillerHorsLigne(promesse, delai = 1500) {
+  const w = globalThis.window;
+  if (!w?.addEventListener) return promesse;
+  const retenir = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
+  let enCours = true;
+  const avertir = () => {
+    if (!enCours || globalThis.navigator?.onLine !== false) return;
+    toast(t('commun.attente_reseau'), 'alerte', { duree: 10000 });
+    w.addEventListener('beforeunload', retenir);
+  };
+  const minuteur = setTimeout(avertir, delai);
+  w.addEventListener('offline', avertir);
+  try {
+    return await promesse;
+  } finally {
+    enCours = false;
+    clearTimeout(minuteur);
+    w.removeEventListener('offline', avertir);
+    w.removeEventListener('beforeunload', retenir);
+  }
+}
+
+/**
  * Formulaire avec validation visible. Les champs requis vides sont signalés avant `valider`.
  */
 export function formulaire({ champs, libelleEnvoyer = t('bouton.enregistrer'), onEnvoyer, valider, annuler, id } = {}) {
@@ -492,7 +528,7 @@ export function formulaire({ champs, libelleEnvoyer = t('bouton.enregistrer'), o
     if (api.afficherErreurs(erreurs)) return;
     occuper(envoyer, true, t('commun.envoi'));
     try {
-      await onEnvoyer?.(v);
+      await surveillerHorsLigne(onEnvoyer?.(v));
     } catch (e) {
       const champErr = e?.details?.champ;
       if (champErr && champs.some((c) => c.nom === champErr)) {
@@ -546,18 +582,38 @@ export function ouvrirModale({ titre, contenu, boutons = [] } = {}) {
       if (avant && avant.isConnected && typeof avant.focus === 'function') avant.focus();
       resoudre(valeur);
     };
+    // Pendant l'enregistrement, ni « Annuler » ni Échap ne ferment la fenêtre : sinon l'écriture partait sans
+    // aucun retour, et la même somme pouvait être saisie une seconde fois.
+    let occupe = false;
     const btns = boutons.map((b) => bouton({
       libelle: b.libelle, variante: b.variante ?? 'secondaire', plein: true, desactive: b.desactive === true, id: b.id,
       onClick: async () => {
-        if (b.avant) { const ok = await b.avant(); if (!ok) return; }
+        if (occupe) return;
+        if (b.avant) {
+          occupe = true;
+          const autres = btns.filter((x) => !x.disabled && x !== btns[boutons.indexOf(b)]);
+          for (const x of autres) x.disabled = true;
+          let ok = false;
+          try {
+            ok = await surveillerHorsLigne(b.avant());
+          } finally {
+            occupe = false;
+            for (const x of autres) x.disabled = false;
+          }
+          if (!ok) return;
+        }
         fermer(b.valeur ?? null);
       },
     }));
+    const actions = el('div', { class: 'modale-actions' }, btns);
+    // Le second tap d'un double tap ne doit pas répondre « Oui » à une question pas encore lue.
+    actions.style.pointerEvents = 'none';
+    setTimeout(() => { actions.style.pointerEvents = ''; }, 400);
     dlg.append(
       el('h2', { class: 'modale-titre', id: idTitre, text: titre }),
       el('div', { class: 'modale-contenu' }, contenu ?? null),
-      el('div', { class: 'modale-actions' }, btns));
-    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); fermer(null); });
+      actions);
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); if (!occupe) fermer(null); });
     document.body.append(dlg);
     dlg.showModal();
     const cible = dlg.querySelector('input, select, textarea') ?? btns[0];

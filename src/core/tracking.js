@@ -26,6 +26,7 @@
 // Dépensé réel : sponsor ouvert = somme des lignes du CRM (estimées signalées) ; personnalisé = dépense de la dernière
 // observation valide si elle est en USD et couvre le sponsor depuis son début ; standard : rien (pas d'estimation, D23).
 // =============================================================================
+import { totauxSponsor, estProlongation, estEnPause } from './prolongation.js';
 import { estJour, jourDe, joursEntre } from './dates.js';
 import { campagne } from './operations.js';
 import { palierAu, estRecapSponsorOuvert } from './sponsors-ouverts.js';
@@ -54,7 +55,7 @@ export const CHAMPS_SPONSOR = Object.freeze(['ref', 'plateforme', 'statut', 'deb
   'depense', 'depenseEstimee', 'restant', 'tauxDzd', 'resultats', 'typeResultat', 'depensePlateforme', 'budgetPlateforme', 'devisePlateforme',
   'periodeDu', 'periodeAu', 'fraicheur', 'observeLe']);
 export const CHAMPS_LIEN = Object.freeze(['code', 'actif', 'creeLe', 'majLe', 'majPar']);
-export const STATUTS_CLIENT = Object.freeze(['en_cours', 'a_lancer', 'arrete', 'termine']);
+export const STATUTS_CLIENT = Object.freeze(['en_cours', 'a_lancer', 'arrete', 'termine', 'pause']);
 export const PLATEFORMES = Object.freeze(['meta', 'tiktok', 'autre']);
 export const DEVISES = Object.freeze(['DZD', 'USD']);
 export const TYPES_BUDGET = Object.freeze(['total', 'quotidien']);
@@ -132,7 +133,8 @@ export function messageWhatsApp(telephone, texte) {
 function statutOperation(o, today) {
   if (o.statut === 'en_attente') return 'a_lancer';
   const c = campagne(o, today);
-  return c && c.etat === 'finie' ? 'termine' : 'en_cours';
+  if (c && c.etat === 'finie') return 'termine';
+  return estEnPause(o) ? 'pause' : 'en_cours';   // la pause ne change pas la date de fin
 }
 
 function statutOuvert(s, today) {
@@ -144,13 +146,13 @@ function finieDepuis(fin, today) {
   return estJour(fin) && estJour(today) && fin < today ? joursEntre(fin, today) : 0;
 }
 
-const RANG = { en_cours: 0, a_lancer: 1, arrete: 2, termine: 3 };
+const RANG = { en_cours: 0, pause: 0, a_lancer: 1, arrete: 2, termine: 3 };
 
 /** Sponsors visibles par le client : sponsorings en attente / lancés / vérifiés et sponsors ouverts vivants, finis depuis ≤ 7 j. */
 export function sponsorsSuivis({ operations = [], sponsorsOuverts = [], today } = {}) {
   const r = [];
   for (const o of liste(operations)) {
-    if (!o || typeof o.id !== 'string' || !STATUTS_OP_SUIVIS.includes(o.statut) || estRecapSponsorOuvert(o)) continue;
+    if (!o || typeof o.id !== 'string' || !STATUTS_OP_SUIVIS.includes(o.statut) || estProlongation(o) || estRecapSponsorOuvert(o)) continue;
     const c = o.statut === 'en_attente' ? null : campagne(o, today);
     if (c && finieDepuis(c.dernierJour, today) > JOURS_APRES_FIN) continue;
     r.push({ type: 'operation', doc: o, statut: statutOperation(o, today), debut: c?.debut ?? null });
@@ -205,6 +207,7 @@ function champsPerf(p) {
 function sponsorOperation(o, statut, today, perf) {
   const standard = typeof o.offreId === 'string' && o.offreId !== '';
   const c = o.statut === 'en_attente' ? null : campagne(o, today);
+  const total = totauxSponsor(o);   // lot 11 : origine + prolongations
   return {
     // Libellé interne publié seulement pour une offre du catalogue ; offre personnalisée : titre générique (page).
     ref: standard ? texteCourt(o.libelle, LIMITES.ref) : '',
@@ -212,9 +215,9 @@ function sponsorOperation(o, statut, today, perf) {
     statut,
     debut: c ? c.debut : null,
     fin: c ? c.dernierJour : null,
-    dureeJours: entierOuNull(o.dureeJours, 365),
+    dureeJours: entierOuNull(total.dureeJours, 365),
     devise: 'DZD',
-    budget: entierOuNull(o.prixDzd), // le prix payé par le client, jamais le budget en dollars
+    budget: entierOuNull(total.prixDzd), // le prix payé par le client, jamais le budget en dollars
     budgetType: 'total',
     depense: null,
     depenseEstimee: false,

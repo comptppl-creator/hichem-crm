@@ -10,6 +10,7 @@ import { entier } from './money.js';
 import { estJour } from './dates.js';
 import { CATEGORIES_PAIE, STATUTS_REALISES } from './constants.js';
 import { resultatPeriode } from './resultat.js';
+import { dettesApres } from './sponsors-ouverts.js';
 import { soldesClients } from './debts.js';
 import { replierSoldes } from './fusion-clients.js';
 import { lignesCaisse, soldes } from './ledger.js';
@@ -42,7 +43,7 @@ export function depuisEcriture(reglages) {
 
 export function totauxMois({
   mois, clients = [], operations = [], ventes = [], encaissements = [], depenses = [], achatsUsd = [],
-  remboursements = [], mouvementsCaisse = [], lignesOuvertes = [], ouverture, depuis = null,
+  remboursements = [], mouvementsCaisse = [], lignesOuvertes = [], lignesSo, ouverture, depuis = null,
 }) {
   const fin = new Date(Date.parse(`${premierJourApres(mois)}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const du = `${mois}-01`;
@@ -59,8 +60,9 @@ export function totauxMois({
 
   // Créances à la fin du mois : solde actuel moins tout ce qui est daté après.
   const zeros = liste(clients).map((c) => ({ id: c.id, soldeOuvertureDzd: 0 }));
-  const delta = soldesClients(zeros, liste(operations).filter(apres), liste(ventes).filter(apres),
-    liste(encaissements).filter(apres), liste(lignesOuvertes).filter((l) => l.jour > fin), liste(remboursements).filter(apres));
+  const dettes = dettesApres(operations, lignesSo, lignesOuvertes, fin);
+  const delta = soldesClients(zeros, dettes.operations, liste(ventes).filter(apres),
+    liste(encaissements).filter(apres), dettes.lignes, liste(remboursements).filter(apres));
   // D59 : la dette ou l'avance d'un client fusionné compte chez sa cible, avant de ne garder que les soldes positifs.
   const aLaFin = new Map(liste(clients).map((c) => [c.id, entier(c.soldeDzd) - (delta.get(c.id) ?? 0)]));
   const creancesDzd = [...replierSoldes(aLaFin, clients).values()].reduce((s, v) => s + Math.max(0, v), 0);

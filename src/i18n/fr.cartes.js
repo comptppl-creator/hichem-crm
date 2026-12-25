@@ -165,6 +165,7 @@ export default {
   'track.statut.a_lancer': 'En préparation',
   'track.statut.arrete': 'Arrêté',
   'track.statut.termine': 'Terminé',
+  'track.statut.pause': 'En pause',
   'track.sponsor_ouvert': 'Sponsor sans date de fin',
   'track.budget': 'Budget prévu',
   'track.budget_jour': 'Budget par jour',

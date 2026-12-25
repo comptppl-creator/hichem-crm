@@ -4,7 +4,7 @@
 import { ErreurMetier } from './erreurs.js';
 import { entier, formatDzd } from './money.js';
 import { estJour, joursEntre } from './dates.js';
-import { remplir } from './text.js';
+import { remplir, noteAffichable } from './text.js';
 import { DEFAUTS_REGLAGES } from './constants.js';
 import { deltaSolde } from './remboursements.js';
 
@@ -246,7 +246,7 @@ export function ligneHistorique(x, col) {
       libelle: x.motif ?? '', debitDzd: delta > 0 ? delta : 0, creditDzd: delta < 0 ? -delta : 0, caisse: x.caisse ?? null };
   }
   if (col === 'encaissements') {
-    return { ...base, type: 'encaissement', ref: { col, id: x.id }, libelle: x.note ?? '', debitDzd: 0, creditDzd: entier(x.montantDzd) };
+    return { ...base, type: 'encaissement', ref: { col, id: x.id }, libelle: noteAffichable(x.note), debitDzd: 0, creditDzd: entier(x.montantDzd) };
   }
   return null;
 }
@@ -299,7 +299,9 @@ export function historiqueClient(client, operations, ventes, encaissements, lign
       libelle: '', debitDzd: x.dzd, creditDzd: 0, du: x.du, au: x.au, n: x.n, nbEstimes: x.nbEstimes, usdCents: x.usdCents,
     });
   }
-  lignes.sort((a, b) => cmpTexte(a.date, b.date) || a.ts - b.ts || cmpTexte(a.ref.id, b.ref.id));
+  // Saisie « avec paiement » : la dette et son paiement ont la même date et le même instant → la dette d'abord,
+  // sinon le reçu annonçait une avance alors que le client doit encore.
+  lignes.sort((a, b) => cmpTexte(a.date, b.date) || a.ts - b.ts || (a.creditDzd > 0) - (b.creditDzd > 0) || cmpTexte(a.ref.id, b.ref.id));
 
   const ouv = entier(client.soldeOuvertureDzd);
   const r = [];

@@ -217,6 +217,13 @@ export default {
   'import.relancer_aide': 'الإعادة لا تُكرّر شيئا ولا تمسّ أبدا ما أُدخل أو عُدّل أو حُذف في النظام. الصناديق لا تُمسّ.',
   'import.rapport.conserves': 'تُركت كما هي (عُدّلت أو حُذفت في النظام)',
   'import.rapport.retenus': 'لم تُستورد، تُراجَع يدويا',
+  'import.restes.titre': 'حُذفت في البرنامج القديم وما زالت هنا ({n})',
+  'import.restes.aide': 'هذه الأسطر من استيراد سابق ولم تعد في هذا الملف. تأكّدوا أن الملف كامل وحديث قبل حذفها.',
+  'import.restes.supprimer': 'حذف هذه الأسطر ({n})',
+  'import.restes.confirmer': 'حذف {n} سطر من هذا البرنامج؟ سيتم تصحيح أرصدة العملاء.',
+  'import.restes.fait': 'حُذف {n} سطر، ورُفض {refuses}.',
+  'import.restes.modifiee': 'عُدّل في هذا البرنامج: يُراجع يدويا',
+  'import.restes.erreur': 'تعذّر البحث عن الأسطر المحذوفة في البرنامج القديم. أعيدوا الاستيراد.',
   'import.telecharger_rapport': 'تحميل التقرير',
   'import.telecharger_erreurs': 'تحميل تقرير الأخطاء',
   'import.autre_fichier': 'اختيار ملف آخر',
@@ -451,7 +458,9 @@ export default {
   'import.coll.auditAssistant': 'سجل المصادقات',
   'import.coll.paieAssistant': 'الأجور (عرض المساعد)',
   'import.coll.activiteJour': 'نشاط اليوم',
+  'import.coll.anomalies': 'أعطال مكتشفة',
   'import.coll.cloturesMois': 'الإغلاقات الشهرية',
   'import.coll.cloturesMoisPrive': 'الإغلاقات الشهرية (تفاصيل خاصة)',
   // --- LOT 3 : fin ---
+  'import.coll.discussions': 'أسئلة المساعدة',
 };

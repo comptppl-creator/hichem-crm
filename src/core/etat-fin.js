@@ -12,6 +12,7 @@
 // statsClient / requetesStatsClient : les 3 chiffres d'un client (total dépensé, sponsors créés, réclamations),
 // calculés par le serveur avec count()/sum() — aucun document téléchargé (§16).
 // =============================================================================
+import { estProlongation, estEnPause } from './prolongation.js';
 import { estJour, joursEntre } from './dates.js';
 import { campagne } from './operations.js';
 import { STATUTS_REALISES } from './constants.js';
@@ -45,6 +46,8 @@ export function etatOperation(op, today) {
   if (!op) return etat('inconnu');
   if (op.statut === 'probleme') return etat('probleme', null, 'danger');
   if (op.statut === 'termine') return etat('termine');
+  if (estProlongation(op)) return etat('prolongation', null, 'info');
+  if (estEnPause(op)) return etat('pause', null, 'alerte');
   if (op.statut === 'en_attente') {
     if (!estJour(op.date) || !estJour(today)) return etat('a_lancer', null, 'alerte');
     const n = Math.max(0, joursEntre(op.date, today));

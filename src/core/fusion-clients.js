@@ -8,6 +8,7 @@
 // les clients reste identique à l'unité près (invariant testé). « Défusionner » retire l'alias (A redevient actif, rien à recalculer).
 // Argent : entiers (DA). Aucun montant USD.
 // =============================================================================
+import { creerFlux, fusionnerFlux } from './pagination-curseur.js';
 import { normaliser, telKey } from './text.js';
 import { entier } from './money.js';
 import { estJour } from './dates.js';
@@ -82,6 +83,33 @@ export function ficheUnifiee(client, sources, fiches, remboursements = []) {
     lignesOuvertes: reunir('lignesOuvertes'), remboursements: rattacher(remboursements, alias),
     sponsorsOuverts: reunir('sponsorsOuverts'), lignesSo: reunir('lignesSo'),        // onglet « Par page »
   };
+}
+
+/**
+ * La fiche FINALE d'un client et toutes les fiches fusionnées en elle, lues à la demande (jamais toute la base) :
+ * `lire(id)` → fiche ou null ; `lireSources(ids)` → fiches dont `fusionneDans` est l'un de ces ids. Mêmes règles que
+ * construireAliases (chaînes jusqu'à MAX_CHAINE ; cycle, cible absente : le client reste ordinaire).
+ * → {cible, sources} ; appliquerFusions([cible, ...sources]) donne le solde affiché.
+ */
+export async function familleFusion(client, lire, lireSources) {
+  const chaine = new Map([[client.id, client]]);
+  let cur = client;
+  for (let n = 0; n < MAX_CHAINE && idValide(cur.fusionneDans) && !chaine.has(cur.fusionneDans); n += 1) {
+    const suivant = await lire(cur.fusionneDans);
+    if (!suivant) break;
+    chaine.set(suivant.id, suivant);
+    cur = suivant;
+  }
+  const cible = chaine.get(resoudreClientId(client.id, [...chaine.values()])) ?? client;
+  const lus = new Map([[cible.id, cible]]);
+  let niveau = [cible.id];
+  for (let n = 0; n < MAX_CHAINE && niveau.length; n += 1) {
+    const nouveaux = (await lireSources(niveau)).filter((c) => c && !lus.has(c.id));
+    for (const c of nouveaux) lus.set(c.id, c);
+    niveau = nouveaux.map((c) => c.id);
+  }
+  const alias = construireAliases([...lus.values()]);
+  return { cible, sources: [...lus.values()].filter((c) => alias.get(c.id) === cible.id) };
 }
 
 // -- Soldes -------------------------------------------------------------------------------------------------------------
@@ -216,3 +244,27 @@ export function patchDefusion(a) {
 /** Clients fusionnés (pour l'écran « Fusions faites »), plus récents d'abord. */
 export const fusionsFaites = (clients) => liste(clients).filter((c) => c && idValide(c.fusionneDans))
   .sort((a, b) => entier(b.fusionneLe) - entier(a.fusionneLe) || String(a.id).localeCompare(String(b.id)));
+
+/**
+ * Tri « par solde » lu page par page : un client qui a absorbé des doublons est affiché avec le solde ADDITIONNÉ, il doit donc être
+ * rangé selon ce solde (et non le sien seul). `flux` : clients triés par soldeDzd ↓ ; `lire(id)` : une cible (quelques fiches au plus).
+ */
+export function fluxSoldeAvecFusions(flux, absorbes, lire, garder = () => true) {
+  if (!absorbes?.size) return flux;
+  const total = (c) => entier(c.soldeDzd) + (absorbes.get(c.id) ?? []).reduce((s, x) => s + entier(x.soldeDzd), 0);
+  const cibles = creerFlux(async () => {
+    const lus = (await Promise.all([...absorbes.keys()].map((id) => lire(id)))).filter((c) => c && !c.fusionneDans && garder(c));
+    return { docs: lus.sort((a, b) => total(b) - total(a)), fin: true };
+  }, { lot: Number.MAX_SAFE_INTEGER });
+  const autres = {
+    async tete() {
+      let x = await flux.tete();
+      while (x && absorbes.has(x.id)) { flux.prendre(); x = await flux.tete(); }
+      return x;
+    },
+    prendre: () => flux.prendre(),
+    get fini() { return flux.fini; },
+    get lus() { return flux.lus; },
+  };
+  return fusionnerFlux([cibles, autres], (a, b) => total(b) - total(a));
+}

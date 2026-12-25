@@ -12,16 +12,23 @@ export function normaliser(s) {
 
 export function chiffres(s) {
   if (s === null || s === undefined) return '';
-  return String(s).replace(/[^0-9]/g, '');
+  // Un clavier arabe saisit ٠-٩ ou ۰-۹ : ce sont les mêmes chiffres.
+  return String(s).replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 0xF)).replace(/[^0-9]/g, '');
+}
+
+/** Note montrée à l'écran et sur les reçus : les anciennes notes automatiques (« vente ven_… ») ne disent rien au client. */
+export function noteAffichable(note) {
+  return /^(vente|studio|shooting) (ven|rdv|sht)_[\w-]+$/.test(note ?? '') ? '' : note ?? '';
 }
 
 /** Clé de rapprochement : les 9 chiffres du numéro algérien national, '' si invalide. */
 export function telKey(tel) {
   let d = chiffres(tel);
   if (d.startsWith('00')) d = d.slice(2);
-  if (d.length === 12 && d.startsWith('213')) d = d.slice(3);
+  if (d.length === 13 && d.startsWith('2130')) d = d.slice(4); // « +213 (0)5… »
+  else if (d.length === 12 && d.startsWith('213')) d = d.slice(3);
   else if (d.length === 10 && d.startsWith('0')) d = d.slice(1);
-  return d.length === 9 ? d : '';
+  return d.length === 9 && !d.startsWith('0') ? d : ''; // « 0555 1234 5 » est un numéro incomplet, pas 213055…
 }
 
 export function numeroWhatsApp(tel) {
@@ -33,6 +40,18 @@ export function lienWhatsApp(tel, message) {
   const n = numeroWhatsApp(tel);
   if (!n) return null;
   return `https://wa.me/${n}?text=${encodeURIComponent(message === null || message === undefined ? '' : String(message))}`;
+}
+
+/** Liens de contact direct d'un client (null = pas de bouton). Aucun message prérempli, rien n'est envoyé tout seul. */
+export function liensContact(client) {
+  const n = numeroWhatsApp(client?.telephone);
+  const brut = chiffres(client?.telephone); // numéro fixe : appelable mais pas de WhatsApp
+  const compte = instagramPropre(client?.instagram);
+  return {
+    whatsapp: n ? `https://wa.me/${n}` : null,
+    appel: n ? `tel:+${n}` : /^0\d{8}$/.test(brut) ? `tel:${brut}` : null,
+    instagram: /^[A-Za-z0-9._]{1,30}$/.test(compte) ? `https://www.instagram.com/${compte}/` : null,
+  };
 }
 
 /** Remplace `{cle}` ; une clé absente (ou null) donne ''. */

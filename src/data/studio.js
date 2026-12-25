@@ -177,7 +177,7 @@ export async function creerRdv(saisie, { versement = null } = {}) {
     const c = conflitRdv({ id, date: s.date, heure: s.heure, dureeMin: s.dureeMin }, creneauxVersListe(creneaux, s.date), reglages);
     if (c) throw erreurConflit(c);
     const champs = champsRdv(s, client);
-    const versements = versement ? [ecrireVersement(tx, ctx, { client, paiement: versement, depuis, note: `studio ${id}` })] : [];
+    const versements = versement ? [ecrireVersement(tx, ctx, { client, paiement: versement, depuis, note: '' })] : [];
     tx.set(ref('rdvStudio', id), versFirestore({ ...champs, versements, statut: 'confirme', venteId: null, ...metaCreation(ctx) }));
     ecrireIndex(tx, ctx, s.date, indexApres(creneaux, id, champs));
     journaliser(tx, 'studio.rdv.creer', 'rdvStudio', id, { client: client.id, date: s.date, heure: s.heure });
@@ -270,7 +270,7 @@ export async function verserStudio(genre, id, paiement) {
     if (code) throw new ErreurMetier(code, { champ: 'montantDzd' });
     const client = await lireClient(tx, r.clientId);
     const depuis = await lireDepuis(tx);
-    const v = ecrireVersement(tx, ctx, { client, paiement, depuis, note: `${genre === 'rdv' ? 'studio' : 'shooting'} ${id}` });
+    const v = ecrireVersement(tx, ctx, { client, paiement, depuis, note: '' });
     tx.update(ref(col, id), { versements: [...(r.versements ?? []), v], ...metaMaj(ctx) });
     journaliser(tx, `studio.${genre}.verser`, col, id, { client: client.id, montant: v.montantDzd, caisse: v.caisse });
     return v.encaissementId;
@@ -294,7 +294,7 @@ export async function creerShooting(saisie, { versement = null } = {}) {
     const s = { ...saisie, premierVersementDzd: versement?.montantDzd ?? null };
     exiger(validerShooting(s));
     const depuis = versement ? await lireDepuis(tx) : null;
-    const versements = versement ? [ecrireVersement(tx, ctx, { client, paiement: versement, depuis, note: `shooting ${id}` })] : [];
+    const versements = versement ? [ecrireVersement(tx, ctx, { client, paiement: versement, depuis, note: '' })] : [];
     tx.set(ref('shootingsStudio', id), versFirestore({
       ...champsShooting(s, client), versements, statut: 'a_faire', livreLe: null, venteId: null, ...metaCreation(ctx),
     }));

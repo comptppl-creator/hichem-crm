@@ -73,6 +73,7 @@ export default {
   'commun.aucun': 'Aucun',
   'commun.chargement': 'Chargement…',
   'commun.envoi': 'Enregistrement…',
+  'commun.attente_reseau': 'Pas encore enregistré : gardez cette page ouverte jusqu’au retour d’internet.',
   'commun.erreur_titre': 'Un problème est survenu',
   'commun.formulaire_erreurs': 'Corrigez les champs signalés en rouge.',
   'commun.voir_plus': 'Voir {n} de plus',
@@ -106,6 +107,8 @@ export default {
   'executant.douaa': 'Douaa',
   'executant.ryma': 'Ryma',
   'executant.wissem': 'Wissem',
+  'contact.appeler': 'Appeler',
+  'executant.ali': 'Ali',
   'executant.dirigeant': 'Dirigeant',
   'executant.inconnu': 'Inconnu',
 

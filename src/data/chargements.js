@@ -11,7 +11,7 @@ import { lignesEnDette } from '../core/sponsors-ouverts.js';
 import { estErreurMetier } from '../core/erreurs.js';
 import { lecteurFirestore, fluxFirestore, totaux } from './pagination-curseur.js';
 import { comparerRecentsDabord, creerFlux, enchainerFlux, fusionnerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
-import { appliquerFusions, construireAliases } from '../core/fusion-clients.js';
+import { appliquerFusions, construireAliases, fluxSoldeAvecFusions } from '../core/fusion-clients.js';
 import { requetesStatsClient, statsClient } from '../core/etat-fin.js';
 import { dernierSponsor } from '../core/saisie-rapide.js';
 
@@ -120,10 +120,13 @@ export async function chargerClients() {
  * 'anciennete' : d'abord ceux qui doivent, dette la plus ancienne en premier (detteDepuis ↑), puis les autres par nom.
  * Les archivés (rares) et, hors tri par nom, le filtre Studio sont écartés après lecture (filtre local).
  */
-export function fluxClients({ studio = false, tri = 'nom', archives = false } = {}) {
+export function fluxClients({ studio = false, tri = 'nom', archives = false, absorbes = null } = {}) {
   const garder = (c) => (archives || !c.archive) && (!studio || c.studio === true);
   const doit = (c) => Number.isSafeInteger(c.soldeDzd) && c.soldeDzd > 0 && !!c.detteDepuis;
-  if (tri === 'solde') return fluxFirestore('clients', { orderBy: [['soldeDzd', 'desc']] }, { filtre: garder, lot: studio ? null : LOT_PAGE });
+  if (tri === 'solde') {
+    return fluxSoldeAvecFusions(fluxFirestore('clients', { orderBy: [['soldeDzd', 'desc']] }, { filtre: garder, lot: studio ? null : LOT_PAGE }),
+      absorbes, (id) => repos.clients.get(id).catch(() => null), garder);
+  }
   if (tri === 'anciennete') {
     return enchainerFlux([
       fluxFirestore('clients', { where: [['detteDepuis', '>', '']], orderBy: [['detteDepuis', 'asc']] }, { filtre: (c) => garder(c) && doit(c) }),
@@ -358,10 +361,11 @@ export async function chargerCreancesFin(au, today) {
   const { clients } = await chargerClients();
   if (au >= today) return { clients, operations: [], ventes: [], encaissements: [], remboursements: [] };
   const apres = { where: [['date', '>', au]] };
-  const [operations, ventes, encaissements, remboursements] = await Promise.all([
+  const [operations, ventes, encaissements, remboursements, { lignesSo, lignesOuvertes }] = await Promise.all([
     repos.operations.list(apres), repos.ventes.list(apres), repos.encaissements.list(apres), repos.remboursements.list(apres),
+    chargerLignesOuvertes(),
   ]);
-  return { clients, operations, ventes, encaissements, remboursements };
+  return { clients, operations, ventes, encaissements, remboursements, lignesSo, lignesOuvertes };
 }
 
 export async function chargerPub() {

@@ -106,3 +106,12 @@ test('releveClient : le solde cumulé de chaque ligne se réconcilie', () => {
   for (const l of r.lignes) { s += l.debitDzd - l.creditDzd; assert.equal(s, l.soldeDzd); }
   assert.equal(s, r.soldeFinDzd);
 });
+
+test('facture et reçu d’une saisie « avec paiement » : le reste dû tient compte du paiement du même instant', () => {
+  const client = { id: 'c1', nom: 'Client essai', soldeDzd: 3000 };
+  const operations = [{ id: 'ope_1', clientId: 'c1', date: '2026-11-10', createdAt: 1_800_000_000_000, prixDzd: 5000, statut: 'lance' }];
+  const encaissements = [{ id: 'enc_1', clientId: 'c1', date: '2026-11-10', createdAt: 1_800_000_000_000, montantDzd: 2000, caisse: 'liquide' }];
+  const src = { client, operations, ventes: [], encaissements, reglages: {} };
+  assert.equal(donneesRecu('operation', 'ope_1', src).resteDuDzd, 3000);
+  assert.equal(donneesRecu('encaissement', 'enc_1', src).resteDuDzd, 3000);
+});

@@ -281,3 +281,12 @@ test('fiche fusionnée : avance = somme des avances par client (un client débit
   assert.deepEqual(repartirAvance(p, 0), { parts: [], resteDzd: 0 });
   const copie = JSON.stringify(p); repartirAvance(p, 100); assert.equal(JSON.stringify(p), copie, 'arguments non modifiés');
 });
+
+test('date future refusée : remboursement et annulation (l\'argent sort le jour où il est rendu)', () => {
+  const client = { id: 'c1', soldeDzd: -10000 };
+  const saisie = { clientId: 'c1', date: '2027-03-15', caisse: 'liquide', montantDzd: 500, motif: 'x' };
+  assert.deepEqual(validerRemboursement(saisie, { client, today: '2026-12-25' }).erreurs, [{ champ: 'date', code: 'date_future' }]);
+  assert.equal(validerRemboursement({ ...saisie, date: '2026-12-25' }, { client, today: '2026-12-25' }).ok, true);
+  assert.deepEqual(validerAnnulation({ date: '2027-03-15', motif: 'x' }, { original: { type: 'remboursement', date: '2026-12-20' }, today: '2026-12-25' }).erreurs,
+    [{ champ: 'date', code: 'date_future' }]);
+});

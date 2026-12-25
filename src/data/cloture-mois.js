@@ -18,12 +18,12 @@ const dansMois = (champ, mois) => { const [du, au] = bornes(mois); return [[cham
 /** Totaux d'un mois tels qu'ils seraient figés maintenant (admin). */
 export async function preparerCloture(mois) {
   const reglages = await lireReglages();
-  const [clients, operations, ventes, encaissements, depenses, achatsUsd, remboursements, mouvementsCaisse, { lignesOuvertes }] = await Promise.all([
+  const [clients, operations, ventes, encaissements, depenses, achatsUsd, remboursements, mouvementsCaisse, { lignesOuvertes, lignesSo }] = await Promise.all([
     repos.clients.list(), repos.operations.list(), repos.ventes.list(), repos.encaissements.list(), repos.depenses.list(),
     repos.achatsUsd.list(), repos.remboursements.list(), repos.mouvementsCaisse.list(), chargerLignesOuvertes(),
   ]);
   return totauxMois({
-    mois, clients, operations, ventes, encaissements, depenses, achatsUsd, remboursements, mouvementsCaisse, lignesOuvertes,
+    mois, clients, operations, ventes, encaissements, depenses, achatsUsd, remboursements, mouvementsCaisse, lignesOuvertes, lignesSo,
     ouverture: ouvertureDepuisReglages(reglages?.caisses), depuis: reglages?.caisses?.depuis ?? null,
   });
 }

@@ -20,7 +20,7 @@ test('.env enregistré par Windows : UTF-8 avec ou sans BOM, UTF-16, ANSI', () =
   for (const b of cas) assert.equal(lireEnv(decoderTexte(b)).RELAIS_MOT_DE_PASSE, 'été2026');
 });
 test('clé API : retirée quelle que soit la casse (Windows ignore la casse)', () => {
-  assert.deepEqual(envClaude({ Path: 'p', Anthropic_Api_Key: 'k', relais_mot_de_passe: 'x' }), { Path: 'p' });
+  assert.deepEqual(envClaude({ Path: 'p', Anthropic_Api_Key: 'k', relais_mot_de_passe: 'x' }), { Path: 'p', CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' });
 });
 test('un seul relais à la fois, et le verrou disparaît avec le programme (même tué)', async () => {
   const dossier = mkdtempSync(join(tmpdir(), 'verrou é '));

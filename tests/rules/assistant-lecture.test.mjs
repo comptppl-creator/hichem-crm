@@ -54,6 +54,8 @@ const COLLECTIONS = [
   ['remboursements', 'rm1', E],
   // §52 : compteurs d'activité — l'employé lit seulement les siens (testé dans activite.test.mjs) ; admin et assistant : tout.
   ['activiteJour', 'x_2027-01-01', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
+  // §59 : anomalies détectées — écrites par l'équipe (création seule, anomalies.test.mjs), lues par l'admin et l'assistante seulement.
+  ['anomalies', '2027-01-01_x', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   ['propositionsAssistant', 'pa_x1', A],
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],
@@ -62,6 +64,8 @@ const COLLECTIONS = [
   ['rapportsMidi', '2027-01-01_x', E], ['passationsSoir', '2027-01-01_x', E],
   ['fichesJour', '2027-01-01_x', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   ['cloturesMois', '2026-01', A], ['cloturesMoisPrive', '2026-01', A],   // LOT4
+  // Discussion avec l'assistante : chacun les siennes (testé dans discussion.test.mjs) ; admin et assistant : tout.
+  ['discussions', 'x_2027-01-01_1', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
 ];
 
 // Le contenu des documents semés n'a aucune importance pour une LECTURE : seules les règles de lecture comptent.

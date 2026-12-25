@@ -44,4 +44,5 @@ export default {
   'ctl.confier': 'إسنادها إلى المساعدة',
   'ctl.en_ecart': 'غير مطابق',
   'ctl.anomalie_ouverte': 'خلل يجب تصحيحه: يطلب المراقِب التصحيح في «مراقبة الإعلانات».',
+  'ctl.anomalie_initiale': 'الخلل الأصلي',
 };

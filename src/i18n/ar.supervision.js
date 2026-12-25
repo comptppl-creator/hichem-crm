@@ -36,4 +36,11 @@ export default {
   'supervision.reserve': 'محجوز للمسؤول',
   'supervision.refuse': 'ممنوع',
   'supervision.pas_de_crm': 'لا شاشة من النظام.',
+  "supervision.anomalies": "أعطال مكتشفة",
+  "supervision.anomalies_resume": "أخطاء التطبيق على الهواتف: {h24} خلال آخر 24 ساعة، {j7} خلال 7 أيام.",
+  "supervision.anomalies_vide": "لا توجد أعطال مكتشفة.",
+  "supervision.anomalies_illisible": "تعذّرت قراءة الأعطال حاليا.",
+  "supervision.anomalie_page": "الشاشة «{page}»",
+  "supervision.anomalie_js": "خطأ",
+  "supervision.anomalie_promesse": "عملية فاشلة",
 };
