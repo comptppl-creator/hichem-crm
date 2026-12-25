@@ -16,7 +16,7 @@ import { t, formatDate } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
 import { lienWhatsApp } from '../core/text.js';
 import { etatPaiement, erreurVersement, heureDeMinutes } from '../core/studio.js';
-import { lignesPlanning, conflitSite, etatLiaison, autresServices, resteSite, reglagesSite, code, resume } from '../core/pont-site.js';
+import { lignesPlanning, lignesAnnulees, conflitSite, etatLiaison, autresServices, resteSite, reglagesSite, code, resume } from '../core/pont-site.js';
 import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
 import { modaleSaisie, groupePaiement, lienFiche } from './clients-commun.js';
@@ -76,6 +76,7 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
   // Planning et conflits
   // -------------------------------------------------------------------------
   const lignes = () => lignesPlanning(snap().commandes, snap().liaisons, ctx.now());
+  const annulees = () => lignesAnnulees(snap().commandes);
   const conflit = (saisie, reglagesStudio) => conflitSite(saisie, lignes(), reglagesStudio);
   const nonVerifie = () => reglages().complete && snap().etat !== 'actif';
 
@@ -91,9 +92,20 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
   };
 
   function ligneSite(r) {
+    if (r.statut === 'annule') {
+      return C.ligneCliquable({
+        id: `rdv-${r.id}`,
+        titre: `${t('site.etiquette')} · ${formatDate(r.date)} · ${C.isoler(`${r.heure}–${heureDeMinutes(r.fin)}`)} · ${r.clientNom}`,
+        detail: [r.type || null, t('site.demande', { code: r.code }),
+          r.acompteDzd > 0 ? t(r.remboursee ? 'site.annulee.remboursee' : 'site.annulee.a_rembourser', { montant: C.isoler(formatDzd(r.acompteDzd)) }) : null].filter(Boolean).join(' · '),
+        ton: r.acompteDzd > 0 && !r.remboursee ? 'danger' : undefined,
+        badge: C.badge(t('site.statut_commande.cancelled'), 'neutre'),
+        onClick: () => actionsCommande(commande(r.orderId)),
+      });
+    }
     return C.ligneCliquable({
       id: `rdv-${r.id}`,
-      titre: `${t('site.etiquette')} · ${formatDate(r.date)} · ${r.heure}–${heureDeMinutes(r.fin)} · ${r.clientNom}`,
+      titre: `${t('site.etiquette')} · ${formatDate(r.date)} · ${C.isoler(`${r.heure}–${heureDeMinutes(r.fin)}`)} · ${r.clientNom}`,
       detail: [r.type || null, t('site.demande', { code: r.code }), textePaiement(r)].filter(Boolean).join(' · '),
       ton: r.expire ? 'danger' : etatPaiement(r).resteDzd > 0 ? 'alerte' : undefined,
       badge: badgeLigne(r),
@@ -199,5 +211,5 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
     return C.carte({ id: 'site-autres', titre: t('site.autres.titre'), sousTitre: t('site.autres.aide'), enfants: [pageAutres.el] });
   }
 
-  return { banniere, lignes, conflit, nonVerifie, ligneSite, carteAutres, actionsCommande };
+  return { banniere, lignes, conflit, nonVerifie, ligneSite, annulees, carteAutres, actionsCommande };
 }

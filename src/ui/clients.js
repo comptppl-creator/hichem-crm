@@ -22,7 +22,7 @@
 import * as C from './composants.js';
 import { t } from '../i18n/index.js';
 import { entier, formatDzd } from '../core/money.js';
-import { normaliser, chiffres } from '../core/text.js';
+import { normaliser, numeroCherche } from '../core/text.js';
 import { clientsARelancer, resteAEncaisser } from '../core/debts.js';
 import { campagnesARenouveler } from '../core/operations.js';
 import { validerClient } from '../core/validation.js';
@@ -201,7 +201,7 @@ export async function afficher(conteneur, ctx) {
   function correspond(c) {
     if (etat.recherche) {
       const q = normaliser(etat.recherche);
-      const num = chiffres(etat.recherche).replace(/^0+/, '');
+      const num = numeroCherche(etat.recherche);
       const dansTexte = normaliser(`${c.nom ?? ''} ${c.instagram ?? ''}`).includes(q);
       const dansTel = num.length >= 3 && String(c.telKey ?? '').includes(num);
       if (!dansTexte && !dansTel) return false;

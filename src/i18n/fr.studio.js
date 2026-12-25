@@ -127,6 +127,15 @@ export default {
   // Pont du site de réservation (§39) — écran Studio, alertes, réglages
   // -------------------------------------------------------------------------
   'site.etiquette': 'SITE',
+  'site.annulee.a_rembourser': 'acompte à rembourser {montant}',
+  'site.annulee.remboursee': 'acompte remboursé {montant}',
+  'site.notif.titre': 'Du nouveau sur le site du studio',
+  'site.notif.demande': 'Nouvelle demande',
+  'site.notif.acompte': 'Acompte reçu {montant}',
+  'site.notif.annulation': 'Annulation',
+  'site.notif.autres': 'et {n} autre(s)',
+  'site.notif.voir': 'Voir le planning',
+  'site.notif.vu': 'Vu',
   'site.demande': 'demande {code}',
   'site.client_inconnu': 'Client du site',
   'site.acompte_recu': 'acompte reçu {montant}',

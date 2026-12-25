@@ -66,7 +66,14 @@ test('arabe : cas limites', () => {
   assert.equal(AR(1250), 'ألف ومائتان وخمسون دينارا جزائريا');
   assert.equal(AR(1000000), 'مليون دينار جزائري');
   assert.equal(AR(2500000), 'مليونان وخمسمائة ألف دينار جزائري');
-  assert.equal(AR(2000), 'ألفان دينار جزائري');
+  // Devant le nom compté, le duel perd son « ن » (état construit) : ألفا دينار, مائتا دينار.
+  assert.equal(AR(2000), 'ألفا دينار جزائري');
+  assert.equal(AR(200), 'مائتا دينار جزائري');
+  assert.equal(AR(5200), 'خمسة آلاف ومائتا دينار جزائري');
+  assert.equal(AR(2_000_000), 'مليونا دينار جزائري');
+  assert.equal(AR(200_000), 'مائتا ألف دينار جزائري');
+  assert.equal(AR(202), 'مائتان واثنان دينار جزائري');
+  assert.equal(nombreEnLettresAr(2000), 'ألفان', 'seul, le duel garde son ن');
   assert.equal(nombreEnLettresAr(3000), 'ثلاثة آلاف');
   assert.equal(AR(1250.5, { centimes: true }), 'ألف ومائتان وخمسون دينارا جزائريا وخمسون سنتيما');
   assert.equal(AR(1250.5), 'ألف ومائتان وخمسون دينارا جزائريا');
