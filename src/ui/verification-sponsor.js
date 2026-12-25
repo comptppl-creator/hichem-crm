@@ -4,6 +4,7 @@
 // sponsoring (fiche client) et par l'écran d'un sponsor ouvert. L'employé DEMANDE ; seule l'assistante répond : aucun bouton ne
 // permet de se déclarer « vérifié ». Écritures : data/verifications.js (création seule). textContent partout.
 // =============================================================================
+import { totauxSponsor } from '../core/prolongation.js';
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { formatUsd } from '../core/money.js';
@@ -19,7 +20,7 @@ const coupe = (s, n) => (String(s ?? '').length > n ? `${String(s).slice(0, n - 
 export function infoOperation(op, { dates, compteId = null } = {}) {
   if (!op || !OPS_LANCEES.includes(op.statut) || !PLATEFORMES_VER.includes(op.plateforme) || !dates) return null;
   return { id: op.id, type: 'operation', plateforme: op.plateforme, compteId: compteId ?? op.compteId ?? op.comptePubId ?? null, pageId: op.pageId || null,
-    budgetCrmUsdCents: Number.isSafeInteger(op.budgetUsdCents) ? op.budgetUsdCents : null, dateDebut: dates.debut, dateFin: dates.dernierJour ?? null,
+    budgetCrmUsdCents: Number.isSafeInteger(op.budgetUsdCents) ? totauxSponsor(op).budgetUsdCents : null, dateDebut: dates.debut, dateFin: dates.dernierJour ?? null,
     ciblageAttendu: op.ciblageAttendu ?? null };
 }
 /** Infos d'un sponsor ouvert (budget = celui d'un jour, courant). */
