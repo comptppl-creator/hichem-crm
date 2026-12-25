@@ -165,6 +165,10 @@ describe('Compléments : reçus, relevés, CSV, renouvellements, budgets (naviga
     assert.ok(dim.opW >= 120, `colonne Opération lisible (${dim.opW}px)`);
     assert.ok(dim.ecranW <= dim.vw, 'la page ne déborde pas : seul le tableau défile');
     await capture(page, 'cp-04-releve');
+    // À l'impression aussi la date reste entière (elle se coupait en « 202 / 6 » sur les relevés A4)
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await page.locator('.document-table tbody td').first().evaluate((n) => getComputedStyle(n).whiteSpace), 'nowrap');
+    await page.emulateMedia({ media: 'screen' });
     await page.locator('#btn-doc-fermer').click();
     // Depuis avant-hier : le sponsoring (il y a 9 j) devient le solde de début
     await page.locator('#btn-releve').click();
