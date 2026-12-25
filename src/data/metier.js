@@ -819,7 +819,7 @@ export async function enregistrerRemboursement(saisie) {
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie?.date ?? ctx.today };
-    exiger(validerRemboursement(r, { client, depuis, motifRequis: !ctx.s.estAdmin }));
+    exiger(validerRemboursement(r, { client, depuis, today: ctx.today, motifRequis: !ctx.s.estAdmin }));
     if (r.montantDzd > avance) throw new ErreurMetier('trop_grand', { champ: 'montantDzd', raison: 'solde_a_reparer' });
     const doc = documentRemboursement({ client, saisie: r });
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
@@ -855,7 +855,7 @@ async function enregistrerRemboursementFusion(ctx, id, saisie, sourcesIds) {
     const composants = [principal, ...sources];
     const { parts, resteDzd } = repartirAvance(composants.map((c) => ({ ...c, soldeDzd: -(avances.get(c.id) ?? 0) })), r.montantDzd);
     // validation structurelle (date, caisse, motif, montant entier) sur le principal ; plafond = avance TOTALE de la fiche fusionnée
-    const erreurs = validerRemboursement(r, { client: principal, depuis, motifRequis: !ctx.s.estAdmin, plafond: false }).erreurs;
+    const erreurs = validerRemboursement(r, { client: principal, depuis, today: ctx.today, motifRequis: !ctx.s.estAdmin, plafond: false }).erreurs;
     if (!erreurs.some((e) => e.champ === 'montantDzd') && (resteDzd > 0 || !parts.length)) erreurs.push({ champ: 'montantDzd', code: 'trop_grand' });
     exiger({ ok: erreurs.length === 0, erreurs });
     parts.forEach((p, i) => {
@@ -885,7 +885,7 @@ export async function annulerRemboursement(remboursementId, { date, motif, id: i
     const client = await lireClient(tx, original.clientId);
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const a = { date: date ?? ctx.today, motif };
-    exiger(validerAnnulation(a, { original, depuis }));
+    exiger(validerAnnulation(a, { original, depuis, today: ctx.today }));
     const doc = documentAnnulation({ original, saisie: a });
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);

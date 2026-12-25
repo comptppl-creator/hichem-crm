@@ -5,7 +5,7 @@ import { db } from './firebase.js';
 import * as S from './sdk.js';
 import { repos } from './repo.js';
 import { sessionRequise } from './session.js';
-import { ajouterJours } from '../core/dates.js';
+import { ajouterJours, msDe } from '../core/dates.js';
 import { controlerPeriode, planifierPublication, SEUILS_CONTROLE } from '../core/controle-interne.js';
 import { traduireErreur, versDoc, versFirestore } from './outils.js';
 import { noterControle } from './supervision.js';
@@ -36,7 +36,7 @@ export async function executerControle({ today, now, clients, seuils } = {}) {
     repos.offres.list({ limit: 200 }),
     alertesControle(),
     // D61 : remboursements saisis par l'équipe (une alerte admin chacun) ; un refus de lecture fait échouer le contrôle (compté en erreur, jamais silencieux)
-    repos.remboursements.list({ where: [['date', '>=', du]], limit: MAX_REMBOURSEMENTS }),
+    repos.remboursements.list({ where: [['createdAt', '>=', msDe(du, '00:00')]], limit: MAX_REMBOURSEMENTS }),
     repos.users.list(),
   ]);
   const auteurs = new Map(utilisateurs.map((u) => [u.id, { nom: u.nom ?? '', role: u.role ?? '' }]));

@@ -242,7 +242,9 @@ export function controlerPeriode({ today, operations, historiqueParClient, clien
   // D61 : chaque remboursement saisi par un employé (auteurs : Map ou objet uid → { nom, role }) ; un auteur inconnu compte comme employé
   const aut = auteurs instanceof Map ? auteurs : new Map(Object.entries(auteurs ?? {}));
   for (const r of liste(remboursements)) {
-    if (!estJour(r.date) || r.date < du || r.date > today) continue;
+    // Fenêtre sur le jour de SAISIE : un remboursement antidaté (ou mal daté) doit quand même alerter l'admin.
+    const saisiLe = Number.isSafeInteger(r.createdAt) && r.createdAt > 1_500_000_000_000 ? jourDe(r.createdAt) : r.date;
+    if (!estJour(saisiLe) || saisiLe < du || saisiLe > today) continue;
     out.push(...controlerRemboursement(r, { auteur: aut.get(r.createdBy) ?? null }));
   }
   const rang = (c) => NIVEAUX_CONTROLE.indexOf(c.niveau);

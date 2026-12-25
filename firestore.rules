@@ -713,6 +713,7 @@ service cloud.firestore {
     match /remboursements/{id} {
       allow read: if estEquipe() || estAssistant() || estComptable();   // LOT4 : comptable
       allow create: if estEquipe() && metaCreation() && saisieRecente() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
+                    && debutJourMs(nouv().date) <= request.time.toMillis() + 300000   // jamais daté d'un jour à venir
                     && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv())
                          && (estAdmin() || texteRequis(nouv().motif, 200))
                          && getAfter(/databases/$(database)/documents/clients/$(nouv().clientId)).data.soldeDzd

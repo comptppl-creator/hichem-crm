@@ -55,7 +55,7 @@ export async function rendreAvance(ctx, { client: clientFiche, apres, sources = 
     placeholder: t('fiche.montant_exemple'), aide: t('rb.montant_aide', { montant: montant(avance) }) });
   const champCaisse = C.champ({ nom: 'caisse', libelle: t('rb.caisse'), type: 'select', requis: true, valeur: 'liquide',
     options: CAISSES_REMBOURSEMENT.map((c) => ({ valeur: c, libelle: t(`caisse.${c}`) })) });
-  const champDate = C.champ({ nom: 'date', libelle: t('rb.date'), type: 'date', requis: true, valeur: ctx.today(), aide: depuis ? t('rb.date_aide', { depuis }) : undefined });
+  const champDate = C.champ({ nom: 'date', libelle: t('rb.date'), type: 'date', requis: true, valeur: ctx.today(), max: ctx.today(), aide: depuis ? t('rb.date_aide', { depuis }) : undefined });
   const champMotif = C.champ({ nom: 'motif', libelle: t(equipe ? 'rb.motif_equipe' : 'rb.motif'), requis: equipe, longueurMax: MAX_MOTIF_REMBOURSEMENT,
     aide: t(equipe ? 'rb.motif_equipe_aide' : 'rb.motif_aide') });
   const toutRendre = C.bouton({ libelle: t('rb.tout', { montant: montant(avance) }), variante: 'secondaire', plein: true, id: 'btn-rb-tout',
@@ -66,7 +66,7 @@ export async function rendreAvance(ctx, { client: clientFiche, apres, sources = 
     titre: t('rb.titre', { client: client.nom }), ok: t('rb.ok'), champs: [champMontant, champCaisse, champDate, champMotif],
     contenu: [C.el('p', { class: 'modale-texte', id: 'rb-avance', text: t('rb.avance_dispo', { montant: montant(avance) }) }), toutRendre],
     valider: (v) => {
-      const res = validerRemboursement(saisie(v), { client, depuis, motifRequis: equipe });
+      const res = validerRemboursement(saisie(v), { client, depuis, today: ctx.today(), motifRequis: equipe });
       return res.erreurs.map((e) => (e.champ === 'montantDzd' && e.code === 'trop_grand' && Number.isFinite(saisieDzd(v.montantDzd)) && saisieDzd(v.montantDzd) <= 1_000_000_000
         ? { ...e, message: t('rb.erreur_plafond', { montant: montant(avance) }) } : e));
     },
@@ -91,13 +91,13 @@ export async function annulerUnRemboursement(ctx, { remboursement, apres }) {
   if (!ctx.estAdmin) return false;
   const metier = await import('../data/metier.js');
   const depuis = ctx.reglages?.caisses?.depuis ?? null;
-  const champDate = C.champ({ nom: 'date', libelle: t('rb.date'), type: 'date', requis: true, valeur: ctx.today() });
+  const champDate = C.champ({ nom: 'date', libelle: t('rb.date'), type: 'date', requis: true, valeur: ctx.today(), max: ctx.today() });
   const champMotif = C.champ({ nom: 'motif', libelle: t('rb.annuler_motif'), requis: true, longueurMax: MAX_MOTIF_REMBOURSEMENT, aide: t('rb.annuler_aide') });
   const ok = await modaleSaisie({
     titre: t('rb.annuler_titre'), ok: t('rb.annuler_ok_bouton'), danger: true, champs: [champDate, champMotif],
     contenu: [C.el('p', { class: 'modale-texte', text: t('rb.annuler_texte', { montant: montant(remboursement.montantDzd), caisse: t(`caisse.${remboursement.caisse}`) }) })],
     valider: (v) => {
-      const e = validerAnnulation({ date: v.date ?? '', motif: v.motif ?? '' }, { original: remboursement, depuis }).erreurs;
+      const e = validerAnnulation({ date: v.date ?? '', motif: v.motif ?? '' }, { original: remboursement, depuis, today: ctx.today() }).erreurs;
       if (v.date && !estJour(v.date)) return [{ champ: 'date', code: 'date_invalide' }];
       return e.filter((x) => x.champ === 'date' || x.champ === 'motif');
     },
