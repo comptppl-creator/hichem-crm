@@ -573,10 +573,12 @@ export function ouvrirModale({ titre, contenu, boutons = [] } = {}) {
     const avant = document.activeElement;
     const idTitre = nouvelIdDom('modale');
     let fini = false;
+    let surRetour = null;
     const dlg = el('dialog', { class: 'modale', aria: { labelledby: idTitre } });
     const fermer = (valeur) => {
       if (fini) return;
       fini = true;
+      window.removeEventListener('hashchange', surRetour);
       try { dlg.close(); } catch { /* déjà fermée */ }
       dlg.remove();
       if (avant && avant.isConnected && typeof avant.focus === 'function') avant.focus();
@@ -614,6 +616,10 @@ export function ouvrirModale({ titre, contenu, boutons = [] } = {}) {
       el('div', { class: 'modale-contenu' }, contenu ?? null),
       actions);
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); if (!occupe) fermer(null); });
+    // « Retour » du navigateur : l'écran change dessous, la fenêtre se ferme avec lui.
+    const hashOuverture = location.hash;
+    surRetour = () => { if (location.hash !== hashOuverture && !occupe) fermer(null); };
+    window.addEventListener('hashchange', surRetour);
     document.body.append(dlg);
     dlg.showModal();
     const cible = dlg.querySelector('input, select, textarea') ?? btns[0];
