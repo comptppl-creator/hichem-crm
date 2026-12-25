@@ -24,6 +24,7 @@ const session = await import('../src/data/session.js');
 const { repos } = await import('../src/data/repo.js');
 const metier = await import('../src/data/metier.js');
 const { exporterTout } = await import('../src/data/sauvegarde.js');
+const { listerRestes, supprimerRestes } = await import('../src/data/import-restes.js');
 const { lignesCaisse, soldes, ouvertureDepuisReglages } = await import('../src/core/ledger.js');
 const { preparerImport } = await import('../src/import/index.js');
 const { ecrireImport } = await import('../src/import/ecrire.js');
@@ -48,9 +49,6 @@ const voir = (lib, attendu, obtenu) => {
   if (!ok) ecarts += 1;
   console.log(`  ${ok ? 'OK   ' : 'ÉCART'} ${lib.padEnd(66)} attendu ${String(attendu).padStart(10)}  obtenu ${String(obtenu).padStart(10)}`);
 };
-// Limite CONNUE du delta (il ne supprime jamais rien) : affichée pour la procédure manuelle, ne fait pas échouer la répétition.
-// Si la ligne devient « OK », la limite a été corrigée : la déplacer dans les contrôles ci-dessus.
-const limite = (lib, voulu, obtenu) => console.log(`  ${isDeepStrictEqual(obtenu, voulu) ? 'OK    ' : 'À FAIRE'} ${lib}`);
 const preparer = (texte, importExistant) => preparerImport(texte, { nomFichier: 'jeu-invente.json', now: Date.now(), uid: cr.localId, importExistant });
 const importer = async (texte, importExistant, options) => ecrireImport(preparer(texte, importExistant), options);
 const solde = async (id) => (await repos.clients.get(id))?.soldeDzd ?? null;
@@ -136,11 +134,17 @@ voir('vente supprimée dans le nouveau CRM : pas recréée', null, await repos.o
 voir('paiement de la vente supprimée : non importé', null, await repos.encaissements.get(`enc_${opSupprimee.id}`));
 voir('solde du client de la vente supprimée : inchangé', soldeSupprimeOp, await solde(cSupprimeOp.id));
 
-console.log('\n=== À faire à la main (le delta ne retire rien de ce que l’ancien CRM a effacé ou déplacé) ===');
-limite('paiement effacé dans l’ancien CRM : le supprimer aussi dans le nouveau', client(cEfface.id).unpaid, await solde(cEfface.id));
-limite('« à faire » validée : supprimer l’ancienne commande dans le nouveau CRM', null, await repos.operations.get(todoImpayee.id));
-limite('« à faire » déjà payée validée : supprimer aussi son paiement en double', 1,
+console.log('\n=== Effacé ou déplacé dans l’ancien CRM : liste puis suppression (bouton de l’écran d’import) ===');
+const restes = await listerRestes(preparer(JSON.stringify(neuf), true));
+voir('lignes proposées à la suppression', [todoImpayee.id, todoPayee.id, efface.id, `enc_${todoPayee.id}`].sort().join(' '), restes.map((r) => r.doc.id).sort().join(' '));
+voir('suppressions refusées', 0, (await supprimerRestes(restes)).refuses.length);
+voir('paiement effacé : solde égal à l’ancien', client(cEfface.id).unpaid, await solde(cEfface.id));
+voir('« à faire » validée : l’ancienne commande a disparu', null, await repos.operations.get(todoImpayee.id));
+voir('« à faire » déjà payée validée : une seule fois en caisse', 1,
   [await repos.encaissements.get(`enc_${todoPayee.id}`), await repos.encaissements.get(`enc_tx_valide_${todoPayee.id}`)].filter(Boolean).length);
+voir('« à faire » déjà payée validée : solde du client égal à l’ancien', Math.round(client(todoPayee.clientId).unpaid), await solde(todoPayee.clientId));
+voir('plus rien à supprimer', 0, (await listerRestes(preparer(JSON.stringify(neuf), true))).length);
+voir('« Réparer les soldes » ensuite : aucun client corrigé', 0, (await metier.recalculerSoldesClients()).corriges);
 
 console.log('\n=== Caisses au delta ===');
 const ancienne = preparer(JSON.stringify(neuf), true).ouvertureCaisses.liquideDzd;
@@ -158,7 +162,7 @@ voir('toujours les mêmes non importés', r2.laisses.retenus, r3.laisses.retenus
 // ---------------------------------------------------------------- sauvegarde, dégâts, restauration
 console.log('\n=== Sauvegarde puis restauration ===');
 const trier = (s) => Object.fromEntries(Object.entries(s.collections).map(([n, l]) => [n, [...l].sort((a, b) => a.id.localeCompare(b.id))]));
-const avant = await exporterTout();
+const avant = JSON.parse(JSON.stringify(await exporterTout()));   // comme le fichier (JSON écrit -0 comme 0)
 const dossier = mkdtempSync(join(tmpdir(), 'repetition-'));
 const fichier = join(dossier, 'sauvegarde.json');
 writeFileSync(fichier, JSON.stringify(avant));
@@ -169,9 +173,14 @@ await metier.creerClient({ nom: 'Client En Trop', telephone: '0770888888' });
 const outil = fileURLToPath(new URL('./restaurer-sauvegarde.mjs', import.meta.url));
 const sortie = execFileSync(process.execPath, [outil, fichier, '--emulateur', '--projet', PROJECT, '--ecrire', '--effacer-en-trop'], { encoding: 'utf8' });
 console.log(sortie.trim().split('\n').slice(-2).join('\n'));
-const apres = trier(await exporterTout());
-voir('base identique à la sauvegarde (collections différentes)', 0,
-  Object.entries(trier(avant)).filter(([n, l]) => !isDeepStrictEqual(l, apres[n])).length);
+const apres = trier(JSON.parse(JSON.stringify(await exporterTout())));
+const differentes = Object.entries(trier(avant)).filter(([n, l]) => !isDeepStrictEqual(l, apres[n]));
+for (const [n, l] of differentes) {
+  const la = new Map(apres[n].map((d) => [d.id, d]));
+  const x = l.find((d) => !isDeepStrictEqual(d, la.get(d.id)));
+  console.log(`  différence ${n} : ${l.length} → ${apres[n].length} ; ${JSON.stringify(x)?.slice(0, 300)} → ${JSON.stringify(la.get(x?.id))?.slice(0, 300)}`);
+}
+voir('base identique à la sauvegarde (collections différentes)', 0, differentes.length);
 rmSync(dossier, { recursive: true, force: true });
 
 console.log(`\n${ecarts} écart(s).`);

@@ -365,6 +365,10 @@ describe('Réglages (navigateur + émulateurs)', { skip: SAUTER, timeout: 900_00
     await adminDelete(`clients/${disparu.id}`);
     const delta = JSON.parse(await fs.readFile(FIX('ancien-b.json'), 'utf8'));
     const lignes = (delta.data ?? delta).payments;
+    const efface = planB.collections.encaissements.find((e) => e.clientId !== disparu.id && !e.operationId);
+    const retire = lignes.findIndex((p) => `enc_${p.id}` === efface.id || p.id === efface.id);
+    assert.ok(retire >= 0, 'paiement du fichier à effacer');
+    lignes.splice(retire, 1);
     lignes.push({ id: 'pay_delta_test', clientId: disparu.id, clientName: disparu.nom, amount: 4321, method: 'Cash', date: today, createdAt: now });
     await page.evaluate(() => { location.hash = '#/reglages'; });
     await allerA(page, '#/reglages/import', 'Importer mes anciennes données');
@@ -378,6 +382,11 @@ describe('Réglages (navigateur + émulateurs)', { skip: SAUTER, timeout: 900_00
     const [rDelta] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-rapport').click()]);
     assert.match(norm(await fs.readFile(await rDelta.path(), 'utf8')), /Non importés, à vérifier à la main \(\d+\)/);
     assert.equal(await adminGet('encaissements/pay_delta_test'), null);
+    // le paiement retiré du fichier est listé, puis supprimé à la demande
+    await page.locator('#btn-supprimer-restes').click();
+    await page.locator('dialog.modale').getByRole('button', { name: /Supprimer ces lignes/ }).click();
+    await page.locator('#import-restes-fait').waitFor();
+    assert.equal(await adminGet(`encaissements/${efface.id}`), null);
     assert.deepEqual(erreurs, [], `erreurs JavaScript : ${erreurs.join(' | ')}`);
 
     // ----- arabe -----

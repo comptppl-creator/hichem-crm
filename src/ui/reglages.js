@@ -752,6 +752,30 @@ function textesCorrections(plan, inclureNoms, fd, fu) {
   return { resume: t('import.corrections.resume', { ok: nb('appliquee'), conf: nb('confirmee'), non: nb('non_appliquee') }), lignes, autres };
 }
 
+/** « Effacées dans l'ancien CRM, encore ici » (import delta) : liste, puis suppression confirmée. Remplie après lecture. */
+function carteRestes(plan, ctx) {
+  const hote = C.el('div', { id: 'import-restes-hote' });
+  const ligne = (r) => [libelleSi(`import.coll.${r.col}`, r.col), r.doc.clientNom ?? r.doc.libelle, r.doc.date ? formatDate(r.doc.date) : null,
+    formatDzd(r.doc.montantDzd ?? r.doc.prixDzd ?? r.doc.totalDzd ?? 0), r.intact ? null : t('import.restes.modifiee')].filter(Boolean).join(' · ');
+  const remplir = async () => {
+    const { listerRestes, supprimerRestes } = await import('../data/import-restes.js');
+    const restes = await listerRestes(plan);
+    C.vider(hote);
+    if (!restes.length) return;
+    const n = restes.filter((r) => r.intact).length;
+    hote.append(C.carte({ id: 'import-restes', ton: 'alerte', titre: t('import.restes.titre', { n: restes.length }), sousTitre: t('import.restes.aide'), enfants: [
+      C.el('ul', { class: 'liste' }, restes.slice(0, 200).map((r) => C.el('li', { text: ligne(r) }))),
+      n ? C.bouton({ libelle: t('import.restes.supprimer', { n }), variante: 'secondaire', plein: true, id: 'btn-supprimer-restes', onClick: async () => {
+        if (!(await ctx.confirmer(t('import.restes.confirmer', { n }), { titre: t('import.restes.titre', { n: restes.length }), ok: t('import.restes.supprimer', { n }) }))) return;
+        const res = await supprimerRestes(restes);
+        await remplir();
+        hote.prepend(C.el('p', { id: 'import-restes-fait', attrs: { role: 'status' }, text: t('import.restes.fait', { n: res.supprimes, refuses: res.refuses.length }) }));
+      } }) : null] }));
+  };
+  remplir().catch((e) => { console.error(e); C.vider(hote).append(C.el('p', { class: 'champ-erreur', text: t('import.restes.erreur') })); });
+  return hote;
+}
+
 /** « Non importés, à vérifier » : une ligne lisible par document (quoi, client, date, montant), pas seulement leur nombre. */
 function lignesNonImportees(plan, retenus) {
   return Object.entries(retenus ?? {}).flatMap(([col, ids]) => {
@@ -1018,6 +1042,7 @@ async function ecranImport(conteneur, ctx) {
           res.avertissement ? C.el('p', { class: 'champ-erreur', id: 'import-avertissement', text: t('import.rapport.avertissement_recalcul') }) : null] }),
         nonImportees.length ? C.carte({ id: 'import-non-importes', ton: 'alerte', titre: t('import.rapport.retenus'), enfants: [
           C.el('ul', { class: 'liste' }, nonImportees.slice(0, 200).map((x) => C.el('li', { text: x })))] }) : null,
+        carteRestes(plan, ctx),
         carteCorrections(),
         carteStudioApercu(),
         C.lienBouton({ libelle: t('import.controler'), lien: '#/reglages/controle', plein: true, id: 'lien-controle' }),
