@@ -38,7 +38,7 @@ function depensesDe(depenses, employeId, mois) {
   return (depenses ?? []).filter((d) => d && d.employeId === employeId && d.periode === mois);
 }
 
-function totalPaye(depenses, employeId, mois) {
+export function totalPaye(depenses, employeId, mois) {
   return depensesDe(depenses, employeId, mois)
     .filter((d) => CATEGORIES_PAYE.includes(d.categorie))
     .reduce((t, d) => t + entier(d.montantDzd), 0);

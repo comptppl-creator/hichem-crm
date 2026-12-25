@@ -414,7 +414,11 @@ export async function changerStatut(opId, vers, params = {}) {
     }
     const delta = effetDette(op, patch);
     const client = delta ? await lireClient(tx, op.clientId) : null;
+    // Prolongation qui entre en « problème » (ou en sort) : le cumul de l'origine suit la dette.
+    const horsCumul = estProlongation({ id: opId }) && (op.statut === 'probleme') !== (vers === 'probleme');
+    const origine = horsCumul ? await lireOperation(tx, origineDe(opId)) : null;
     tx.update(ref('operations', opId), versFirestore(patch));
+    if (origine) corrigerCumul(tx, origineDe(opId), origine, op, { ...op, ...patch }, ctx);
     if (client) appliquerSolde(tx, client, delta, ctx);
     journaliser(tx, `operation.${vers}`, 'operations', opId, { de: op.statut, delta });
   });
@@ -519,7 +523,11 @@ export async function modifierOperation(opId, patch) {
 }
 
 /** Lot 11 (admin) : une ligne de prolongation corrigée ou supprimée ajuste le cumul de son origine. */
-function corrigerCumul(tx, origineId, origine, avant, apres, ctx) {
+function corrigerCumul(tx, origineId, origine, avantBrut, apresBrut, ctx) {
+  // Une ligne « en problème » est hors dette : elle ne compte pas non plus dans le cumul (totaux du sponsor, suivi client).
+  const compte = (x) => (x.statut === 'probleme' ? {} : x);
+  const avant = compte(avantBrut);
+  const apres = compte(apresBrut);
   const suite = cumulProlongation({ suite: cumulProlongation(origine, avant, -1) }, apres, 1);
   if (origine.suite?.derniere) suite.derniere = origine.suite.derniere;
   else delete suite.derniere;

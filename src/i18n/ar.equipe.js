@@ -183,6 +183,7 @@ export default {
   'equipe.paie.total_paye': 'المدفوع',
   'equipe.paie.total_reste': 'المتبقي للدفع',
   'equipe.paie.figer': 'تجميد أجور الشهر',
+  'equipe.paie.prec_non_figee': 'جمّد أجور {mois} أولا: وإلا لن يُرحّل باقي السلفة غير المقتطع.',
   'equipe.paie.figer_aide': 'التجميد يحفظ أرقام الشهر كما هي حتى لو تغيرت القواعد لاحقا.',
   'equipe.paie.figer_confirmer': 'تجميد أجور {mois}؟ لن تتغير الكشوف (يبقى الدفع ممكنا).',
   'equipe.paie.figee_ok': 'تم تجميد الأجور.',
