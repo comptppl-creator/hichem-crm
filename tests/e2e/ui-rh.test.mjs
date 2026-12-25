@@ -25,6 +25,10 @@ async function semer() {
   await dos('e2', { contrat: 'Essai', finEssai: ajouterJours(today, 5) });
   await dos('e3', { contrat: 'CDI', droitAnnuel: 2 });
   await dos('e4', { contrat: 'CDI' });
+  const an = Number(today.slice(0, 4));
+  for (const [jour, justifiee, motif] of [[`${an}-02-03`, true, 'Médecin'], [`${an}-04-07`, false, ''], [`${an - 1}-06-09`, false, '']]) {
+    await adminSet(`absences/e4_${jour}`, { employeId: 'e4', date: jour, justifiee, motif, source: 'app', ...meta });
+  }
 }
 
 describe('Équipe › RH (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 }, () => {
@@ -112,6 +116,32 @@ describe('Équipe › RH (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     await page.locator('dialog.modale').getByRole('button', { name: 'Annuler' }).first().click();
     await page.getByText('Congé annulé.').waitFor();
     assert.equal((await adminList('conges')).length, 0);
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
+  it('fiche : historique annuel des absences, lu seulement sur demande, FR et arabe', async () => {
+    const { page, contexte, erreurs } = await ouvrir('admin@test.dz', '#/equipe/rh?emp=e4', 'Fiche RH');
+    const an = Number(S.today.slice(0, 4));
+    await page.locator('#rh-abs-voir').waitFor();
+    assert.equal(await page.locator('#rh-abs-total').count(), 0, 'rien avant la demande');
+    await page.locator('#rh-abs-voir').click();
+    await page.locator('#rh-abs-total').waitFor();
+    assert.equal(await texte(page, '#rh-abs-total'), 'Total : 2 · justifiées : 1 · non justifiées : 1');
+    const zone = await texte(page, '#rh-carte-absences');
+    assert.ok(zone.includes(`03/02/${an}`) && zone.includes('Médecin') && zone.includes(`07/04/${an}`), zone);
+    assert.ok(!zone.includes(`09/06/${an - 1}`), zone);
+    await page.locator('#rh-carte-absences [name="annee-abs"]').selectOption(String(an - 1));
+    assert.match(await texte(page, '#rh-carte-absences'), new RegExp(`09/06/${an - 1}`));
+    await controlesMiseEnPage(page);
+    await page.locator('#btn-langue').click();
+    await page.locator('#rh-abs-voir').click();
+    await page.locator('#rh-abs-total').waitFor();
+    assert.match(await texte(page, '#rh-abs-total'), /المجموع/);
+    // La langue est enregistrée sur le compte : revenir au français et attendre l'écriture.
+    await page.locator('#btn-langue').click();
+    for (let i = 0; i < 50 && (await adminGet(`users/${S.uids.admin}`)).langue !== 'fr'; i += 1) await page.waitForTimeout(100);
+    assert.equal((await adminGet(`users/${S.uids.admin}`)).langue, 'fr');
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

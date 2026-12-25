@@ -7,6 +7,7 @@ import { validerDossier, validerConge, joursOuvres } from '../core/rh.js';
 
 const dossiers = creerRepo('dossiersRh');
 const conges = creerRepo('conges');
+const absences = creerRepo('absences');
 
 const premiereErreur = (r) => new ErreurMetier(r.erreurs[0].code, { champ: r.erreurs[0].champ, erreurs: r.erreurs });
 const propre = (s) => (typeof s === 'string' ? s.trim() : s);
@@ -26,6 +27,11 @@ export function chargerConges({ depuis, limite = 500 } = {}) {
 export async function chargerCongesEmploye(employeId, limite = 200) {
   const l = await conges.list({ where: [['employeId', '==', employeId]], limit: limite });
   return l.sort((a, b) => String(b.du).localeCompare(String(a.du)));
+}
+
+/** Absences d'un salarié, toutes années (un seul filtre d'égalité : aucun index à déployer). */
+export async function chargerAbsencesEmploye(employeId) {
+  return absences.list({ where: [['employeId', '==', employeId]], limit: 500 });
 }
 
 /** Crée ou met à jour le dossier de l'employé. Champs vides = absents (null pour les dates). */
