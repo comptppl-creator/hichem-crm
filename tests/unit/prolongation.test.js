@@ -48,3 +48,15 @@ test('seul un sponsor lancé ou vérifié (pas une prolongation) se prolonge ou 
     assert.equal(f(prolonge), false);
   }
 });
+
+test('suivi client : un sponsor en pause se lit « pause », la date de fin ne change pas, aucun montant en USD', () => {
+  const op = { id: 'ope_9', clientId: 'c1', statut: 'lance', plateforme: 'meta', offreId: null, prixDzd: 10000, budgetUsdCents: 2000,
+    dureeJours: 7, date: '2026-12-18', jourExecution: '2026-12-18', dateExecution: Date.parse('2026-12-18T09:00:00Z') };
+  const voir = (o, jour) => projeterPourClient({ client: { id: 'c1', nom: 'X' }, operations: [o], now: Date.parse(`${jour}T10:00:00Z`) }).sponsors[0];
+  const actif = voir(op, '2026-12-19');
+  const pause = voir({ ...op, suite: { pause: true } }, '2026-12-19');
+  assert.equal(pause.statut, 'pause');
+  assert.equal(pause.fin, actif.fin);
+  assert.deepEqual([pause.devise, pause.budget, pause.budgetPlateforme], ['DZD', 10000, null]);
+  assert.equal(voir({ ...op, suite: { pause: true } }, '2026-12-26').statut, 'termine');
+});

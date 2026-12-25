@@ -56,6 +56,7 @@ function etatSponsor(s, today) {
   const e = etatFin(s.debut, s.fin, today, { termine: s.statut === 'termine' });
   // Projection publiée avant la fin : la date passée se lit « Terminé » (jamais « En retard » chez le client).
   if (e.clef === 'retard' || e.clef === 'termine') return { etat: { clef: 'termine', jours: null, urgence: 'neutre' }, texte: t('track.statut.termine') };
+  if (s.statut === 'pause') return { etat: { clef: 'pause', jours: null, urgence: 'alerte' }, texte: t('track.statut.pause') };
   if (s.statut === 'arrete' && e.clef === 'en_cours') return { etat: e, texte: t('track.statut.arrete') };
   return { etat: e, texte: libelleEtat(e) };
 }
