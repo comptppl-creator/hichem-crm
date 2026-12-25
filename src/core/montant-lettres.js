@@ -81,6 +81,9 @@ function arTroisChiffres(n) {
 }
 
 /** Nombre entier 0..10¹² − 1 en lettres arabes. */
+/** État construit : devant le nom compté, un duel final perd son « ن » (ألفان → ألفا, مائتان → مائتا). */
+const etatConstruit = (mots) => mots.replace(/(مائت|مئت|ألف|مليون|مليار)ان$/, '$1ا');
+
 export function nombreEnLettresAr(n) {
   if (!Number.isInteger(n) || n < 0 || n >= MAX) return '';
   if (n === 0) return 'صفر';
@@ -97,7 +100,7 @@ export function nombreEnLettresAr(n) {
     else if (g === 2) mots.push(duel);
     else if (fin >= 3 && fin <= 10) mots.push(`${arTroisChiffres(g)} ${plur}`);
     else if (fin >= 11) mots.push(`${arTroisChiffres(g)} ${acc}`);
-    else mots.push(`${arTroisChiffres(g)} ${sing}`);
+    else mots.push(`${etatConstruit(arTroisChiffres(g))} ${sing}`);
   }
   return mots.join(' و');
 }
@@ -132,7 +135,7 @@ function arUnite(n, formes) {
   const mots = nombreEnLettresAr(n);
   if (fin >= 3 && fin <= 10) return `${mots} ${formes[2]}`;
   if (fin >= 11) return `${mots} ${formes[3]}`;
-  return `${mots} ${formes[4]}`;
+  return `${etatConstruit(mots)} ${formes[4]}`;
 }
 
 const AR_DINAR = ['دينار جزائري واحد', 'ديناران جزائريان', 'دنانير جزائرية', 'دينارا جزائريا', 'دينار جزائري'];

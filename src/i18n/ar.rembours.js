@@ -48,6 +48,7 @@ export default {
   'bp.recu_bouton': 'وصل',
   'bp.recu_titre': 'وصل استلام راتب',
   'bp.recu_total': 'المبلغ المستلم',
+  'bp.recu_lettres': 'المبلغ المدفوع بالحروف: {texte}.',
   'bp.recu_texte': 'أنا الموقع أدناه {nom} أقر باستلام المبلغ المذكور أعلاه.',
   'argent.livre.type.RMB': 'سلفة مُرجَعة',
   'rb.motif_equipe': 'السبب',
