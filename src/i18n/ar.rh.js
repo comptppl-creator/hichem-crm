@@ -83,6 +83,10 @@ export default {
   'rh.conge.annuler_confirme': 'إلغاء العطلة من {du} إلى {au}؟',
   'rh.conge.annule': 'تم إلغاء العطلة.',
 
+  'rh.absences.titre': 'غيابات السنة',
+  'rh.absences.voir': 'عرض سجل الغيابات',
+  'rh.absences.total': 'المجموع: {n} · مبررة: {j} · غير مبررة: {nj}',
+  'rh.absences.vide': 'لا يوجد غياب هذه السنة.',
   'rh.raccourci_absences': 'الغيابات والأجور',
   'rh.raccourci_paie': 'الذهاب إلى الأجور',
 };

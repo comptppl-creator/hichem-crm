@@ -10,7 +10,7 @@ import { t, formatDate } from '../i18n/index.js';
 
 import {
   CONTRATS, TYPES_CONGE, alertesEquipe, alertesEmploye, absencesDuMois, filtrerEmployes, soldeConges, verifierSolde,
-  chevauche, joursOuvres, validerDossier, validerConge, droitAnnuel,
+  chevauche, joursOuvres, validerDossier, validerConge, droitAnnuel, historiqueAbsences,
 } from '../core/rh.js';
 
 let modules = null;
@@ -225,6 +225,33 @@ async function ecranFiche(conteneur, ctx, empId) {
       for (const c of [fAnnee, fType]) c.input.addEventListener('change', filtrerHisto);
       filtrerHisto();
 
+      // ---- Absences de l'année : lues seulement sur demande (aucune lecture à l'ouverture de la fiche). ----
+      const zoneAbs = C.el('div', { class: 'pile' });
+      const voirAbs = async () => {
+        C.vider(zoneAbs).append(C.chargement());
+        try {
+          const toutes = await d.rh.chargerAbsencesEmploye(empId);
+          const ans = [...new Set(toutes.map((a) => String(a.date).slice(0, 4)).concat(annee))].sort().reverse();
+          const choix = C.champ({ nom: 'annee-abs', libelle: t('rh.filtre.annee'), type: 'select', requis: true, valeur: annee, options: ans.map((a) => ({ valeur: a, libelle: a })) });
+          const total = C.el('p', { id: 'rh-abs-total', attrs: { role: 'status' } });
+          const liste = listePaginee({ id: 'rh-abs', items: [], vide: t('rh.absences.vide'), etiquette: t('rh.absences.titre'),
+            rendreLigne: (a) => C.ligneCliquable({ titre: formatDate(a.date), ton: a.justifiee ? undefined : 'alerte',
+              detail: [t(a.justifiee ? 'equipe.paie.justifiee' : 'equipe.paie.non_justifiee'), a.motif || null].filter(Boolean).join(' · ') }) });
+          const afficher = () => {
+            const h = historiqueAbsences(toutes, empId, choix.lire() || annee);
+            total.textContent = t('rh.absences.total', { n: h.total, j: h.justifiees, nj: h.nonJustifiees });
+            liste.definir(h.lignes);
+          };
+          choix.input.addEventListener('change', afficher);
+          C.vider(zoneAbs).append(choix.el, total, liste.el);
+          afficher();
+        } catch (e) {
+          console.error(e);
+          C.vider(zoneAbs).append(C.erreurLisible(e, { reessayer: voirAbs }));
+        }
+      };
+      zoneAbs.append(C.bouton({ id: 'rh-abs-voir', libelle: t('rh.absences.voir'), variante: 'secondaire', plein: true, onClick: voirAbs }));
+
       return [
         C.carte({ id: 'rh-carte-identite', titre: employe.nom || empId,
           sousTitre: employe.actif === false ? t('rh.statut.archive') : t('rh.statut.actif'),
@@ -235,6 +262,7 @@ async function ecranFiche(conteneur, ctx, empId) {
             ]),
             alertes.length ? C.liste(alertes.map((a) => C.ligneCliquable({ titre: texteAlerte(a, employe.nom || empId), ton: tonAlerte(a) })), { etiquette: t('rh.alertes') }) : null,
           ] }),
+        C.carte({ id: 'rh-carte-absences', titre: t('rh.absences.titre'), enfants: [zoneAbs] }),
         C.carte({ id: 'rh-carte-dossier', titre: t('rh.dossier'), enfants: [formDossier.el] }),
         C.carte({ id: 'rh-carte-conge', titre: t('rh.conge.nouveau'), enfants: [formConge.el] }),
         C.carte({ id: 'rh-carte-histo', titre: t('rh.conge.historique'), enfants: [C.el('div', { class: 'formulaire' }, fAnnee.el, fType.el), histo.el] }),
