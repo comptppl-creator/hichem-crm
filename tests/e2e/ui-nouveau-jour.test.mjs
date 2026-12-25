@@ -7,6 +7,9 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { SAUTER, playwright, jourAlger, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran } from './lot-ui-c-outils.mjs';
 
+// L'horloge de la page est avancée à la main : Firestore peut alors signaler « update time … in the future » (effet du test).
+const sansHorloge = (l) => l.filter((e) => !e.includes('update time that is in the future'));
+
 describe('Passage de minuit (navigateur + émulateurs)', { skip: SAUTER, timeout: 300_000 }, () => {
   let navigateur, serveur, url;
   before(async () => {
@@ -36,7 +39,7 @@ describe('Passage de minuit (navigateur + émulateurs)', { skip: SAUTER, timeout
     const jour = await lendemain(page);
     await page.locator('#btn-depense-ajouter').waitFor();
     await page.waitForFunction((j) => document.querySelector('#form-depense [name="date"]')?.value === j, jour);
-    assert.deepEqual(erreurs, []);
+    assert.deepEqual(sansHorloge(erreurs), []);
     await contexte.close();
   });
 
@@ -54,7 +57,7 @@ describe('Passage de minuit (navigateur + émulateurs)', { skip: SAUTER, timeout
     await page.clock.setFixedTime(Date.now() + 2 * 86_400_000);
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     assert.equal(await date.inputValue(), choisie);
-    assert.deepEqual(erreurs, []);
+    assert.deepEqual(sansHorloge(erreurs), []);
     await contexte.close();
   });
 });
