@@ -263,7 +263,7 @@ describe('Remboursement d\'avance, montant en lettres, bulletin de paie (navigat
     await page.locator('#document-feuille').waitFor();
     assert.match(net(await page.locator('#document-numero').textContent()), /^N° P-\d{8}-[0-9A-Z]{4}$/);
     assert.match(net(await page.locator('#document-montant').textContent()), /20 000 DA/);
-    assert.equal(net(await page.locator('#document-lettres').textContent()), 'Net à payer en lettres : vingt mille dinars algériens.');
+    assert.equal(net(await page.locator('#document-lettres').textContent()), 'Montant versé en lettres : vingt mille dinars algériens.');
     await page.keyboard.press('Escape');
     assert.deepEqual(erreurs, []);
     await contexte.close();
