@@ -38,6 +38,7 @@ jobs:
         tachesPerf trackingLiens trackingPublic ventes remboursements comptagesCaisse objectifsSemaine
         demandesVerification cloturesMois cloturesMoisPrive
         planningSemaines planningFeries problemes rapportsMidi passationsSoir fichesJour
+        discussions
     steps:
       - name: Vérifier la phrase de confirmation
         run: |

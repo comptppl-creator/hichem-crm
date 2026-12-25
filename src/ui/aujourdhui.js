@@ -25,6 +25,7 @@ import { tableauDuJour } from '../core/mon-tableau.js';
 import { annoterTableau } from '../core/bilan-jour.js';
 import { blocTerminerJournee, carteFinDeJournee } from './bilan-jour.js';
 import { preparerObjectifs, sectionObjectifs } from './objectifs-semaine.js';
+import { ROLES_DISCUSSION } from '../core/discussion.js';
 import { preparerCloture, sectionCloture, carteEcartsCaisse } from './cloture-caisse.js';
 import { feter, carteBadges } from './fete.js';
 
@@ -99,6 +100,8 @@ export async function afficher(conteneur, ctx) {
         entete(ctx, charger),
         boutonNouveau(),
         boutonAlertes(nbUrgentes),
+        ROLES_DISCUSSION.includes(ctx.session?.role)
+          ? C.lienBouton({ libelle: t('discu.bouton'), lien: '#/assistante', variante: 'secondaire', plein: true, id: 'btn-assistante' }) : null,
         ctx.estAdmin ? C.lienBouton({ libelle: t('dirigeant.bouton'), lien: '#/tableau', variante: 'secondaire', plein: true, id: 'btn-tableau' }) : null,
         C.lienBouton({ libelle: t('ctl.bouton'), lien: '#/controle', variante: 'secondaire', plein: true, id: 'btn-controle' }),
         sectionChiffres(ctx, chiffres),
