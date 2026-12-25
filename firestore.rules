@@ -1655,6 +1655,27 @@ service cloud.firestore {
           && (!d.keys().hasAny(['controleur']) || (texteRequis(d.controleur, 128)
               && (d.controleur == 'assistant' || (d.controleur != d.get('executant', '') && verControleurHumain(d.controleur, d)))));
     }
+    // Budget et dates copiés DU SPONSOR (pas saisis librement) : sinon le contrôleur compare à une valeur choisie par l'exécutant.
+    // Vaut pour les entrées contrôlées : le budget y est obligatoire quand le sponsor en a un.
+    function verBudgetConforme(d, attendu) {
+      return d.keys().hasAny(['budgetCrmUsdCents']) ? d.budgetCrmUsdCents == attendu : attendu == null;
+    }
+    function verJour(j) { return timestamp.date(int(j[0:4]), int(j[5:7]), int(j[8:10])); }
+    function verConformeOp(d, sp) {
+      return verBudgetConforme(d, sp.get('budgetUsdCents', null))
+          && (sp.get('jourExecution', null) == null || (d.dateDebut == sp.jourExecution
+              && (d.dateFin == null || !(sp.get('dureeJours', 0) > 0)
+                  || verJour(d.dateFin) - verJour(d.dateDebut) == duration.value(sp.dureeJours - 1, 'd'))));
+    }
+    function verConformeSo(d, sp) {
+      let p = sp.get('paliers', []);
+      return verBudgetConforme(d, p.size() > 0 ? p[p.size() - 1].get('budgetUsdCents', null) : null)
+          && (sp.get('debut', null) == null || d.dateDebut == sp.debut)
+          && d.dateFin == sp.get('fin', null);
+    }
+    function verConforme(d) {
+      return d.type == 'operation' ? verConformeOp(d, get(cheminOp(d.sponsorId)).data) : verConformeSo(d, get(cheminSo(d.sponsorId)).data);
+    }
     function verCreation(id, d) {
       return d.keys().hasOnly(CHAMPS_VER_OBLIG().concat(['compteId', 'pageId', 'budgetCrmUsdCents', 'controleur', 'executant']))
           && d.keys().hasAll(CHAMPS_VER_OBLIG())
@@ -1670,7 +1691,8 @@ service cloud.firestore {
           && d.etat == 'en_attente' && d.source == 'crm'
           && d.demandePar == request.auth.uid && ms(d.demandeLe)
           && verIdValide(id, d.sponsorId)
-          && verSponsorLie(d);
+          && verSponsorLie(d)
+          && (!d.keys().hasAny(['controleur']) || verConforme(d));   // l'app pose toujours `controleur`
     }
     function verCriteresValides(c, etat) {
       return c is map && c.keys().hasOnly(['budget', 'dates', 'ciblage']) && c.keys().hasAll(['budget', 'dates', 'ciblage'])
@@ -1706,9 +1728,18 @@ service cloud.firestore {
           && c.statut.ok is bool && c.budget.ok is bool && c.dates.ok is bool && c.ciblage.ok is bool && c.plateforme.ok is bool
           && (c.statut.ok && c.budget.ok && c.dates.ok && c.ciblage.ok && c.plateforme.ok) == ok;
     }
+    // Horodatage de contrôle : moins de 24 h (pas d'antidatage).
+    function ctlInstant(v) { return ms(v) && v >= request.time.toMillis() - 86400000; }
+    // À la revérification, l'anomalie d'origine est conservée dans `anomalie` (le nouveau verdict écrase note et critères).
+    function ctlTrace(n, a) {
+      return a.etat != 'a_reverifier'
+          || n.get('anomalie', null) == (a.get('anomalie', null) != null ? a.anomalie
+              : {'note': a.get('note', ''), 'criteres': a.criteres, 'verifiePar': a.verifiePar, 'verifieLe': a.verifieLe});
+    }
     function ctlVerdict(n, a) {
-      return changes().hasOnly(['etat', 'verifieLe', 'verifiePar', 'criteres', 'verdict', 'note'])
-          && ms(n.verifieLe) && n.verifiePar == request.auth.uid && texte(n.note, 500)
+      return changes().hasOnly(['etat', 'verifieLe', 'verifiePar', 'criteres', 'verdict', 'note', 'anomalie'])
+          && (a.etat == 'a_reverifier' || !changes().hasAny(['anomalie'])) && ctlTrace(n, a)
+          && ctlInstant(n.verifieLe) && n.verifiePar == request.auth.uid && texte(n.note, 500)
           && (n.etat == 'ecart'
                 ? (n.verdict == 'a_corriger' && n.note.size() > 0 && ctlCriteres(n.criteres, false))
                 : (n.etat == (a.etat == 'a_reverifier' ? 'valide_apres_correction' : 'verifie')
@@ -1724,16 +1755,16 @@ service cloud.firestore {
       let relais = ctl == 'assistant' && role == 'admin';
       return ctl != '' && (
         (controle && (
-          (a.etat == 'en_attente' && n.etat == 'en_cours' && changes().hasOnly(['etat', 'priseEnChargeLe']) && ms(n.priseEnChargeLe))
+          (a.etat == 'en_attente' && n.etat == 'en_cours' && changes().hasOnly(['etat', 'priseEnChargeLe']) && ctlInstant(n.priseEnChargeLe))
           || (a.etat == 'en_cours' && n.etat == 'en_attente' && changes().hasOnly(['etat']))
           || (a.etat in ['en_attente', 'en_cours', 'a_reverifier'] && ctlVerdict(n, a))
         ))
         || ((controle || relais) && a.etat == 'ecart' && n.etat == 'correction_demandee'
             && changes().hasOnly(['etat', 'consigne', 'correctionDemandeeLe'])
-            && texteRequis(n.consigne, 500) && ms(n.correctionDemandeeLe))
+            && texteRequis(n.consigne, 500) && ctlInstant(n.correctionDemandeeLe))
         || (relais && a.etat == 'a_reverifier' && moi != exec && moi != a.demandePar && ctlVerdict(n, a))
         || (a.etat == 'correction_demandee' && n.etat == 'a_reverifier' && role in ['admin', 'equipe']
-            && (moi == exec || moi == a.demandePar) && changes().hasOnly(['etat', 'corrigeLe']) && ms(n.corrigeLe))
+            && (moi == exec || moi == a.demandePar) && changes().hasOnly(['etat', 'corrigeLe']) && ctlInstant(n.corrigeLe))
         || (role == 'admin' && !(a.etat in ['verifie', 'valide_apres_correction']) && changes().hasOnly(['controleur'])
             && (n.controleur == 'assistant'
                 || (n.controleur != exec && n.controleur != a.demandePar

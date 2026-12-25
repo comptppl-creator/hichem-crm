@@ -56,6 +56,7 @@ function carte(ctx, d, m, recharger) {
   const faux = POINTS.filter((p) => d.criteres?.[p]?.ok === false).map((p) => t(`ctl.point.${p}`));
   if (d.etat !== 'en_attente' && faux.length) lignes.push([t('ctl.en_ecart'), faux.join(', ')]);
   if (d.note) lignes.push([t('ctl.note'), d.note]);
+  if (d.anomalie?.note) lignes.push([t('ctl.anomalie_initiale'), d.anomalie.note]);
   if (d.consigne) lignes.push([t('ctl.consigne'), d.consigne]);
   return C.carte({ id: `ctl-${d.sponsorId}`, titre: d.clientNom, enfants: [
     C.badge(t(`ctl.etat.${d.etat}`), TONS[d.etat] ?? 'neutre'),
