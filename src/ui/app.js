@@ -69,6 +69,8 @@ export const ROUTES = {
   'reglages': { module: () => import('./reglages.js'), menu: 'reglages', titre: 'menu.reglages', sousRoutes: true },
   // « Demander à l'assistante » : admin et équipe ; bouton sur l'accueil, pas de 7e entrée de menu.
   'assistante': { module: () => import('./discussion.js'), menu: 'aujourdhui', titre: 'ecran.assistante', roles: ['admin', 'equipe'] },
+  // « Tester les sons » : ouvert depuis « Mes badges » ; aucune donnée.
+  'sons': { module: () => import('./sons.js'), menu: 'aujourdhui', titre: 'fete.sons.titre' },
   'cloture': { module: () => import('./cloture-mois.js'), menu: 'argent', titre: 'cm.titre', admin: true },   // LOT4
 };
 

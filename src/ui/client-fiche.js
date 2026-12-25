@@ -60,6 +60,7 @@ import { rendreAvance, annulerUnRemboursement } from './remboursement.js';
 import {
   lienFiche, modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring, lienSponsorOuvert, lienNouveauOuvert,
 } from './clients-commun.js';
+import { feter } from './fete.js';
 
 /**
  * Lignes déjà en mémoire, à fusionner avec les pages lues : récapitulatifs des sponsors ouverts (petite liste)
@@ -193,7 +194,7 @@ export async function afficher(conteneur, ctx) {
         return true;
       },
     });
-    if (ok === true) await apres(resultat);
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `encaissement:${client.id}:${Date.now()}` }); await apres(resultat); }
   }
 
   // ---------------------------------------------------------------------------
@@ -235,7 +236,7 @@ export async function afficher(conteneur, ctx) {
         if (vente.type === 'studio' && !client.studio) { try { await metier.modifierClient(client.id, { studio: true }); } catch { /* le marquage studio est facultatif */ } }
       },
     });
-    if (ok === true) await apres(t('fiche.vente_ok'));
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `vente:${client.id}:${Date.now()}` }); await apres(t('fiche.vente_ok')); }
   }
 
   // ---------------------------------------------------------------------------

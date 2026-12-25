@@ -15,6 +15,7 @@ import { listePaginee } from './pagination.js';
 import {
   etatCreneaux, heureFermeture, peutCorriger, validerSaisie, lignesEcarts, filtrerHistorique, statsHistorique, JOURS_ALERTE, NOTE_MAX,
 } from '../core/cloture-caisse.js';
+import { feter } from './fete.js';
 
 const dzd = (n) => C.isoler(formatDzd(n));
 const ecartTexte = (n) => (n === 0 ? dzd(0) : `${n > 0 ? '+' : '−'}${C.isoler(formatDzd(Math.abs(n)))}`);
@@ -122,6 +123,7 @@ async function saisir(ctx, e, modele, { corrige = null } = {}) {
     boutons: [{ libelle: t('bouton.fermer'), variante: 'principal', valeur: true, id: 'cloture-resultat-ok' }],
   });
   ctx.toast(t('cloture.enregistre'), ecrit.ecartDzd ? 'info' : 'succes');
+  feter(ctx, { type: 'tache', cle: `cloture:${Date.now()}` });
   return true;
 }
 

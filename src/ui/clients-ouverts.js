@@ -20,6 +20,7 @@ import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
 import { filtrePage, textePageCarte } from './par-page.js';
 import { predicatPage } from '../core/par-page.js';
+import { feter } from './fete.js';
 
 /**
  * Carte résultat d'un sponsor ouvert (lot 22) : état (En cours / N jours restants / Terminé), budget du jour,
@@ -171,7 +172,7 @@ export async function afficherConfirmer(conteneur, ctx) {
         return true;
       },
     });
-    if (ok === true) { ctx.toast(t('so.confirme_ok'), 'succes'); await charger(); }
+    if (ok === true) { ctx.toast(t('so.confirme_ok'), 'succes'); feter(ctx, { type: 'tache', cle: `depense:${l.id}` }); await charger(); }
   }
 
   async function confirmer() {
@@ -181,6 +182,7 @@ export async function afficherConfirmer(conteneur, ctx) {
     if (!(await ctx.confirmer(t('so.tout_confirmer_texte', { n: liste.length }), { titre: t('so.vue_confirmer'), ok: t('so.confirmer') }))) return;
     try {
       const r = await sod.confirmerLignes(liste);
+      if (r.confirmees) feter(ctx, { type: 'tache', cle: `depenses:${liste[0].ligneId}:${r.confirmees}` });
       ctx.toast(t('so.confirmes_ok', { n: r.confirmees }), 'succes');
     } catch (e) {
       ctx.toast(C.messageErreur(e), 'erreur');

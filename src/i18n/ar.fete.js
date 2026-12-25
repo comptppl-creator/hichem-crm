@@ -28,4 +28,12 @@ export default {
   'fete.badge.verificateur.comment': 'تحقّق من عمل زميل.',
   'fete.badge.relanceur': 'تواصل دائم',
   'fete.badge.relanceur.comment': 'ذكّر زبونًا.',
+  'fete.sons.titre': 'تجربة الأصوات',
+  'fete.sons.aide': 'اضغطوا على زر لسماع الصوت. ارفعوا صوت الجهاز.',
+  'fete.sons.tache': 'مهمة منجزة',
+  'fete.sons.jour': 'اليوم مكتمل',
+  'fete.sons.semaine': 'هدف الأسبوع',
+  'fete.sons.badge': 'شارة جديدة',
+  'fete.sons.actif': 'الصوت مفعّل.',
+  'fete.sons.coupe': 'الصوت مكتوم: الأزرار لا تُصدر صوتًا.',
 };

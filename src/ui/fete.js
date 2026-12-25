@@ -155,6 +155,7 @@ export function carteBadges(ctx) {
       C.el('p', { class: 'texte-discret', text: t('fete.badges_aide') }),
       C.el('ul', { class: 'fete-grille', id: 'fete-grille', data: { uid } }, ...grille(etatDuJour(lire(uid), ctx.today()))),
       boutonSon('fete-son-badges'),
+      C.lienBouton({ libelle: t('fete.sons.titre'), lien: '#/sons', variante: 'discret', id: 'fete-lien-sons' }),
     ]);
     bloc.id = 'fete-badges';
     return bloc;

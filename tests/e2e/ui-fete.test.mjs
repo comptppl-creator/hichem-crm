@@ -125,4 +125,35 @@ describe('Gamification (navigateur + émulateurs)', { skip: SAUTER, timeout: 600
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });
+
+  it('hors « Aujourd’hui » : un encaissement est fêté sans montant, et la page « Tester les sons »', async () => {
+    const { uids, now, meta } = S;
+    // Le test précédent laisse le compte en arabe.
+    await adminSet(`users/${uids.douaa}`, { nom: 'Douaa Benali', email: 'douaa@test.dz', role: 'equipe', membre: 'douaa', actif: true, langue: 'fr', ...meta });
+    await adminSet('clients/cli_paie', {
+      nom: 'Client Paie', nomRecherche: 'client paie', telephone: '', telKey: '', instagram: '', notes: '', studio: false, archive: false,
+      soldeOuvertureDzd: 5000, soldeDzd: 5000, detteDepuis: now, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta,
+    });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    await page.evaluate(() => { location.hash = '#/clients/cli_paie'; });
+    await page.locator('#btn-encaisser').waitFor().catch(async (e) => { await capture(page, 'echec-fiche'); throw e; });
+    await page.locator('#btn-encaisser').click();
+    await page.locator('dialog[open] input[name="encMontant"]').fill('2000');
+    await page.locator('dialog[open]').getByRole('button', { name: /Enregistrer le paiement|سج/ }).click();
+    await fete(page, 'tache').waitFor();
+    assert.doesNotMatch(await page.locator('#fete').textContent(), /\bDA\b|\d/);
+    assert.ok(await horsCarte(page), 'le voile ne doit pas capter les clics');
+    await page.locator('#fete-fermer').click();
+
+    await page.evaluate(() => { location.hash = '#/sons'; });
+    await page.locator('#son-tache').waitFor();
+    for (const id of ['tache', 'jour', 'semaine', 'badge']) await page.locator(`#son-${id}`).click();
+    const avant = await page.locator('#sons-bascule').textContent();
+    await page.locator('#sons-bascule').click();
+    assert.notEqual(await page.locator('#sons-bascule').textContent(), avant);
+    await controlesMiseEnPage(page);
+    await capture(page, 'sons-tel');
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
 });

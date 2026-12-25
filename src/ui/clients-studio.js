@@ -24,6 +24,7 @@ import { blocNouveauClient } from './client-inline.js';
 import { modaleSaisie, groupePaiement, saisieDzd, lienFiche } from './clients-commun.js';
 import { reglagesSite } from '../core/pont-site.js';
 import { creerPontUi } from './site-studio.js';
+import { feter } from './fete.js';
 
 const ONGLETS = ['rdv', 'shooting'];
 const lienOnglet = (o) => `#/clients?vue=studio&onglet=${o}`;
@@ -154,7 +155,7 @@ export async function afficher(conteneur, ctx) {
       },
       onValider: async () => { await etat.M.verserStudio(genre, r.id, g.lire()); },
     });
-    if (ok === true) await agir(async () => {}, t('studio.versement_ok'));
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `encaissement:${r.id}:${Date.now()}` }); await agir(async () => {}, t('studio.versement_ok')); }
   }
 
   // ==========================================================================
@@ -241,7 +242,7 @@ export async function afficher(conteneur, ctx) {
     if (choix === 'termine') {
       const avecVente = (r.prixDzd ?? 0) > 0;
       if (!(await ctx.confirmer(avecVente ? t('studio.terminer_confirmer', { montant: formatDzd(r.prixDzd) }) : t('studio.terminer_confirmer_sans_prix'), { titre: t('studio.terminer'), ok: t('studio.terminer') }))) return;
-      await agir(() => M.changerStatutRdv(r.id, 'termine'), t('studio.termine_ok'));
+      await agir(async () => { await M.changerStatutRdv(r.id, 'termine'); feter(ctx, { type: 'tache', cle: `studio:${r.id}` }); }, t('studio.termine_ok'));
     } else if (choix === 'annule') {
       if (!(await ctx.confirmer(t('studio.annuler_confirmer'), { titre: t('studio.annuler_rdv'), ok: t('studio.annuler_rdv'), danger: true }))) return;
       await agir(() => M.changerStatutRdv(r.id, 'annule'), t('studio.annule_ok'));
@@ -455,7 +456,7 @@ export async function afficher(conteneur, ctx) {
       const vers = choix.slice(7);
       if (vers === 'livre' && (s.prixDzd ?? 0) > 0 && !s.venteId
         && !(await ctx.confirmer(t('studio.livrer_confirmer', { montant: formatDzd(s.prixDzd) }), { titre: t('studio.statut_sht.livre'), ok: t('studio.statut_sht.livre') }))) return;
-      await agir(() => M.changerStatutShooting(s.id, vers), t('studio.statut_ok'));
+      await agir(async () => { await M.changerStatutShooting(s.id, vers); if (vers !== 'a_faire') feter(ctx, { type: 'tache', cle: `shooting:${s.id}:${vers}` }); }, t('studio.statut_ok'));
     } else if (choix === 'verser') await verser('shooting', s);
     else if (choix === 'modifier') await formulaireShooting(s);
     else if (choix === 'supprimer') {

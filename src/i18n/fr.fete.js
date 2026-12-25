@@ -28,4 +28,12 @@ export default {
   'fete.badge.verificateur.comment': 'Vérifier le travail d’un collègue.',
   'fete.badge.relanceur': 'Lien gardé',
   'fete.badge.relanceur.comment': 'Relancer un client.',
+  'fete.sons.titre': 'Tester les sons',
+  'fete.sons.aide': 'Touchez un bouton pour écouter le son. Montez le volume de l’appareil.',
+  'fete.sons.tache': 'Tâche faite',
+  'fete.sons.jour': 'Journée bouclée',
+  'fete.sons.semaine': 'Objectif de la semaine',
+  'fete.sons.badge': 'Nouveau badge',
+  'fete.sons.actif': 'Le son est activé.',
+  'fete.sons.coupe': 'Le son est coupé : les boutons restent silencieux.',
 };

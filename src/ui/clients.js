@@ -33,6 +33,7 @@ import { appliquerFusions } from '../core/fusion-clients.js';
 import {
   modaleSaisie, badgeSolde, libelleTranche, tonTranche, relancerClient, lienFiche, lienRenouveler,
 } from './clients-commun.js';
+import { feter } from './fete.js';
 
 const FILTRES = ['tous', 'dettes', 'studio', 'renouveler', 'ouverts'];
 const TRIS = ['nom', 'solde', 'anciennete'];
@@ -170,6 +171,7 @@ export async function afficher(conteneur, ctx) {
     });
     if (ok === true && id) {
       ctx.toast(t('clients.ajoute_ok', { nom: nom.lire() }), 'succes');
+      feter(ctx, { type: 'tache', cle: `client:${id}` });
       ctx.aller(lienFiche(id));
     }
   }

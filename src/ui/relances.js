@@ -12,6 +12,7 @@ import { ISSUES, NOTE_MAX, PROMESSE_MAX_JOURS, validerIssue, descriptionRelance,
 import { estJour, ajouterJours } from '../core/dates.js';
 import { modaleSaisie } from './clients-commun.js';
 import { listePaginee } from './pagination.js';
+import { feter } from './fete.js';
 
 const unite = (n) => t(n === 1 ? 'relances.jour' : 'relances.jours');
 
@@ -52,7 +53,7 @@ function ligne(ctx, r, client, apres) {
   const peut = peutMarquerIssue(r, { uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin });
   return C.ligneCliquable({
     id: `relance-${r.id}`, titre, detail, ton: d.etat === 'a_reprendre' ? 'alerte' : (d.etat === 'resolue' ? 'bon' : undefined),
-    action: peut ? { libelle: t('relances.bouton_issue'), variante: 'secondaire', onClick: async () => { if (await marquerIssueRelance(ctx, r)) await apres?.(); } } : null,
+    action: peut ? { libelle: t('relances.bouton_issue'), variante: 'secondaire', onClick: async () => { if (await marquerIssueRelance(ctx, r)) { feter(ctx, { type: 'tache', cle: `relances:${r.clientId}` }); await apres?.(); } } } : null,
   });
 }
 

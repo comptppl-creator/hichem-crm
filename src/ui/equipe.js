@@ -37,6 +37,7 @@ import { listePaginee } from './pagination.js';
 import { TAILLE_PAGE } from '../core/pagination.js';
 import { lireAvecRepli } from '../data/outils.js';
 import { primesPourPaie, reglageEvaluation } from '../core/evaluation-primes.js';
+import { feter } from './fete.js';
 
 const SOUS_ADMIN = new Set(['paie', 'primes', 'evaluation', 'rh']);
 
@@ -251,6 +252,7 @@ async function ecranService(conteneur, ctx) {
             passation: { versMembre: v.versMembre ?? null, notes: v.notesPassation ?? '' },
           });
           ctx.toast(t('equipe.service.envoye'), 'succes');
+          feter(ctx, { type: 'tache', cle: `service:${ctx.today()}` });
           await recharger();
         },
       });
@@ -510,7 +512,7 @@ async function ecranVerifier(conteneur, ctx) {
             if (o.executePar && o.executePar === verifiePar) { ignores++; continue; }
             try { await d.metier.changerStatut(o.id, 'verifie', { verifiePar }); ok++; } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
           }
-          if (ok) ctx.toast(t('equipe.verif.lot_ok', { n: ok }), 'succes');
+          if (ok) { ctx.toast(t('equipe.verif.lot_ok', { n: ok }), 'succes'); feter(ctx, { type: 'tache', cle: `verifier-lot:${ops[0].id}`, genre: 'verifier' }); }
           if (ignores) ctx.toast(t('equipe.verif.lot_ignores', { n: ignores }), 'alerte');
           await recharger();
         } });
@@ -535,7 +537,7 @@ async function ecranVerifier(conteneur, ctx) {
             onClick: async () => {
               const verifiePar = await choisirVerificateur(ctx, o);
               if (!verifiePar) return;
-              try { await d.metier.changerStatut(o.id, 'verifie', { verifiePar }); ctx.toast(t('equipe.verif.ok'), 'succes'); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+              try { await d.metier.changerStatut(o.id, 'verifie', { verifiePar }); ctx.toast(t('equipe.verif.ok'), 'succes'); feter(ctx, { type: 'tache', cle: `verifier:${o.id}`, genre: 'verifier' }); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
             } },
         });
         if (sonPropre) return ligne;
@@ -627,7 +629,7 @@ async function ecranReclamations(conteneur, ctx) {
               const cRes = C.champ({ nom: 'resolution', libelle: t('equipe.recl.resolution'), type: 'textarea', lignes: 3, requis: true, longueurMax: 500 });
               const ok = await modaleFormulaire({ titre: t('equipe.recl.resoudre'), champs: [cRes], ok: t('equipe.recl.resoudre'), intro: `${titreSignalement(r, noms)} — ${r.motif}`,
                 enregistrer: (v) => d.metier.resoudreReclamation(r.id, v.resolution) });
-              if (ok) { ctx.toast(t('equipe.recl.resolue'), 'succes'); await recharger(); }
+              if (ok) { ctx.toast(t('equipe.recl.resolue'), 'succes'); feter(ctx, { type: 'tache', cle: `reclamation:${r.id}` }); await recharger(); }
             } }));
         }), { vide: C.etatVide({ titre: t('equipe.recl.vide'), icone: 'check' }), etiquette: t('equipe.recl.titre') }));
       };

@@ -3,6 +3,7 @@ import * as C from './composants.js';
 import { tl } from './organisation-textes.js';
 import { listePaginee } from './pagination.js';
 import { enRetard, estOuvert, TITRE_MAX, TEXTE_MAX } from '../core/problemes.js';
+import { feter } from './fete.js';
 
 const signaler = (e) => C.toast(`${tl('commun.erreur')} ${C.messageErreur(e)}`, 'erreur');
 const TONS = { nouveau: 'alerte', en_cours: 'info', en_attente: 'neutre', resolu: 'succes' };
@@ -30,7 +31,7 @@ function carteProbleme(ctx, D, p, nom, recharger) {
   const note = C.champ({ nom: `pb-note-${p.id}`, libelle: tl('pb.note'), longueurMax: TEXTE_MAX });
   const bouton = (etat, cle, variante) => (p.etat === etat ? null : C.bouton({ libelle: tl(cle), variante, plein: true, id: `pb-${etat}-${p.id}`,
     onClick: async () => {
-      try { await D.suivreProbleme(p, { etat, note: note.lire() ?? '', now: ctx.now() }); await recharger(); } catch (e) { signaler(e); }
+      try { await D.suivreProbleme(p, { etat, note: note.lire() ?? '', now: ctx.now() }); if (etat === 'resolu') feter(ctx, { type: 'tache', cle: `probleme:${p.id}` }); await recharger(); } catch (e) { signaler(e); }
     } }));
   const notes = p.historique.filter((h) => h.note).map((h) => C.el('p', { class: 'texte-discret', text: `${nom(h.uid)} : ${h.note}` }));
   return C.carte({ titre: p.titre, ton: enRetard(p, ctx.now()) ? 'alerte' : undefined, enfants: [

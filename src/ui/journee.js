@@ -6,6 +6,7 @@ import { tl } from './organisation-textes.js';
 import { ficheDuJour, cocher, resteAFaire, NOTE_MAX } from '../core/fiche-jour.js';
 import { etatRapportMidi } from '../core/passation-soir.js';
 import { TEXTE_MAX } from '../core/problemes.js';
+import { feter } from './fete.js';
 
 const donnees = () => import('../data/organisation.js');
 const texte = (s, attrs = {}) => C.el('p', { class: 'texte-discret', text: s, ...attrs });
@@ -42,6 +43,7 @@ function dessinerFiche(zone, ctx, initiale, D) {
       fiche = cocher(fiche, cle, fait);
       fiche.lignes.find((l) => l.cle === cle).le = fait ? ctx.now() : null;
       dessiner(); majCompteur(); enregistrer();
+      if (fait) feter(ctx, { type: 'tache', cle: `fiche:${fiche.jour}:${cle}` });
     });
     dessiner();
     if (cle !== 'messages') return bouton;

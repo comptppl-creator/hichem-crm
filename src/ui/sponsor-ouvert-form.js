@@ -22,6 +22,7 @@ import { sourcesDe } from '../core/fusion-clients.js';
 import { joursEntre } from '../core/dates.js';
 import { champPageSponsor } from './par-page.js';
 import { saisieUsd, saisieTaux, lienFiche, lienSponsoring, lienSponsorOuvert } from './clients-commun.js';
+import { feter } from './fete.js';
 
 /** Les deux gros boutons « Date fixe » | « Ouvert (budget / jour) » en haut de « Nouveau sponsoring ». */
 export function choixType(type, idClient) {
@@ -189,6 +190,7 @@ export async function afficher(conteneur, ctx) {
       const id = await sod.creerSponsorOuvert(s);
       if (ciblage.valeur()) { try { await sod.cibler(id, ciblage.valeur()); } catch { ctx.toast(t('ciblage.echec'), 'alerte'); } }
       ctx.toast(t('so.cree_ok', { client: fiche.client?.nom ?? '' }), 'succes');
+      feter(ctx, { type: 'tache', cle: `so:${id}` });
       ctx.aller(lienSponsorOuvert(id));
       return id;
     },

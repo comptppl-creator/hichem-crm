@@ -20,6 +20,7 @@ import { lignesPlanning, conflitSite, etatLiaison, autresServices, resteSite, re
 import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
 import { modaleSaisie, groupePaiement, lienFiche } from './clients-commun.js';
+import { feter } from './fete.js';
 
 const TON_ETAT = { non_relie: 'alerte', chargement: 'info', actif: 'bon', refuse: 'danger', erreur: 'danger' };
 
@@ -143,7 +144,7 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
         const codeErr = erreurVersement({ prixDzd: c.totalDzd ?? 0, versements: [{ montantDzd: c.acompteDzd + (l?.restesDzd ?? 0) }] }, m);
         return codeErr ? [{ champ: g.montant.nom, code: codeErr, message: codeErr === 'trop_grand' ? t('studio.versement_trop', { montant: formatDzd(reste) }) : undefined }] : [];
       },
-      onValider: async () => { await site.encaisserReste(c.id, g.lire()); },
+      onValider: async () => { await site.encaisserReste(c.id, g.lire()); feter(ctx, { type: 'tache', cle: `encaissement:site:${c.id}:${Date.now()}` }); },
     });
     if (ok === true) { ctx.toast(t('site.reste_ok'), 'succes'); recharger(); }
   }

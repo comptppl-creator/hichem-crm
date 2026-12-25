@@ -24,6 +24,7 @@ import { pagesDe } from '../core/par-page.js';
 import { ligneCiblage, modifierCiblage } from './ciblage.js';
 import { ciblageRenseigne } from '../core/ciblage.js';
 import { infoSponsorOuvert, chargerVerification, presentation, kvLignes, demanderUi } from './verification-sponsor.js';
+import { feter } from './fete.js';
 
 const TON_STATUT = { actif: 'bon', arrete: 'alerte', cloture: 'neutre', annule: 'neutre' };
 
@@ -84,7 +85,7 @@ export async function afficher(conteneur, ctx) {
         return true;
       },
     });
-    if (ok === true) await apres(t('so.confirme_ok'));
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `depense:${l.id}` }); await apres(t('so.confirme_ok')); }
   }
 
   async function toutConfirmer(lignes) {
@@ -92,6 +93,7 @@ export async function afficher(conteneur, ctx) {
     if (!(await ctx.confirmer(t('so.tout_confirmer_texte', { n: lignes.length }), { titre: t('so.tout_confirmer'), ok: t('so.confirmer') }))) return;
     try {
       const r = await sod.confirmerLignes(lignes.map((l) => ({ ligneId: l.id, usdCents: entier(l.estimeUsdCents) })));
+      if (r.confirmees) feter(ctx, { type: 'tache', cle: `depenses:${lignes[0].id}:${r.confirmees}` });
       await apres(t('so.confirmes_ok', { n: r.confirmees }));
     } catch (e) { erreur(e); }
   }

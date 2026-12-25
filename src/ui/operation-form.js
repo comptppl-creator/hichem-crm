@@ -37,6 +37,7 @@ import { reprendreDernier, reprisesAEcrire } from '../core/saisie-rapide.js';
 import { blocSaisiePhrase } from './saisie-phrase.js';
 import { blocAntiFautes } from './anti-fautes.js';
 import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFiche } from './clients-commun.js';
+import { feter } from './fete.js';
 
 export async function afficher(conteneur, ctx) {
   // « Ouvert (budget / jour) » : module séparé (sponsor-ouvert-form.js), ce formulaire n'est pas modifié (D20).
@@ -362,6 +363,7 @@ export async function afficher(conteneur, ctx) {
       const { paiement, lanceMaintenant, ...op } = s;
       const id = await metier.enregistrerOperation({ ...op, lanceMaintenant: !!prolonge }, { paiement: paiement ?? null });
       ctx.toast(t(prolonge ? 'prolonger.ok' : 'sponso.ok', { client: fiche.client.nom }), 'succes');
+      feter(ctx, { type: 'tache', cle: `sponsor:${id}`, genre: prolonge ? 'lancer' : undefined });
       if (!prolonge && ciblage.valeur()) {
         // Même principe que le lien : posé APRÈS la création (chemin léger des règles) ; un échec n'annule jamais le sponsoring.
         try { await metier.ciblerOperation(id, ciblage.valeur()); } catch { ctx.toast(t('ciblage.echec'), 'alerte'); }

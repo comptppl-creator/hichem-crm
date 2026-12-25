@@ -39,6 +39,7 @@ import { nouvelId } from '../core/ids.js';
 import { PERIODES_ENCAISSE, bornesPeriodeEncaisse, debutChargementEncaisse, encaissementsDe, monEncaisse } from '../core/mon-encaisse.js';
 import { listePaginee, listeCurseur } from './pagination.js';
 import { creerPaginateur, comparerRecentsDabord } from '../core/pagination-curseur.js';
+import { feter } from './fete.js';
 
 const ONGLETS_ADMIN = ['recus', 'depenses', 'dollars', 'caisses', 'resultat'];
 const ONGLETS_EQUIPE = ['recus', 'depenses'];
@@ -402,6 +403,7 @@ function formulaireRecu(R) {
       await m.enregistrerEncaissement({ id: idDoc, clientId: v.clientId, date: lu.date, caisse: v.caisse, montantDzd: lu.dzd,
         montantUsdCents: lu.usd, note: v.note ?? '' });
       ctx.toast(t('argent.recus.ok'), 'succes');
+      feter(ctx, { type: 'tache', cle: `encaissement:${idDoc}` });
       await R.recharger();
     },
   });
