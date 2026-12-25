@@ -54,6 +54,11 @@ function dec(v) {
 const base = () => `http://${FS}/v1/projects/${PROJET}/databases/(default)/documents`;
 const AUTH_OWNER = { 'content-type': 'application/json', authorization: 'Bearer owner' };
 
+export async function adminDelete(chemin) {
+  const r = await fetch(`${base()}/${chemin}`, { method: 'DELETE', headers: AUTH_OWNER });
+  if (!r.ok) throw new Error(`suppression ${chemin} : ${r.status}`);
+}
+
 export async function adminSet(chemin, data) {
   const r = await fetch(`${base()}/${chemin}`, {
     method: 'PATCH', headers: AUTH_OWNER,
