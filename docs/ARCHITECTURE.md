@@ -2484,3 +2484,12 @@ Unit `controle-sponsor.test.js` (9 : états et 5 points, contrôleur à la créa
 - **Pause** : `suite.pause` seulement ; ni la date de fin ni le prix ne changent. Le lien de suivi client n'affiche pas la pause.
 - **Règles** : l'équipe ne change `suite` que par la pause ou par un cumul égal à la ligne créée (jours, prix, budget, même client) ; elle n'annule pas une ligne `pro_` ; l'admin corrige ou supprime (le cumul suit ; un sponsor prolongé ne se supprime qu'après ses prolongations). Une ligne `pro_` écrite sans cumul (hors application) reste facturée mais n'apparaît pas comme campagne.
 - **Limites** : sponsors ouverts non concernés (ils ont arrêter / reprendre) ; une prolongation compte comme un sponsor de plus dans les statistiques de la fiche.
+
+## 58. Gamification : « Bravooo <prénom> ! », effets, sons et badges
+
+Demande du dirigeant. **Aucune lecture ni écriture Firestore en plus, aucun calcul ni règle modifiés.**
+
+- Déclencheurs (accueil) : tâche marquée « Fait » (fin de journée), relance ou issue notée depuis « Mon tableau du jour », lancer / vérifier / clôturer depuis « À faire » ; **journée bouclée** (toutes les tâches « Fait », ou tableau vidé après y avoir travaillé) ; **objectif de la semaine** atteint (calculé avec ce que l'accueil lit déjà).
+- Logique pure : `core/fete.js`. Affichage : `ui/fete.js` + `ui/fete-effets.js`, `ui/fete-sons.js` (Web Audio, aucun fichier son), `ui/fete-badges.js` (SVG), `assets/fete.css`.
+- Une tâche n'est fêtée qu'une fois par jour. Rien ne bloque la saisie ; fermeture seule, par bouton ou Échap ; bouton couper le son ; `prefers-reduced-motion` : carte fixe.
+- **Confidentialité** : aucun score, courbe, classement ni montant. « Mes badges » ne montre que les badges du compte, **gardés sur l'appareil** (`localStorage`) : ils ne suivent pas la personne d'un appareil à l'autre.

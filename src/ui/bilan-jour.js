@@ -12,6 +12,8 @@ import { listePaginee } from './pagination.js';
 import {
   tachesDuBilan, construireEntrees, decoderLignes, fusionnerEntrees, resumeEntrees, resumeParPersonne, partiesResume, joursChoix, RAISON_MAX,
 } from '../core/bilan-jour.js';
+import { toutFait } from '../core/fete.js';
+import { feter } from './fete.js';
 
 const slug = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, '_');
 
@@ -34,7 +36,13 @@ export function blocTerminerJournee(ctx, tableau, { aujourdhui = null, today, re
       const etat = marques[tache.cle]?.etat ?? 'non_traite';
       const btn = (cible, id) => {
         const b = C.bouton({ libelle: t(`fin.${cible}`), variante: etat === cible ? 'principal' : 'secondaire', plein: true, id,
-          onClick: () => { marques[tache.cle] = { etat: etat === cible ? 'non_traite' : cible, raison: marques[tache.cle]?.raison ?? '' }; majCompteur(); dessiner(); } });
+          onClick: () => {
+          marques[tache.cle] = { etat: etat === cible ? 'non_traite' : cible, raison: marques[tache.cle]?.raison ?? '' };
+          majCompteur(); dessiner();
+          if (marques[tache.cle].etat !== 'fait') return;
+          feter(ctx, { type: 'tache', cle: tache.cle, genre: tache.type === 'relances' || tache.type === 'retours' ? 'relance' : undefined });
+          if (tronque === 0 && toutFait(taches, marques)) feter(ctx, { type: 'journee' });
+        } });
         b.setAttribute('aria-pressed', String(etat === cible));
         return b;
       };
