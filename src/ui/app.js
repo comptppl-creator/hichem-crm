@@ -306,10 +306,11 @@ function monterCoquille() {
   etat.elContenu = C.el('main', { id: 'contenu', class: 'contenu', tabIndex: -1 });
   const bandeau = C.el('div', { id: 'bandeau-hors-ligne', class: 'bandeau-hors-ligne', hidden: true, attrs: { role: 'status' } },
     C.icone('alerte', { taille: 20 }), C.el('span', { text: t('app.hors_ligne') }));
+  const notifSite = C.el('section', { id: 'notif-site', class: 'notif-site', hidden: true, attrs: { role: 'status' } });
   C.vider(racine).append(C.el('div', { class: 'coquille' },
     C.el('a', { class: 'lien-evitement', href: '#contenu', text: t('app.aller_contenu'),
       on: { click: (ev) => { ev.preventDefault(); etat.elContenu.focus(); } } }),
-    etat.elBarre, etat.elMenu, C.el('div', { class: 'zone' }, bandeau, etat.elContenu)));
+    etat.elBarre, etat.elMenu, C.el('div', { class: 'zone' }, bandeau, notifSite, etat.elContenu)));
   majHorsLigne();
   if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/aujourdhui');
   afficherRoute();
@@ -351,11 +352,14 @@ async function lancerPontSite() {
     const { reglagesSite } = await import('../core/pont-site.js');
     if (!reglagesSite(etat.reglages).complete) { if (pontSiteCharge) (await import('../data/site-studio.js')).configurer(etat.reglages); return; }
     pontSiteCharge = true;
-    await (await import('../data/site-studio.js')).configurer(etat.reglages);
+    const site = await import('../data/site-studio.js');
+    (await import('./notif-site.js')).demarrer(site);
+    await site.configurer(etat.reglages);
   } catch (e) { console.error(e); }
 }
 async function arreterPontSite() {
   if (!pontSiteCharge) return;
+  try { (await import('./notif-site.js')).arreter(); } catch { /* ignoré */ }
   try { await (await import('../data/site-studio.js')).arreter(); } catch { /* ignoré */ }
 }
 
