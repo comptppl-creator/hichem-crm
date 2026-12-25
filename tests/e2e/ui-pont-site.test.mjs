@@ -85,7 +85,12 @@ describe('Pont du site (faux site + émulateurs)', { skip: SAUTER, timeout: 600_
     await page.locator('#site-banniere-texte').getByText(/Site relié/).waitFor();
 
     // 2) Lignes SITE visibles (lecture seule), pagination existante.
-    await page.locator('#rdv-periode').selectOption('tout').catch(() => {});
+    // L'écran montre par défaut la semaine en cours (dimanche → samedi) : on vise le jour exact, quel que soit le jour où tourne le test.
+    const voirJour = async (jour) => {
+      await page.locator('#rdv-periode').selectOption('jour');
+      await page.locator('#rdv-jour').fill(jour);
+    };
+    await voirJour(demain);
     await page.locator('#rdv-site_cmd_a_0').waitFor();
     assert.match(await page.locator('#rdv-site_cmd_a_0').textContent(), /SITE/);
     await controlesMiseEnPage(page);
@@ -124,6 +129,7 @@ describe('Pont du site (faux site + émulateurs)', { skip: SAUTER, timeout: 600_
     assert.equal((await adminList('rdvStudio')).length, 0, 'aucun rendez-vous créé');
 
     // 5) Client inconnu : création PROPOSÉE (confirmation), id déterministe, puis acompte enregistré.
+    await voirJour(ajouterJours(S.today, 2));
     await page.locator('#rdv-site_cmd_c_0').getByRole('button').first().click();
     await page.locator('dialog.modale').getByRole('button', { name: 'Créer le client' }).click();
     await page.getByRole('button', { name: 'Créer et relier' }).click();
@@ -133,6 +139,7 @@ describe('Pont du site (faux site + émulateurs)', { skip: SAUTER, timeout: 600_
     assert.equal((await adminList('clients')).filter((c) => c.telKey === '777000222').length, 1);
 
     // 6) « Encaisser le reste » de cmd_a (20 000 − 5 000 = 15 000).
+    await voirJour(demain);
     await page.locator('#rdv-site_cmd_a_0').getByRole('button').first().click();
     await page.locator('dialog.modale').getByRole('button', { name: 'Encaisser le reste' }).click();
     await page.locator('dialog.modale [name="reste"], dialog.modale [name="resteMontant"]').first().fill('4000').catch(() => {});

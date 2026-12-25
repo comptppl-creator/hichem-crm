@@ -57,5 +57,8 @@ export function preparerAction(d, { action, uid, role = 'equipe', now, criteres,
   const ok = POINTS.every((p) => criteres[p].ok);
   if (!ok && !texte) throw new Error('note_obligatoire');
   const conforme = d.etat === 'a_reverifier' ? 'valide_apres_correction' : 'verifie';
-  return { etat: ok ? conforme : 'ecart', verdict: ok ? 'ok' : 'a_corriger', criteres, note: texte, verifieLe: now, verifiePar: uid };
+  const patch = { etat: ok ? conforme : 'ecart', verdict: ok ? 'ok' : 'a_corriger', criteres, note: texte, verifieLe: now, verifiePar: uid };
+  // La revérification écrase note et critères : l'anomalie d'origine reste dans `anomalie`.
+  if (d.etat === 'a_reverifier') patch.anomalie = d.anomalie ?? { note: d.note ?? '', criteres: d.criteres, verifiePar: d.verifiePar, verifieLe: d.verifieLe };
+  return patch;
 }

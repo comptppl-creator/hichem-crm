@@ -44,4 +44,5 @@ export default {
   'ctl.confier': 'Confier à l’assistante',
   'ctl.en_ecart': 'Pas conforme',
   'ctl.anomalie_ouverte': 'Anomalie à corriger : le contrôleur demande la correction dans « Contrôle des sponsors ».',
+  'ctl.anomalie_initiale': 'Anomalie d’origine',
 };
