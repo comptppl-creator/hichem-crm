@@ -255,6 +255,31 @@ service cloud.firestore {
       return d.soldeDzd is int && d.soldeDzd >= -10000000000 && d.soldeDzd <= 10000000000
           && (d.detteDepuis == null || estJour(d.detteDepuis));
     }
+    // Modification complète de la fiche : la limite de 1000 expressions par requête interdit de revalider TOUT le document
+    // (une fiche remplie avec alias, promesse et pages devenait impossible à modifier). On ne contrôle que les champs
+    // modifiés : le document stocké est valide par construction (création et import validés en entier par clientValide).
+    // Un champ supprimé fait échouer la lecture de `d.champ`, donc reste refusé (sauf les champs facultatifs).
+    function clientChampsValides(ch, d) {
+      return ch.hasOnly(['nom', 'nomRecherche', 'telephone', 'telKey', 'instagram', 'notes', 'studio', 'archive', 'soldeOuvertureDzd',
+                         'soldeDzd', 'detteDepuis', 'creditMaxDzd', 'promesse', 'derniereRelance', 'aliasCampagnes', 'pixel',
+                         'siteWeb', 'plateformesVoulues', 'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'ancien'])
+          && (!ch.hasAny(['nom']) || texteRequis(d.nom, 80))
+          && (!ch.hasAny(['nomRecherche']) || texte(d.nomRecherche, 80))
+          && (!ch.hasAny(['telephone']) || texte(d.telephone, 30))
+          && (!ch.hasAny(['telKey']) || texte(d.telKey, 9))
+          && (!ch.hasAny(['instagram']) || texte(d.instagram, 60))
+          && (!ch.hasAny(['notes']) || texte(d.notes, 2000))
+          && (!ch.hasAny(['studio']) || d.studio is bool)
+          && (!ch.hasAny(['archive']) || d.archive is bool)
+          && (!ch.hasAny(['soldeOuvertureDzd']) || d.soldeOuvertureDzd is int)
+          && (!ch.hasAny(['soldeDzd', 'detteDepuis']) || soldeValide(d))
+          && (!ch.hasAny(['creditMaxDzd']) || d.creditMaxDzd == null || entierPos(d.creditMaxDzd))
+          && (!ch.hasAny(['derniereRelance']) || d.derniereRelance == null || estJour(d.derniereRelance))
+          && (!ch.hasAny(['promesse']) || d.promesse == null
+              || (d.promesse is map && estJour(d.promesse.date) && entierPos(d.promesse.montantDzd)))
+          && (!ch.hasAny(['aliasCampagnes']) || !d.keys().hasAny(['aliasCampagnes']) || aliasCampagnesValides(d.aliasCampagnes))
+          && (!ch.hasAny(['pixel', 'siteWeb', 'plateformesVoulues']) || clientExtrasValides(d));
+    }
     function clientValide(d) {
       return texteRequis(d.nom, 80) && texte(d.nomRecherche, 80)
           && texte(d.telephone, 30) && texte(d.telKey, 9) && texte(d.instagram, 60)
@@ -294,7 +319,7 @@ service cloud.firestore {
                     && (nouv().get('fusionneDans', null) != null || nouv().get('fusionneLe', null) == null);
       // Le solde (cache) est mis à jour par les transactions métier ; le solde d'ouverture est admin.
       // D59 : l'alias de fusion ne se pose JAMAIS par ce chemin (admin : chemin léger ci-dessus).
-      allow update: if estEquipe() && clientValide(nouv()) && metaMaj() && !changes().hasAny(['pages', 'fusionneDans', 'fusionneLe', 'ciblageAttendu'])
+      allow update: if estEquipe() && metaMaj() && clientChampsValides(changes(), nouv())
                     && (estAdmin() || inchanges(['soldeOuvertureDzd']));
       allow delete: if estAdmin();
     }
