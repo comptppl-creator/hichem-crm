@@ -5,7 +5,9 @@ import { tl } from './organisation-textes.js';
 import { ajouterJours, bornesSemaine } from '../core/dates.js';
 import { posteDe, reaffectationsDe, controleurSemaine, POSTES } from '../core/planning.js';
 
-const signaler = (e) => C.toast(`${tl('commun.erreur')} ${C.messageErreur(e)}`, 'erreur');
+// Les codes généraux (« saisie en double », « choix non reconnu ») ne disent pas quoi corriger sur cet écran.
+const PRECIS = { doublon: 'sem.erreur_double', requis: 'sem.erreur_personnes' };
+const signaler = (e) => C.toast(`${tl('commun.erreur')} ${PRECIS[e?.code] ? tl(PRECIS[e.code]) : C.messageErreur(e)}`, 'erreur');
 
 const select = (id, libelle, options, valeur) => {
   const c = C.champ({ nom: id, libelle, type: 'select', options, valeur });

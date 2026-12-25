@@ -510,7 +510,9 @@ async function ecranUtilisateurs(conteneur, ctx) {
       const cDeja = C.champ({ nom: 'deja', libelle: t('reglages.users.deja'), aide: t('reglages.users.deja_aide'), type: 'select', valeur: 'non', options: [{ valeur: 'non', libelle: t('reglages.users.deja_non') }, { valeur: 'oui', libelle: t('reglages.users.deja_oui') }] });
       const form = C.formulaire({
         id: 'form-utilisateur', champs: [cNom, cEmail, cMdp, cRole, cMembre, cLangue, cDeja], libelleEnvoyer: t('reglages.users.creer'),
-        valider: (v) => validerUtilisateur({ ...v, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: true }).erreurs,
+        valider: (v) => validerUtilisateur({ ...v, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: true }).erreurs
+          // « Choix non reconnu » ne dit rien d'un mot de passe trop court : on donne la règle.
+          .map((e) => (e.champ === 'motDePasse' && e.code === 'valeur_inconnue' ? { ...e, message: t('reglages.users.mdp_aide') } : e)),
         onEnvoyer: async (v) => {
           // Compte assistant (« Alertes et suivi ») : jamais lié à un membre
           await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr', rattacher: v.deja === 'oui' });

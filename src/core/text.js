@@ -42,6 +42,16 @@ export function lienWhatsApp(tel, message) {
   return `https://wa.me/${n}?text=${encodeURIComponent(message === null || message === undefined ? '' : String(message))}`;
 }
 
+/** Chiffres à chercher dans un numéro : « +213 (0)555… », « 00213555… » et « 0555… » reviennent à « 555… ». */
+export function numeroCherche(saisie) {
+  const brut = String(saisie ?? '').trim();
+  let d = chiffres(brut);
+  const international = brut.startsWith('+') || d.startsWith('00');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('213') && (international || d.length >= 12)) d = d.slice(3);
+  return d.replace(/^0+/, '');
+}
+
 /** Liens de contact direct d'un client (null = pas de bouton). Aucun message prérempli, rien n'est envoyé tout seul. */
 export function liensContact(client) {
   const n = numeroWhatsApp(client?.telephone);
