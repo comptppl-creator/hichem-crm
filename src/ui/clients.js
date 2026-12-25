@@ -298,7 +298,7 @@ export async function afficher(conteneur, ctx) {
     const detail = [
       c.fusionneDans ? t('fusion.archive_badge') : (c.archive ? t('clients.archive_badge') : null),
       c.studio ? t('clients.studio') : null,
-      c.telephone || null,
+      c.telephone ? C.isoler(c.telephone) : null,
       c.promesse && c.promesse.date ? t('clients.promesse_court', { montant: C.isoler(formatDzd(entier(c.promesse.montantDzd))), date: C.varsLisibles({ date: c.promesse.date }).date }) : null,
     ].filter(Boolean).join(' · ');
     const l = C.ligneCliquable({

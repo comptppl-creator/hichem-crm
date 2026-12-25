@@ -866,7 +866,7 @@ export async function afficher(conteneur, ctx) {
     const coordonnees = C.carte({
       id: 'fiche-coordonnees', titre: t('fiche.coordonnees'),
       enfants: [C.el('dl', { class: 'kv-liste' },
-        kv(t('clients.champ_tel'), client.telephone || '—'),
+        kv(t('clients.champ_tel'), client.telephone ? C.isoler(client.telephone) : '—'),
         kv(t('fiche.instagram'), client.instagram ? `@${client.instagram}` : '—'),
         kv(t('clients.champ_type'), client.studio ? t('clients.type_studio') : t('clients.type_normal')),
         client.creditMaxDzd > 0 ? kv(t('fiche.plafond'), montant(client.creditMaxDzd)) : null,
@@ -1045,7 +1045,7 @@ export async function afficher(conteneur, ctx) {
     C.vider(conteneur).append(...[
       C.titreEcran(t('ecran.fiche_client'), {
         retour: '#/clients',
-        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
+        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone ? C.isoler(client.telephone) : null].filter(Boolean).join(' · '),
       }),
       banniereFusion,
       // PC : résumé et actions à gauche, onglets à droite ; sur téléphone ces enveloppes sont transparentes (display: contents).
