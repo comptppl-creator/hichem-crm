@@ -174,7 +174,7 @@ test('arrêt pendant une réponse : la question revient en attente', async () =>
 });
 
 test('une seule question à la fois, dans l\'ordre', async () => {
-  await vider(); jouer({ attendreMs: 600 });
+  await vider(); jouer({ attendreMs: 2500 }); // assez long pour voir « en_cours » même sur une machine chargée
   const a = await poser('u_eq', { creeLe: Date.now() - 2000 });
   const b = await poser('u_eq');
   lancer();
