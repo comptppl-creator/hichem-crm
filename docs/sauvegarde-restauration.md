@@ -34,6 +34,8 @@ Quota gratuit : 20 000 écritures par jour. Une grosse restauration peut se fini
 - Les anciens liens de suivi déjà révoqués (ils sont morts).
 - Les règles, les index et le programme : ils sont sur GitHub.
 
+- **Badges de gamification** (`badges/{uid}`) : chaque compte ne lit que les siens, l'admin ne peut donc pas les sauvegarder. Ils ne sont pas restaurés ; chaque appareil qui les a encore les renvoie au compte.
+
 ## Essai sans risque (émulateur)
 
 `npx firebase emulators:exec --only firestore,auth --project demo-crm "node --test tests/e2e/data-restauration.test.mjs"`
