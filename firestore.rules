@@ -424,27 +424,42 @@ service cloud.firestore {
           && opEtatValide(d) && opJourCoherent(d)
           && texteRequis(d.enregistrePar, 128);
     }
+    // Saisie courante (source 'app') : contrôle DIRECT et complet, sans les gardes « champ modifié ? » de opChampsValides ni les
+    // cas propres aux documents vérifiés / en erreur / importés. Mesuré à l'émulateur : avec operationValide, l'équipe ne pouvait
+    // plus créer un sponsoring « lancé » portant une offre ou un compte pub (limite de 1000 expressions).
+    function opSaisieValide(d) {
+      let champs = CHAMPS_OPERATION();
+      let exe = d.dateExecution;
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien', 'campagne', 'pageId', 'suite']))
+          && texte(d.get('campagne', ''), 120) && texte(d.get('pageId', ''), 80) && d.get('ancien', {}) is map
+          && texteRequis(d.clientId, 128) && texte(d.clientNom, 80) && idOuNull(d.offreId) && texteRequis(d.libelle, 80)
+          && d.plateforme in ['meta', 'tiktok', 'autre'] && idOuNull(d.comptePubId)
+          && entierPos(d.prixDzd) && entierPos(d.budgetUsdCents) && taux(d.tauxAchat)
+          && d.dureeJours is int && d.dureeJours >= 1 && d.dureeJours <= 365
+          && estJour(d.date) && d.commandeLe is int && d.stockUsd == true && texte(d.note, 500)
+          && d.executePar in EXECUTANTS() && d.statut in ['en_attente', 'lance']
+          && d.verifiePar == null && d.verifieParUid == null && d.verifieLe == null && d.erreur == null && d.nbErreurs == 0
+          && (exe == null
+              ? d.statut == 'en_attente' && d.jourExecution == null
+              : ms(exe) && estJour(d.jourExecution) && jourDe(exe, d.jourExecution));
+    }
     function opCreation(role, d, id) {
       let admin = role == 'admin';
       let imp = d.get('source', '') == 'import';
+      let dep = depuis();
+      let je = d.get('jourExecution', null);
       return role in ['admin', 'equipe']
           && d.get('source', '') in ['app', 'import'] && (!imp || admin)
           // `ope_so_…` : opération récapitulative d'une clôture de sponsor ouvert, réservée à l'admin
           && (admin || !id.matches('^ope_so_.*'))
           // Horodatage de saisie : l'équipe ne l'antidate pas de plus de 24 h (admin et import non concernés)
           && (admin || d.createdAt >= request.time.toMillis() - 86400000)
-          && operationValide(d)
-          && (imp ? metaCreationImport() : metaCreation())
+          && (imp ? operationValide(d) && metaCreationImport() : opSaisieValide(d) && metaCreation())
           // Enregistré par = la personne connectée (automatique)
           && d.enregistrePar == request.auth.uid
           // Équipe : aucune opération datée d'avant le verrou de caisse
-          && (admin || d.date >= depuis())
-          && (d.jourExecution == null || moisOuvert(d.jourExecution))   // LOT4
-          && (imp || (d.statut in ['en_attente', 'lance']
-                      && d.verifiePar == null && d.erreur == null
-                      && d.nbErreurs == 0 && d.stockUsd == true
-                      && msOuNull(d.dateExecution)
-                      && (d.jourExecution == null || d.jourExecution >= depuis())));
+          && (admin || d.date >= dep)
+          && (je == null || (moisOuvert(je) && (imp || je >= dep)));   // LOT4
     }
     // Lot 11 — champ `suite` d'un sponsoring lancé ou vérifié (jamais d'une ligne `pro_…`) : SOIT la pause, SOIT le cumul d'une
     // prolongation = l'ancien + EXACTEMENT la ligne `pro_{id}_…` créée dans le même lot (jours, prix, budget). Core : prolongation.js.
