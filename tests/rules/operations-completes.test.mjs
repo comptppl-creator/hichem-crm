@@ -46,3 +46,15 @@ test('équipe : un sponsor prolongé ne peut pas être mis en « problème » (l
   await ko(annuler(U.douaa));
   await ok(annuler(U.admin));
 });
+
+test('équipe : un sponsor seulement mis en pause (jamais prolongé) peut encore être signalé « problème »', async () => {
+  for (const pause of [true, false]) {
+    const p = P();
+    await seed(p, operationLancee(U.douaa, { suite: { pause, pauseLe: NOW, pausePar: U.douaa } }));
+    await ok(modifier(U.douaa, p, { statut: 'probleme', erreur: { motif: 'Erreur', parUid: U.douaa, le: Date.now() }, nbErreurs: 1, ...maj(U.douaa) }));
+  }
+});
+
+test('équipe : un sponsoring ne naît pas avec un cumul de prolongation', async () => {
+  await ko(creer(U.douaa, P(), operationLancee(U.douaa, { suite: { jours: 3, dzd: 3000, usd: 100 } })));
+});
