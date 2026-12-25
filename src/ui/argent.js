@@ -22,6 +22,7 @@
 // Textes : src/i18n/fr.argent.js / ar.argent.js (clés « argent. »).
 // =============================================================================
 import * as C from './composants.js';
+import { noteAffichable } from '../core/text.js';
 import { champClient } from './recherche-client.js';
 import { t, aCle, formatDate, formatHeure } from '../i18n/index.js';
 import { formatDzd, formatUsd, formatTaux, lireDzd, lireUsdCents, lireTaux, usdCentsVersDzd } from '../core/money.js';
@@ -295,7 +296,7 @@ function ongletRecus(R) {
     id: `enc-${e.id}`,
     titre: e.clientNom || t('commun.aucun'),
     detail: [formatDate(e.date), libCaisse(e.caisse), e.caisse === 'usdt' ? iso(formatUsd(e.montantUsdCents)) : null,
-      e.operationId ? t('argent.recus.avec_sponsoring') : null, e.note || null].filter(Boolean).join(' · '),
+      e.operationId ? t('argent.recus.avec_sponsoring') : null, noteAffichable(e.note) || null].filter(Boolean).join(' · '),
     badge: C.badge(formatDzd(e.montantDzd), 'bon'),
     action: R.admin ? { libelle: t('argent.annuler'), variante: 'discret', onClick: () => annulerEncaissement(R, e) } : null,
   });
@@ -328,7 +329,7 @@ function ongletMonEncaisse(R) {
       id: `enc-${e.id}`,
       titre: e.clientNom || t('commun.aucun'),
       detail: [formatDate(e.date), libCaisse(e.caisse), e.caisse === 'usdt' ? iso(formatUsd(e.montantUsdCents)) : null,
-        e.operationId ? t('argent.recus.avec_sponsoring') : null, e.note || null].filter(Boolean).join(' · '),
+        e.operationId ? t('argent.recus.avec_sponsoring') : null, noteAffichable(e.note) || null].filter(Boolean).join(' · '),
       badge: C.badge(formatDzd(e.montantDzd), 'bon') })) });
   const boutons = PERIODES_ENCAISSE.map((p) => C.bouton({ libelle: t(`argent.moi.periode.${p}`), variante: 'secondaire', plein: true,
     id: `mon-enc-periode-${p}`, onClick: () => { periode = p; maj(); } }));

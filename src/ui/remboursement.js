@@ -10,7 +10,7 @@
 // l'annulation par l'équipe, un montant supérieur à l'avance et un remboursement d'équipe sans motif. Aucun innerHTML : champs et textes passent par composants.js / t().
 // =============================================================================
 import * as C from './composants.js';
-import { t } from '../i18n/index.js';
+import { t, formatDate } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
 import { estJour } from '../core/dates.js';
 import { lignesCaisse, ouvertureDepuisReglages, soldes as calculerSoldes } from '../core/ledger.js';
@@ -55,7 +55,7 @@ export async function rendreAvance(ctx, { client: clientFiche, apres, sources = 
     placeholder: t('fiche.montant_exemple'), aide: t('rb.montant_aide', { montant: montant(avance) }) });
   const champCaisse = C.champ({ nom: 'caisse', libelle: t('rb.caisse'), type: 'select', requis: true, valeur: 'liquide',
     options: CAISSES_REMBOURSEMENT.map((c) => ({ valeur: c, libelle: t(`caisse.${c}`) })) });
-  const champDate = C.champ({ nom: 'date', libelle: t('rb.date'), type: 'date', requis: true, valeur: ctx.today(), max: ctx.today(), aide: depuis ? t('rb.date_aide', { depuis }) : undefined });
+  const champDate = C.champ({ nom: 'date', libelle: t('rb.date'), type: 'date', requis: true, valeur: ctx.today(), max: ctx.today(), aide: depuis ? t('rb.date_aide', { depuis: formatDate(depuis) }) : undefined });
   const champMotif = C.champ({ nom: 'motif', libelle: t(equipe ? 'rb.motif_equipe' : 'rb.motif'), requis: equipe, longueurMax: MAX_MOTIF_REMBOURSEMENT,
     aide: t(equipe ? 'rb.motif_equipe_aide' : 'rb.motif_aide') });
   const toutRendre = C.bouton({ libelle: t('rb.tout', { montant: montant(avance) }), variante: 'secondaire', plein: true, id: 'btn-rb-tout',

@@ -4,7 +4,7 @@
 import { ErreurMetier } from './erreurs.js';
 import { entier, formatDzd } from './money.js';
 import { estJour, joursEntre } from './dates.js';
-import { remplir } from './text.js';
+import { remplir, noteAffichable } from './text.js';
 import { DEFAUTS_REGLAGES } from './constants.js';
 import { deltaSolde } from './remboursements.js';
 
@@ -246,7 +246,7 @@ export function ligneHistorique(x, col) {
       libelle: x.motif ?? '', debitDzd: delta > 0 ? delta : 0, creditDzd: delta < 0 ? -delta : 0, caisse: x.caisse ?? null };
   }
   if (col === 'encaissements') {
-    return { ...base, type: 'encaissement', ref: { col, id: x.id }, libelle: x.note ?? '', debitDzd: 0, creditDzd: entier(x.montantDzd) };
+    return { ...base, type: 'encaissement', ref: { col, id: x.id }, libelle: noteAffichable(x.note), debitDzd: 0, creditDzd: entier(x.montantDzd) };
   }
   return null;
 }

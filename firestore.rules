@@ -579,6 +579,8 @@ service cloud.firestore {
     match /encaissements/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && encaissementValide(nouv()) && sansInverse(nouv())
+                    // `inv_…` est l'id des écritures inverses : l'équipe ne peut pas le réserver d'avance
+                    && (estAdmin() || !id.matches('^inv_.*'))
                     && metaCreationSelonSource() && dateOuverte(nouv().date)
                     && (estImport() || debutJourMs(nouv().date) <= request.time.toMillis() + 86400000) && saisieRecente();
       // LOT4 début — lecture comptable, écriture inverse (admin)
@@ -599,6 +601,7 @@ service cloud.firestore {
     match /ventes/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if estEquipe() && sourceValide() && metaCreationSelonSource() && saisieRecente()
+                    && (estAdmin() || !id.matches('^inv_.*'))
                     && texteRequis(nouv().clientId, 128) && estJour(nouv().date)
                     && nouv().type in ['studio', 'shooting', 'autre']
                     && texteRequis(nouv().libelle, 80) && entierStrict(nouv().prixDzd)
@@ -640,7 +643,7 @@ service cloud.firestore {
       allow create: if estEquipe() && sourceValide() && depenseValide(nouv()) && metaCreationSelonSource()
                     && dateOuverte(nouv().date) && sansInverse(nouv())
                     // Identifiants `cf_…` réservés aux charges fixes générées par l'admin
-                    && (estAdmin() || !id.matches('^cf_.*'))
+                    && (estAdmin() || !id.matches('^(cf|inv)_.*'))
                     // Équipe : hors paie, et jamais rattachée à une avance ni à une charge fixe (admin)
                     && (estAdmin() || (!(nouv().categorie in CATEGORIES_PAIE())
                                        && nouv().avanceId == null && nouv().chargeFixeId == null));
@@ -731,7 +734,8 @@ service cloud.firestore {
       allow read: if estEquipe() || estAssistant() || estComptable();   // LOT4 : comptable
       allow create: if estEquipe() && metaCreation() && saisieRecente() && remboursementCommun(nouv()) && dateOuverte(nouv().date)
                     && debutJourMs(nouv().date) <= request.time.toMillis() + 300000   // jamais daté d'un jour à venir
-                    && ((nouv().type == 'remboursement' && nouv().annuleId == null && remboursementAvance(nouv())
+                    && ((nouv().type == 'remboursement' && nouv().annuleId == null && (estAdmin() || !id.matches('^ann_.*'))
+                         && remboursementAvance(nouv())
                          && (estAdmin() || texteRequis(nouv().motif, 200))
                          && getAfter(/databases/$(database)/documents/clients/$(nouv().clientId)).data.soldeDzd
                             == get(/databases/$(database)/documents/clients/$(nouv().clientId)).data.soldeDzd + nouv().montantDzd)

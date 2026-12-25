@@ -303,6 +303,9 @@ function ligneRapport(s, ctx, d, recharger) {
     s.rendusClients?.nb > 0 ? t('rb.service_rendus_ligne', { n: s.rendusClients.nb, total: dzd(s.rendusClients.totalDzd) }) : null,
     aEcart ? t('equipe.service.ecart', { liquide: ecL === null ? '—' : dzd(ecL), baridimob: ecB === null ? '—' : dzd(ecB) }) : null,
     p.versMembre ? t(p.confirmeeLe ? 'equipe.service.passation_confirmee' : 'equipe.service.passation_attente', { membre: C.libelleExecutant(p.versMembre) }) : null,
+    s.compteRendu || null,
+    s.problemes || null,
+    p.notes || null,
   ].filter(Boolean);
   const peutConfirmer = p.versMembre && !p.confirmeeLe && s.uid !== ctx.session.uid
     && (ctx.session.membre === null || ctx.session.membre === p.versMembre);

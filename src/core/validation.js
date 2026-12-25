@@ -190,6 +190,7 @@ export function validerVente(s, { depuis = null, today = null } = {}) {
   texte(c, 'libelle', s.libelle, { requis: true, max: 80 });
   montant(c, 'prixDzd', s.prixDzd, { min: 1 });
   paiement(c, s);
+  if (Number.isSafeInteger(s.prixDzd) && s.paiement?.montantDzd > s.prixDzd) c.err('paiement.montantDzd', 'trop_grand');
   return c.resultat();
 }
 

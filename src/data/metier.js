@@ -644,7 +644,7 @@ export async function enregistrerVente(saisie, { paiement = null } = {}) {
       exiger(validerEncaissement(e, { depuis, today: ctx.today }));
       paye = paiement.montantDzd;
       tx.set(ref('encaissements', idEnc), versFirestore(documentEncaissement({
-        client, saisie: paiement, date: v.date, operationId: null, note: paiement.note ?? `vente ${id}`, ctx,
+        client, saisie: paiement, date: v.date, operationId: null, note: paiement.note ?? v.libelle ?? '', ctx,
       })));
     }
     tx.set(ref('ventes', id), versFirestore({
@@ -907,6 +907,8 @@ export async function annulerRemboursement(remboursementId, { date, motif, id: i
 export async function nouveauDepartCaisses({ depuis, liquideDzd, baridimobDzd, usdtCents }) {
   const ctx = contexte();
   if (!estJour(depuis)) throw new ErreurMetier('date_invalide', { champ: 'depuis' });
+  // Un départ daté d'un jour à venir verrouillerait toute saisie jusque-là.
+  if (depuis > ctx.today) throw new ErreurMetier('date_future', { champ: 'depuis' });
   for (const [champ, v] of [['liquideDzd', liquideDzd], ['baridimobDzd', baridimobDzd], ['usdtCents', usdtCents]]) {
     if (!Number.isSafeInteger(v)) throw new ErreurMetier('montant_invalide', { champ });
   }

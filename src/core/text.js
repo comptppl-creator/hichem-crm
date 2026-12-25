@@ -16,13 +16,18 @@ export function chiffres(s) {
   return String(s).replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 0xF)).replace(/[^0-9]/g, '');
 }
 
+/** Note montrée à l'écran et sur les reçus : les anciennes notes automatiques (« vente ven_… ») ne disent rien au client. */
+export function noteAffichable(note) {
+  return /^(vente|studio|shooting) (ven|rdv|sht)_[\w-]+$/.test(note ?? '') ? '' : note ?? '';
+}
+
 /** Clé de rapprochement : les 9 chiffres du numéro algérien national, '' si invalide. */
 export function telKey(tel) {
   let d = chiffres(tel);
   if (d.startsWith('00')) d = d.slice(2);
   if (d.length === 12 && d.startsWith('213')) d = d.slice(3);
   else if (d.length === 10 && d.startsWith('0')) d = d.slice(1);
-  return d.length === 9 ? d : '';
+  return d.length === 9 && !d.startsWith('0') ? d : ''; // « 0555 1234 5 » est un numéro incomplet, pas 213055…
 }
 
 export function numeroWhatsApp(tel) {

@@ -3,7 +3,7 @@
 import { entier } from './money.js';
 import { estJour } from './dates.js';
 import { historiqueClient } from './debts.js';
-import { lienWhatsApp } from './text.js';
+import { lienWhatsApp, noteAffichable } from './text.js';
 
 /** Empreinte stable (FNV-1a 32 bits) d'un texte → 4 caractères [0-9A-Z]. Même texte = même résultat, toujours. */
 export function codeCourt(texte) {
@@ -58,7 +58,7 @@ export function donneesRecu(type, id, { client, operations, ventes, encaissement
   let montantDzd;
   if (type === 'encaissement') {
     montantDzd = entier(doc.montantDzd);
-    lignes = [{ cle: 'paiement', libelle: doc.note || '', caisse: doc.caisse ?? null, montantDzd, montantUsdCents: entier(doc.montantUsdCents) }];
+    lignes = [{ cle: 'paiement', libelle: noteAffichable(doc.note), caisse: doc.caisse ?? null, montantDzd, montantUsdCents: entier(doc.montantUsdCents) }];
   } else if (type === 'vente') {
     montantDzd = entier(doc.prixDzd);
     lignes = [{ cle: 'vente', libelle: doc.libelle ?? '', sousType: doc.type ?? null, montantDzd }];
