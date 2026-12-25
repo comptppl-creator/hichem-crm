@@ -17,6 +17,7 @@ export default {
   'app.chargement': 'Chargement…',
   'app.demarrage_erreur': 'L’application n’a pas pu démarrer.',
   'app.demarrage_aide': 'Vérifiez la connexion internet, puis réessayez.',
+  'app.nouveau_jour': 'Nouveau jour : nous sommes le {date}. Vérifiez la date avant d’enregistrer.',
   'app.hors_ligne': 'Pas de connexion internet. Les chiffres affichés peuvent être anciens.',
   'app.aller_contenu': 'Aller au contenu',
   'app.deconnexion_confirmer': 'Se déconnecter de l’application ?',

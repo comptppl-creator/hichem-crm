@@ -577,6 +577,8 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
 .document-table th, .document-table td { border-bottom: 1px solid #999; padding: 8px 6px; text-align: start; vertical-align: top; overflow-wrap: anywhere; }
 .document-table th { border-bottom: 2px solid #000; }
 .document-table .num { text-align: end; white-space: nowrap; }
+/* Relevé et paiements (3 colonnes ou plus) : la première colonne est une date, jamais coupée en « 202 / 6 ». */
+.document-table:has(th:nth-child(3)) :is(th, td):first-child { white-space: nowrap; }
 /* Téléphone (écran seulement, l'impression A4 est inchangée) : le tableau défile à l'horizontale au lieu d'écraser les colonnes
    (Date = une ligne, Opération = largeur minimale, retour à la ligne par mots et non par lettres). */
 @media screen and (max-width: 600px) {
@@ -601,7 +603,7 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
   html, body { background: #fff !important; }
   .document-ecran { position: static; inset: auto; overflow: visible; padding: 0; background: #fff; }
   .document-ecran .no-print { display: none !important; }
-  .document-feuille { max-width: none; border: 0; border-radius: 0; padding: 0; }
+  .document-feuille { max-width: none; border: 0; border-radius: 0; padding: 0; gap: 10px; }   /* le bulletin arabe débordait sur une 2e page */
 }
 
 /* ---- Recherche de client et sélection multiple (À vérifier) ------------------- */

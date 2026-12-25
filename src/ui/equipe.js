@@ -1020,14 +1020,19 @@ async function ecranPrimes(conteneur, ctx) {
           : t('equipe.primes.detail_classique', { own: p?.own ?? 0, gain: dzd(p?.gainDzd ?? 0), perf: dzd(p?.primePerfDzd ?? 0), encadrement: dzd(p?.encadrementDzd ?? 0) });
         return C.ligneCliquable({ id: `prime-${e.id}`, titre: `${e.nom || C.libelleExecutant(e.id)} — ${dzd(p?.primeDzd ?? 0)}`, detail, ton: (p?.primeDzd ?? 0) > 0 ? 'bon' : 'neutre' });
       });
-      C.vider(zone).append(C.el('div', { class: 'col-pc' },
+      // Si la paie utilise les primes ÉVALUÉES, les montants de cet écran ne sont pas ceux qui seront payés : on le dit.
+      const autreSource = reglageEvaluation(ctx.reglages).utiliserPourPaie === true;
+      C.vider(zone).append(...[
+        autreSource ? C.carte({ id: 'primes-non-payees', ton: 'alerte', enfants: [C.el('p', { attrs: { role: 'alert' }, text: t('equipe.primes.non_payees') }),
+          C.lienBouton({ libelle: t('equipe.primes.voir_evaluation'), lien: '#/equipe/evaluation', variante: 'secondaire' })] }) : null,
+        C.el('div', { class: 'col-pc' },
         C.carte({ id: 'primes-mode', titre: t('equipe.primes.mode'),
           enfants: [C.el('p', {}, C.badge(t(`equipe.primes.mode.${mode}`), 'info')), C.el('p', { class: 'texte-discret', text: t(`equipe.primes.mode_aide.${mode}`) }),
             C.lienBouton({ libelle: t('equipe.primes.changer'), lien: '#/reglages/primes', variante: 'discret' }),
             C.lienBouton({ libelle: t('equipe.primes.voir_evaluation'), lien: '#/equipe/evaluation', variante: 'secondaire', id: 'lien-evaluation' })] }),
         C.carte({ id: 'primes-liste', titre: libelleMois(mois),
           enfants: [C.liste(lignes, { vide: t('equipe.paie.vide'), etiquette: t('equipe.primes.titre') }), liste_kv(kv(t('equipe.primes.total'), dzd(total), 'primes-total'))] })),
-      C.el('div', { class: 'col-pc' }, simulateur(primesReglage, mode, lu.employes.filter((e) => e.actif !== false).length)));
+      C.el('div', { class: 'col-pc' }, simulateur(primesReglage, mode, lu.employes.filter((e) => e.actif !== false).length))].filter(Boolean));
     } catch (e) {
       if (!vie.actif) return;
       console.error(e);

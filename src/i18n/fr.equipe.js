@@ -251,6 +251,7 @@ export default {
   // ---- Primes ---------------------------------------------------------------------------
   'equipe.primes.titre': 'Primes de l’équipe',
   'equipe.primes.resume': 'Primes du mois et simulateur',
+  'equipe.primes.non_payees': 'Attention : la paie utilise les primes de l’écran Évaluation. Les montants ci-dessous ne sont pas ceux qui seront payés.',
   'equipe.primes.sous_titre': 'Calculées avec le mode choisi dans Réglages.',
   'equipe.primes.mode': 'Mode de calcul',
   'equipe.primes.mode.equipe': 'Mode Équipe',

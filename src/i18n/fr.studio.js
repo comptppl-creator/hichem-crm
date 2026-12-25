@@ -214,6 +214,8 @@ export default {
   'alertes.auto.site_rembourser.detail': 'Acompte {acompteDzd} à rembourser (ou à garder en avance) — demande {reference}',
   'alertes.auto.site_relier': 'Site : acompte confirmé, client à relier ({client})',
   'alertes.auto.site_relier.detail': '{resume} — ouvrez la demande dans Clients › Studio',
+  'alertes.auto.site_rembourse_crm': 'Site : remboursement à enregistrer dans le CRM ({client})',
+  'alertes.auto.site_rembourse_crm.detail': 'Le site indique un remboursement. Acompte {acompteDzd} encore enregistré ici : saisissez « Rembourser » sur la fiche du client (si ce n’est pas fait), puis marquez cette alerte résolue — demande {reference}',
   'alertes.auto.site_ecart': 'Site : écart de montant à contrôler ({client})',
   'alertes.auto.site_ecart.detail': 'Le site ne correspond plus à ce qui est enregistré ({resume}) — demande {reference}',
   'alertes.auto.site_non_relie': 'Site de réservation : connexion inactive',

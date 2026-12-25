@@ -201,6 +201,10 @@ test('alertesSite : attente, délai dépassé, annulée par le client (7 j ou ac
   assert.equal(a.find((x) => x.type === 'site_delai').niveau, 'urgent');
   assert.equal(a.find((x) => x.type === 'site_attente').niveau, 'attention');
   assert.equal(a.find((x) => x.type === 'site_rembourser').vars.acompteDzd, 1000);
+  // Remboursée sur le site mais acompte encore enregistré dans le CRM : à saisir, même après 7 jours
+  const liaisons = new Map([[annRembOk.id, { clientId: 'x', acompteDzd: 1000, venteDzd: null, restesDzd: 0, nbRestes: 0 }]]);
+  const b = alertesSite({ commandes: [annRembOk], liaisons, etat: 'actif', now: now + 30 * 86_400_000, today: '2027-01-29' });
+  assert.deepEqual(b.map((x) => [x.type, x.vars.acompteDzd]), [['site_rembourse_crm', 1000]]);
   // même entrée → mêmes clés (stabilité)
   assert.deepEqual(alertesSite({ commandes: [attente, delai], etat: 'actif', now, today: '2026-12-30' }).map((x) => x.refId),
     alertesSite({ commandes: [attente, delai], etat: 'actif', now: now + 60000, today: '2026-12-30' }).map((x) => x.refId));

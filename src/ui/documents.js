@@ -24,7 +24,7 @@ export function enteteFeuille(entreprise, reglages) {
   const e = entreprise ?? {};
   return C.el('header', { class: 'document-entete' },
     C.el('strong', { text: e.nom || t('app.nom') }),
-    e.telephone ? C.el('span', { text: e.telephone }) : null,
+    e.telephone ? C.el('span', { text: C.isoler(e.telephone) }) : null,
     e.adresse ? C.el('span', { text: e.adresse }) : null,
     enteteEtendue(reglages).lignes.map((l) => C.el('span', { text: l })));
 }
@@ -114,7 +114,7 @@ export function ouvrirRecu(ctx, r) {
       C.el('span', { text: t('doc.date', { date: formatDate(r.date) }) })),
     C.el('div', { class: 'document-meta' },
       C.el('span', { id: 'document-client', text: t('doc.client', { client: r.client.nom }) }),
-      r.client.telephone ? C.el('span', { text: r.client.telephone }) : null),
+      r.client.telephone ? C.el('span', { text: C.isoler(r.client.telephone) }) : null),
     tableau([t('doc.col_designation'), t('doc.col_montant')], r.lignes.map((l) => [libelleLigneRecu(l), montant(l.montantDzd)]), { classeNum: [1] }),
     C.el('div', { class: 'document-total fort', id: 'document-montant' },
       C.el('span', { text: t(estRecu ? 'doc.total_recu' : 'doc.total_facture') }), C.el('span', { text: montant(r.montantDzd) })),
@@ -149,7 +149,7 @@ export function ouvrirReleve(ctx, { client, releve, reglages }) {
     C.el('h1', { class: 'document-titre', text: titre }),
     C.el('div', { class: 'document-meta' },
       C.el('span', { id: 'document-client', text: t('doc.client', { client: client.nom }) }),
-      client.telephone ? C.el('span', { text: client.telephone }) : null),
+      client.telephone ? C.el('span', { text: C.isoler(client.telephone) }) : null),
     C.el('p', { class: 'document-note', id: 'document-periode', text: periode }),
     C.el('div', { class: 'document-total', id: 'releve-solde-debut' },
       C.el('span', { text: t('doc.solde_debut') }), C.el('span', { text: montant(releve.soldeDebutDzd) })),

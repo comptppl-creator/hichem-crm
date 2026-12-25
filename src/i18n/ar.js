@@ -8,6 +8,7 @@ export default {
   'app.chargement': 'جارٍ التحميل…',
   'app.demarrage_erreur': 'تعذّر تشغيل التطبيق.',
   'app.demarrage_aide': 'تحقّق من الاتصال بالإنترنت ثم أعد المحاولة.',
+  'app.nouveau_jour': 'يوم جديد: اليوم {date}. تحقّق من التاريخ قبل الحفظ.',
   'app.hors_ligne': 'لا يوجد اتصال بالإنترنت. قد تكون الأرقام قديمة.',
   'app.aller_contenu': 'الانتقال إلى المحتوى',
   'app.deconnexion_confirmer': 'هل تريد تسجيل الخروج؟',
