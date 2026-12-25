@@ -319,6 +319,8 @@ button.chiffre { width: 100%; cursor: pointer; }
   font-size: clamp(1.25rem, 11cqi, 2rem); font-weight: 800; line-height: 1.15; letter-spacing: -.02em;
   font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 4px;
 }
+/* Tuile très étroite (deux par ligne dans une carte, à 360 px) : le montant ne déborde pas. */
+@container (max-width: 150px) { .chiffre-valeur { font-size: clamp(1rem, 13cqi, 1.25rem); } }
 [dir="rtl"] .chiffre-valeur { direction: ltr; text-align: right; }
 .chiffre-detail { font-size: 1rem; color: var(--texte-doux); margin-top: auto; padding-top: 4px; }
 .chiffre-large { min-height: 0; }
