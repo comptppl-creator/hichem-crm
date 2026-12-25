@@ -10,6 +10,7 @@ import { decoderTexte, lireEnv, chargerConfig } from './lib/config.mjs';
 import { prendreVerrou, trouverClaude, claudeRepond, erreurDefinitive, expliquer } from './lib/demarrage.mjs';
 import { creerJournal } from './lib/journal.mjs';
 import { demarrerRelais } from './lib/relais.mjs';
+import { demarrerDiscussion } from './lib/discussion.mjs';
 
 // Code 2 = réglage à corriger (demarrer.bat s'arrête) ; code 1 = panne passagère (demarrer.bat relance).
 const ARRET_DEFINITIF = 2;
@@ -44,7 +45,10 @@ async function principal() {
 
   const { user } = await signInWithEmailAndPassword(auth, config.email, config.motDePasse);
   const relais = await demarrerRelais({ db, uid: user.uid, config, journal, dossier, surPanne: () => process.exit(1) });
-  const fermer = async () => { journal('arrêt demandé'); await relais.arreter(); process.exit(0); };
+  // Discussion : file à part. Elle ne doit jamais empêcher la vérification des sponsors de tourner.
+  let discussion = null;
+  try { discussion = demarrerDiscussion({ db, config, journal, dossier }); } catch (e) { journal(`discussion non démarrée : ${e.message}`); }
+  const fermer = async () => { journal('arrêt demandé'); await Promise.allSettled([relais.arreter(), discussion?.arreter()]); process.exit(0); };
   process.once('SIGINT', fermer);
   process.once('SIGTERM', fermer);
 }
