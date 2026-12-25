@@ -283,7 +283,11 @@ export function alertesSite({ commandes, liaisons = new Map(), etat = 'inactif',
     }
     if (c.statut === 'cancelled' && c.annuleePar === 'client') {
       const aRembourser = c.acompteDzd > 0 && !c.remboursee;
-      if (aRembourser) r.push({ type: 'site_rembourser', refId: c.id, niveau: 'urgent', categorie: 'paiement', lien: lienDe(c), vars: { ...vars, acompteDzd: c.acompteDzd }, date: jourDeC(c), ts: c.annuleeLe });
+      // Remboursé sur le site mais l'acompte est enregistré ici : la caisse du CRM reste gonflée tant que le remboursement
+      // n'y est pas saisi. Alerte sans limite de 7 jours, à marquer « résolue » une fois fait.
+      const aSaisir = c.remboursee && (liaisons.get(c.id)?.acompteDzd ?? null) !== null;
+      if (aSaisir) r.push({ type: 'site_rembourse_crm', refId: c.id, niveau: 'urgent', categorie: 'paiement', lien: lienDe(c), vars: { ...vars, acompteDzd: liaisons.get(c.id).acompteDzd }, date: jourDeC(c), ts: c.annuleeLe });
+      else if (aRembourser) r.push({ type: 'site_rembourser', refId: c.id, niveau: 'urgent', categorie: 'paiement', lien: lienDe(c), vars: { ...vars, acompteDzd: c.acompteDzd }, date: jourDeC(c), ts: c.annuleeLe });
       else if (c.annuleeLe > semaine) r.push({ type: 'site_annulee', refId: c.id, niveau: 'urgent', categorie: 'suivi', lien: lienDe(c), vars, date: jourDeC(c), ts: c.annuleeLe });
       continue;
     }

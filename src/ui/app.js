@@ -31,9 +31,10 @@
 // Firebase (src/data) est chargé dynamiquement : une panne réseau au démarrage
 // donne un écran d'erreur lisible avec « Réessayer », jamais une page blanche.
 // =============================================================================
-import { t, definirLangue, langue, langueMemorisee } from '../i18n/index.js';
+import { t, definirLangue, langue, langueMemorisee, formatDate } from '../i18n/index.js';
 import * as C from './composants.js';
 import { jourDe } from '../core/dates.js';
+import { surveillerNouveauJour } from './nouveau-jour.js';
 
 /** Les 6 entrées du menu, dans l'ordre. Ni plus, ni moins. */
 export const MENU = [
@@ -176,6 +177,12 @@ async function demarrer() {
   window.addEventListener('hashchange', () => { if (etat.vue === 'app') afficherRoute(); });
   window.addEventListener('online', majHorsLigne);
   window.addEventListener('offline', majHorsLigne);
+  surveillerNouveauJour({
+    jour: today,
+    actif: () => etat.vue === 'app',
+    rafraichir: () => { lancerSponsorsOuverts(); afficherRoute(); },
+    prevenir: (j) => C.toast(t('app.nouveau_jour', { date: formatDate(j) }), 'alerte', { duree: 10000 }),
+  });
 }
 
 function afficherErreurDemarrage(e) {

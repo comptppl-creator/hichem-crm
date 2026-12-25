@@ -202,6 +202,8 @@ export default {
   'alertes.auto.site_rembourser.detail': 'عربون {acompteDzd} للإرجاع (أو يبقى رصيدا مسبقا) — طلب {reference}',
   'alertes.auto.site_relier': 'الموقع: العربون مؤكد، عميل للربط ({client})',
   'alertes.auto.site_relier.detail': '{resume} — افتح الطلب في العملاء › الأستوديو',
+  'alertes.auto.site_rembourse_crm': 'الموقع: يجب تسجيل الإرجاع في البرنامج ({client})',
+  'alertes.auto.site_rembourse_crm.detail': 'الموقع يشير إلى إرجاع المبلغ. العربون {acompteDzd} ما زال مسجَّلا هنا: سجّل « الإرجاع » في ملف الزبون (إن لم يتم)، ثم علّم هذا التنبيه « محلول » — طلب {reference}',
   'alertes.auto.site_ecart': 'الموقع: فرق في المبلغ للمراجعة ({client})',
   'alertes.auto.site_ecart.detail': 'الموقع لم يعد مطابقا للمسجَّل ({resume}) — طلب {reference}',
   'alertes.auto.site_non_relie': 'موقع الحجز: الاتصال غير نشط',
