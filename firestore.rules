@@ -430,7 +430,8 @@ service cloud.firestore {
     function opSaisieValide(d) {
       let champs = CHAMPS_OPERATION();
       let exe = d.dateExecution;
-      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien', 'campagne', 'pageId', 'suite']))
+      // `suite` (pause, cumul des prolongations) ne s'écrit jamais à la création
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien', 'campagne', 'pageId']))
           && texte(d.get('campagne', ''), 120) && texte(d.get('pageId', ''), 80) && d.get('ancien', {}) is map
           && texteRequis(d.clientId, 128) && texte(d.clientNom, 80) && idOuNull(d.offreId) && texteRequis(d.libelle, 80)
           && d.plateforme in ['meta', 'tiktok', 'autre'] && idOuNull(d.comptePubId)
@@ -510,7 +511,7 @@ service cloud.firestore {
                         // Entrée en problème : l'historique des erreurs est incrémenté (traçabilité)
                         && (!ch.hasAny(['statut']) || d.statut != 'probleme' || d.nbErreurs == a.nbErreurs + 1)
                         // Un sponsor prolongé ne s'annule que par l'admin (la prolongation resterait due seule)
-                        && (!ch.hasAny(['statut']) || d.statut != 'probleme' || a.get('suite', null) == null)
+                        && (!ch.hasAny(['statut']) || d.statut != 'probleme' || a.get('suite', null) == null || a.suite.get('jours', 0) == 0)
                         && (!ch.hasAny(['dateExecution']) || msOuNull(d.dateExecution))))
           && opChampsValides(ch, d)
           && (!ch.hasAny(CHAMPS_ETAT_OPERATION()) || opEtatValide(d))

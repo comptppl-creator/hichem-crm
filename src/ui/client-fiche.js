@@ -23,7 +23,7 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
-import { entier, formatDzd, formatUsd, lireDzd } from '../core/money.js';
+import { entier, formatDzd, formatUsd, formatVariationDzd, lireDzd } from '../core/money.js';
 import { estVivant, estRecapSponsorOuvert } from '../core/sponsors-ouverts.js';
 import { estJour } from '../core/dates.js';
 import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE, STATUTS } from '../core/constants.js';
@@ -85,6 +85,7 @@ export async function afficher(conteneur, ctx) {
   let ongletActif = 'resume';
   const depuis = () => ctx.reglages?.caisses?.depuis ?? null;
   const montant = (n) => C.isoler(formatDzd(n));
+  const variation = (n) => C.isoler(formatVariationDzd(n));
   /** Comptes pub (D44) : lus UNE fois avec l'en-tête de la fiche, index construit une seule fois par chargement. */
   const indexPub = () => { if (!d._indexPub) d._indexPub = indexComptesPub(d.comptesPub); return d._indexPub; };
 
@@ -528,7 +529,7 @@ export async function afficher(conteneur, ctx) {
     const k = await C.ouvrirModale({
       titre: titreOperation(op),
       contenu: C.el('dl', { class: 'kv-liste' },
-        kv(t('fsec.d_statut'), t(`statut.${op.statut}`)),
+        kv(t('fsec.d_statut'), estEnPause(op) ? t('carte_res.etat.pause') : t(`statut.${op.statut}`)),
         kv(t('fsec.d_plateforme'), op.plateforme ? t(`plateforme.${op.plateforme}`) : ''),
         kv(t('cnom.type'), t('cnom.type_ferme')),
         kv(t('cnom.compte'), textePubSponsor(op, indexPub(), libellesComptePub())),
@@ -541,7 +542,6 @@ export async function afficher(conteneur, ctx) {
         kv(t('fsec.budget'), C.isoler(formatUsd(entier(op.budgetUsdCents)))),
         kv(t('fsec.duree'), t('fsec.jours_n', { n: entier(op.dureeJours) })),
         op.suite?.jours ? kv(t('prolonger.jours_ajoutes'), `+ ${t('fsec.jours_n', { n: op.suite.jours })} · ${formatDzd(op.suite.dzd)}`) : null,
-        estEnPause(op) ? kv(t('fsec.d_statut'), t('carte_res.etat.pause')) : null,
         kv(t('fsec.d_execute'), op.executePar ? C.libelleExecutant(op.executePar) : ''),
         kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
         kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
@@ -704,7 +704,7 @@ export async function afficher(conteneur, ctx) {
           id: `fpa-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
           // D45 : la page (ou « Non affecté ») est dans le détail ; toucher la ligne ouvre « Affecter à une page » (aucun montant ne bouge)
           detail: [formatDate(e.date), e.note || null, avecPages ? nomPageAffiche(d.client, e.pageId, t('page.non_affecte')) : null].filter(Boolean).join(' · '),
-          badge: C.badge(`−${montant(entier(e.montantDzd))}`, 'bon'),
+          badge: C.badge(variation(-entier(e.montantDzd)), 'bon'),
           onClick: avecPages ? () => affecterPaiement(e) : undefined,
           action: { libelle: t('doc.bouton_recu'), onClick: () => ouvrirDocumentRecu('encaissement', e.id) },
         }),
@@ -865,7 +865,7 @@ export async function afficher(conteneur, ctx) {
     const coordonnees = C.carte({
       id: 'fiche-coordonnees', titre: t('fiche.coordonnees'),
       enfants: [C.el('dl', { class: 'kv-liste' },
-        kv(t('clients.champ_tel'), client.telephone || '—'),
+        kv(t('clients.champ_tel'), client.telephone ? C.isoler(client.telephone) : '—'),
         kv(t('fiche.instagram'), client.instagram ? `@${client.instagram}` : '—'),
         kv(t('clients.champ_type'), client.studio ? t('clients.type_studio') : t('clients.type_normal')),
         client.creditMaxDzd > 0 ? kv(t('fiche.plafond'), montant(client.creditMaxDzd)) : null,
@@ -887,7 +887,7 @@ export async function afficher(conteneur, ctx) {
       const date = l.date ? formatDate(l.date) : '';
       if (l.type === 'ouverture') {
         return C.ligneCliquable({ id: 'h-ouverture', titre: t('fiche.h_ouverture'), detail: detailSolde,
-          badge: C.badge(l.debitDzd ? `+${montant(l.debitDzd)}` : `−${montant(l.creditDzd)}`, l.debitDzd ? 'alerte' : 'bon') });
+          badge: C.badge(variation(l.debitDzd ? l.debitDzd : -l.creditDzd), l.debitDzd ? 'alerte' : 'bon') });
       }
       if (l.type === 'operation') {
         const op = x;
@@ -926,7 +926,7 @@ export async function afficher(conteneur, ctx) {
           id: `h-${r.id}`, titre: t(l.type === 'remboursement' ? 'rb.h_titre' : 'rb.h_annule_titre', { caisse: t(`caisse.${r.caisse}`) }),
           ton: l.type === 'remboursement' ? 'alerte' : 'neutre',
           detail: [date, l.libelle || null, annule ? t('rb.h_annule_badge') : null, detailSolde].filter(Boolean).join(' · '),
-          badge: C.badge(l.debitDzd ? `+${montant(l.debitDzd)}` : `−${montant(l.creditDzd)}`, l.debitDzd ? 'alerte' : 'bon'),
+          badge: C.badge(variation(l.debitDzd ? l.debitDzd : -l.creditDzd), l.debitDzd ? 'alerte' : 'bon'),
           action: ctx.estAdmin && l.type === 'remboursement' && !annule
             ? { libelle: t('rb.annuler'), onClick: () => annulerUnRemboursement(ctx, { remboursement: r, apres: apres }) } : undefined,
         });
@@ -934,7 +934,7 @@ export async function afficher(conteneur, ctx) {
       const e = x;
       return C.ligneCliquable({
         id: `h-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
-        detail: [date, l.libelle || null, detailSolde].filter(Boolean).join(' · '), badge: C.badge(`−${montant(l.creditDzd)}`, 'bon'),
+        detail: [date, l.libelle || null, detailSolde].filter(Boolean).join(' · '), badge: C.badge(variation(-l.creditDzd), 'bon'),
         action: ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerEncaissement(e) } : undefined,
       });
     };
@@ -1044,7 +1044,7 @@ export async function afficher(conteneur, ctx) {
     C.vider(conteneur).append(...[
       C.titreEcran(t('ecran.fiche_client'), {
         retour: '#/clients',
-        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
+        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone ? C.isoler(client.telephone) : null].filter(Boolean).join(' · '),
       }),
       banniereFusion,
       // PC : résumé et actions à gauche, onglets à droite ; sur téléphone ces enveloppes sont transparentes (display: contents).

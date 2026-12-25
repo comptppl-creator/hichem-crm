@@ -956,3 +956,15 @@ select[size] { height: auto; }
 .discu-etat.ton-danger { color: var(--danger); }
 .discu-etat.ton-bon { color: var(--bon); }
 .discu-etat.ton-info { color: var(--info); }
+
+/* Réservations du site : bandeau et pastille tant que les nouveautés ne sont pas marquées « Vu ». */
+.notif-site { margin: var(--marge) var(--marge) 0; padding: 12px 14px; background: var(--alerte-fond); border: 2px solid var(--alerte-bord); border-radius: var(--rayon-petit); }
+.notif-site-titre { margin: 0 0 6px; font-weight: 700; color: var(--alerte); }
+.notif-site-liste { margin: 0 0 8px; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.notif-site-boutons { display: flex; flex-wrap: wrap; gap: 8px; }
+.notif-site-boutons > .btn { flex: 1 1 130px; }
+html[data-notif-site] .menu-lien[data-menu="clients"], html[data-notif-site] #btn-studio, html[data-notif-site] #btn-alertes { position: relative; }
+html[data-notif-site] .menu-lien[data-menu="clients"]::after, html[data-notif-site] #btn-studio::after, html[data-notif-site] #btn-alertes::after {
+  content: var(--notif-site-n); position: absolute; top: 2px; inset-inline-end: 4px; min-width: 20px; padding: 0 5px;
+  border-radius: 10px; background: var(--danger); color: #fff; font-size: .8125rem; font-weight: 700; line-height: 20px;
+}

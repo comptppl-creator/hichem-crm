@@ -32,7 +32,9 @@ l'extrait même quand les règles les laissent lisibles (ex. taux d'achat d'un s
 ## Contenu de l'extrait
 Liste blanche dans `filtrerContexte` : clients nommés (solde, dette, promesse, pages, paiements, sponsors), compteurs de
 sponsors actifs, « mes paiements », et pour l'admin seul les totaux de dettes. Jamais, pour personne en version 1 :
-coût, marge, taux d'achat, budget en dollars, paie, performance, écarts de caisse, téléphones, notes internes.
+coût, marge, taux d'achat, budget en dollars, paie, performance, écarts de caisse, notes internes.
+Depuis le 25/12 (demande du chef de projet : « nom et numéro de sa page ») : le numéro de la page (`pageId`) et le
+téléphone du client nommé sont envoyés ; l'équipe les voit déjà sur la fiche. Aucun autre téléphone.
 
 ## Claude sur le PC
 `--tools ""`, `--strict-mcp-config` (aucun connecteur), `--setting-sources project`, `--disable-slash-commands`,

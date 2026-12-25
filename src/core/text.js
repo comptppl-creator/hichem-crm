@@ -42,14 +42,26 @@ export function lienWhatsApp(tel, message) {
   return `https://wa.me/${n}?text=${encodeURIComponent(message === null || message === undefined ? '' : String(message))}`;
 }
 
+/** Chiffres à chercher dans un numéro : « +213 (0)555… », « 00213555… » et « 0555… » reviennent à « 555… ». */
+export function numeroCherche(saisie) {
+  const brut = String(saisie ?? '').trim();
+  let d = chiffres(brut);
+  const international = brut.startsWith('+') || d.startsWith('00');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('213') && (international || d.length >= 12)) d = d.slice(3);
+  return d.replace(/^0+/, '');
+}
+
 /** Liens de contact direct d'un client (null = pas de bouton). Aucun message prérempli, rien n'est envoyé tout seul. */
 export function liensContact(client) {
   const n = numeroWhatsApp(client?.telephone);
   const brut = chiffres(client?.telephone); // numéro fixe : appelable mais pas de WhatsApp
   const compte = instagramPropre(client?.instagram);
+  const fixe = brut.replace(/^(00)?2130?/, '0'); // « +213 21… » : le même fixe, écrit en international
   return {
     whatsapp: n ? `https://wa.me/${n}` : null,
-    appel: n ? `tel:+${n}` : /^0\d{8}$/.test(brut) ? `tel:${brut}` : null,
+    // 9 chiffres commençant par 05/06/07 = mobile auquel il manque un chiffre : pas de bouton
+    appel: n ? `tel:+${n}` : /^0[234]\d{7}$/.test(fixe) ? `tel:${fixe}` : null,
     instagram: /^[A-Za-z0-9._]{1,30}$/.test(compte) ? `https://www.instagram.com/${compte}/` : null,
   };
 }
@@ -67,7 +79,10 @@ export function remplir(gabarit, vars) {
 
 export function instagramPropre(s) {
   if (s === null || s === undefined) return '';
-  let r = String(s).replace(/\s+/g, '');
+  const saisi = String(s).replace(/[\u200e\u200f]/g, '').trim();
+  let r = saisi.replace(/@\s+/g, '@');
+  // Deux comptes ou deux mots : ne pas les coller, cela donnerait le lien d'un autre compte.
+  if (/\s/.test(r) || r.indexOf('@') !== r.lastIndexOf('@')) return saisi;
   r = r.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '');
   r = r.replace(/[?#].*$/, '').replace(/\/+$/, '');
   return r.replace(/@/g, '');
