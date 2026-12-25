@@ -162,6 +162,28 @@ export function lignesPlanning(commandes, liaisons = new Map(), now = 0) {
 }
 
 /**
+ * Créneaux des commandes annulées : montrés dans le planning (statut « annulé ») mais ne bloquent aucun créneau et ne
+ * comptent aucun reste à payer.
+ */
+export function lignesAnnulees(commandes) {
+  const sortie = [];
+  for (const c of commandes ?? []) {
+    if (c.statut !== 'cancelled') continue;
+    for (const ligne of c.lignes) {
+      if (!ligne.rdv) continue;
+      sortie.push({
+        id: `${PREFIXE_ID}${c.id}_${ligne.index}`, site: true, orderId: c.id, code: code(c.id), ref: c.ref,
+        clientId: null, clientNom: c.client.nom || '', telephone: c.client.telephone,
+        date: ligne.rdv.date, heure: ligne.rdv.heure, dureeMin: ligne.rdv.dureeMin, debut: ligne.rdv.debut, fin: ligne.rdv.fin,
+        type: ligne.libelle || '', prixDzd: ligne.prixDzd ?? 0, versements: [], statut: 'annule',
+        acompteDzd: c.acompteDzd, remboursee: c.remboursee, note: c.note,
+      });
+    }
+  }
+  return sortie;
+}
+
+/**
  * Ligne du site qui empêche `{id?, date, heure, dureeMin}` (ou null) : même règle que `conflitRdv` (bout à bout permis, option
  * « un seul rendez-vous par jour » comprise). Une ligne en attente d'acompte bloque aussi le créneau (comme sur le site).
  */

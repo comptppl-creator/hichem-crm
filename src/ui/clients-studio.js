@@ -200,7 +200,7 @@ export async function afficher(conteneur, ctx) {
   function rendreRdv({ garderPage = false } = {}) {
     const f = etat.rdv;
     const p = periodeStudio(f.periode, f.jour);
-    const l = trierRdv(filtrerRdv([...etat.rdvs, ...(pont ? pont.lignes() : [])], { ...p, statut: f.statut, clientId: f.clientId || null }));
+    const l = trierRdv(filtrerRdv([...etat.rdvs, ...(pont ? [...pont.lignes(), ...pont.annulees()] : [])], { ...p, statut: f.statut, clientId: f.clientId || null }));
     const r = resumeRdv(l, today);
     resumeRdvEl.textContent = t('studio.rdv_resume', { n: r.nb, jour: r.aujourdhui, montant: C.isoler(formatDzd(r.resteDzd)) });
     if (garderPage) pageRdv.majDonnees(l); else pageRdv.definir(l);
