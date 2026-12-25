@@ -39,7 +39,7 @@ import { depuisFirestore, traduireErreur, versDoc, versFirestore } from './outil
 import { CATEGORIES_PAIE, fusionnerReglages } from '../core/constants.js';
 import { ErreurMetier } from '../core/erreurs.js';
 import { nouvelId, idSur } from '../core/ids.js';
-import { jourDe, estJour, estMois } from '../core/dates.js';
+import { jourDe, estJour, estMois, ajouterJours } from '../core/dates.js';
 import { normaliser, telKey, instagramPropre } from '../core/text.js';
 import {
   validerClient, validerOperation, validerEncaissement, validerVente, validerDepense, validerAchatUsd,
@@ -907,8 +907,8 @@ export async function annulerRemboursement(remboursementId, { date, motif, id: i
 export async function nouveauDepartCaisses({ depuis, liquideDzd, baridimobDzd, usdtCents }) {
   const ctx = contexte();
   if (!estJour(depuis)) throw new ErreurMetier('date_invalide', { champ: 'depuis' });
-  // Un départ daté d'un jour à venir verrouillerait toute saisie jusque-là.
-  if (depuis > ctx.today) throw new ErreurMetier('date_future', { champ: 'depuis' });
+  // Au plus tard demain (lendemain du comptage) : plus loin, toute saisie serait verrouillée jusque-là.
+  if (depuis > ajouterJours(ctx.today, 1)) throw new ErreurMetier('date_future', { champ: 'depuis' });
   for (const [champ, v] of [['liquideDzd', liquideDzd], ['baridimobDzd', baridimobDzd], ['usdtCents', usdtCents]]) {
     if (!Number.isSafeInteger(v)) throw new ErreurMetier('montant_invalide', { champ });
   }
