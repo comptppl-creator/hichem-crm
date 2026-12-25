@@ -137,6 +137,9 @@ describe('Gamification (navigateur + émulateurs)', { skip: SAUTER, timeout: 600
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
     // Autre appareil (stockage neuf) : les badges gagnés plus tôt reviennent du compte.
     await page.waitForFunction(() => document.querySelector('#fete-grille > li[data-badge="journee-bouclee"]')?.dataset.obtenu === 'true');
+    // Sur ce nouvel appareil, l'objectif de la semaine est fêté une fois : on ferme la carte avant de continuer.
+    await fete(page, 'semaine').waitFor();
+    await page.locator('#fete-fermer').click();
     await page.evaluate(() => { location.hash = '#/clients/cli_paie'; });
     await page.locator('#btn-encaisser').waitFor().catch(async (e) => { await capture(page, 'echec-fiche'); throw e; });
     await page.locator('#btn-encaisser').click();
