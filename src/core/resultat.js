@@ -6,6 +6,7 @@ import { estJour, dansPeriode } from './dates.js';
 import { STATUTS_REALISES } from './constants.js';
 import { soldesClients } from './debts.js';
 import { construireAliases, rattacher } from './fusion-clients.js';
+import { dettesApres } from './sponsors-ouverts.js';
 
 const liste = (v) => (Array.isArray(v) ? v : []);
 /** round1(a × 100 / b) calculé en une seule division entière : arrondi(a × 1000 / b) / 10. */
@@ -130,17 +131,21 @@ export function beneficesEncaisseEtAvecDettes({ operations = [], ventes = [], de
  * Solde à `au` = solde actuel en cache (`client.soldeDzd`) − les mouvements POSTÉRIEURS à `au` (calculés par
  * `debts.soldesClients`, donc avec ses règles : une opération `probleme` ne compte pas ; vente = dette ; encaissement
  * = moins de dette). Opérations : date de commande `date` ; ventes et encaissements : `date`. Pour le mois en cours
- * il n'y a aucun mouvement postérieur : c'est la somme des soldes positifs. Limite connue : les lignes de sponsors
- * ouverts (D20) postérieures à `au` ne sont pas retirées. D61 : `remboursements` (avances rendues) postérieurs à `au` sont retirés aussi.
+ * il n'y a aucun mouvement postérieur : c'est la somme des soldes positifs. Sponsors ouverts (D20) : leurs lignes
+ * postérieures à `au` sont retirées (voir sponsors-ouverts.dettesApres). D61 : `remboursements` (avances rendues) postérieurs à `au` sont retirés aussi.
  */
-export function creancesFinPeriode({ clients = [], operations = [], ventes = [], encaissements = [], remboursements = [] } = {}, au) {
+export function creancesFinPeriode({
+  clients = [], operations = [], ventes = [], encaissements = [], remboursements = [], lignesSo, lignesOuvertes = [],
+} = {}, au) {
   const apres = (x) => !!x && estJour(x.date) && x.date > au;
   // D59 : un mouvement d'un client fusionné compte sur la fiche principale (là où son solde est affiché)
   const alias = construireAliases(clients);
   const retenus = (l) => rattacher(liste(l).filter(apres), alias);
   const zeros = liste(clients).filter((c) => c && c.id !== undefined && c.id !== null).map((c) => ({ id: c.id, soldeOuvertureDzd: 0 }));
   // D61 : les avances rendues après `au` font remonter le solde actuel ; on les retire aussi (remboursement +, annulation −)
-  const delta = soldesClients(zeros, retenus(operations), retenus(ventes), retenus(encaissements), [], retenus(remboursements));
+  const dettes = dettesApres(operations, lignesSo, lignesOuvertes, au);
+  const delta = soldesClients(zeros, rattacher(dettes.operations, alias), retenus(ventes), retenus(encaissements),
+    rattacher(dettes.lignes, alias), retenus(remboursements));
   let creancesDzd = 0;
   let nbClients = 0;
   for (const c of liste(clients)) {
