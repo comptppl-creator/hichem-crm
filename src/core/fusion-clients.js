@@ -8,7 +8,7 @@
 // les clients reste identique à l'unité près (invariant testé). « Défusionner » retire l'alias (A redevient actif, rien à recalculer).
 // Argent : entiers (DA). Aucun montant USD.
 // =============================================================================
-import { creerFlux, fusionnerFlux } from './pagination-curseur.js';
+import { creerFlux, enchainerFlux, fusionnerFlux } from './pagination-curseur.js';
 import { normaliser, telKey } from './text.js';
 import { entier } from './money.js';
 import { estJour } from './dates.js';
@@ -267,4 +267,37 @@ export function fluxSoldeAvecFusions(flux, absorbes, lire, garder = () => true) 
     get lus() { return flux.lus; },
   };
   return fusionnerFlux([cibles, autres], (a, b) => total(b) - total(a));
+}
+
+/**
+ * Tri « par ancienneté » lu page par page : même règle que l'affichage (cible + fiches absorbées). D'abord ceux qui doivent,
+ * dette la plus ancienne en premier, puis les autres par nom. `dettes` : clients en dette par detteDepuis ↑ ; `autres` : les
+ * autres par nom ; les cibles de fusion sont retirées des deux et replacées selon leur fiche cumulée (`lire(id)`).
+ */
+export function fluxAncienneteAvecFusions(dettes, autres, absorbes, lire, garder = () => true) {
+  if (!absorbes?.size) return enchainerFlux([dettes, autres]);
+  let lecture = null;
+  const lireCibles = () => (lecture ??= Promise.all([...absorbes.keys()].map((id) => lire(id)))
+    .then((l) => l.filter((c) => c && !c.fusionneDans && garder(c))));
+  const vue = (c) => (absorbes.has(c.id) ? appliquerFusions([c, ...absorbes.get(c.id)])[0] : c);
+  const doit = (c) => { const v = vue(c); return entier(v.soldeDzd) > 0 && !!v.detteDepuis; };
+  const comparer = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const parDette = (a, b) => comparer(vue(a).detteDepuis, vue(b).detteDepuis);
+  const parNom = (a, b) => comparer(String(a.nomRecherche ?? ''), String(b.nomRecherche ?? ''));
+  const cibles = (retenir, ordre) => creerFlux(async () => ({ docs: (await lireCibles()).filter(retenir).sort(ordre), fin: true }),
+    { lot: Number.MAX_SAFE_INTEGER });
+  const sansCibles = (flux) => ({
+    async tete() {
+      let x = await flux.tete();
+      while (x && absorbes.has(x.id)) { flux.prendre(); x = await flux.tete(); }
+      return x;
+    },
+    prendre: () => flux.prendre(),
+    get fini() { return flux.fini; },
+    get lus() { return flux.lus; },
+  });
+  return enchainerFlux([
+    fusionnerFlux([cibles(doit, parDette), sansCibles(dettes)], parDette),
+    fusionnerFlux([cibles((c) => !doit(c), parNom), sansCibles(autres)], parNom),
+  ]);
 }
