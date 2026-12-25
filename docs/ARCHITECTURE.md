@@ -2493,3 +2493,16 @@ Demande du dirigeant. **Aucune lecture ni écriture Firestore en plus, aucun cal
 - Logique pure : `core/fete.js`. Affichage : `ui/fete.js` + `ui/fete-effets.js`, `ui/fete-sons.js` (Web Audio, aucun fichier son), `ui/fete-badges.js` (SVG), `assets/fete.css`.
 - Une tâche n'est fêtée qu'une fois par jour. Rien ne bloque la saisie ; fermeture seule, par bouton ou Échap ; bouton couper le son ; `prefers-reduced-motion` : carte fixe.
 - **Confidentialité** : aucun score, courbe, classement ni montant. « Mes badges » ne montre que les badges du compte, **gardés sur l'appareil** (`localStorage`) : ils ne suivent pas la personne d'un appareil à l'autre.
+
+## 59. Détecteur d'anomalies : les erreurs de l'application remontent à l'admin
+
+Demande du dirigeant : pouvoir repérer les bugs sans attendre qu'un employé les signale.
+
+- **Écoute** (`src/data/anomalies.js`, lancée au démarrage de `ui/app.js`, jamais bloquante) : `window.error` et `unhandledrejection`. Chaque erreur devient au plus UN document `anomalies/{AAAA-MM-JJ_empreinte}` (la même erreur, le même jour, ne s'écrit qu'une fois, tous appareils confondus ; création seule, jamais de modification ni de suppression).
+- **Données écrites** : type (`js` ou `promesse`), message (≤ 200), nom du fichier et ligne, pile réduite (≤ 600, sans dossier ni adresse), écran (`clients`, jamais un identifiant ni un lien secret), navigateur et système en clair, rôle, uid, heure du serveur. **Aucune donnée personnelle** : e-mails, numéros, longues suites de chiffres et identifiants sont remplacés (`[mail]`, `[n]`, `[id]`) avant l'envoi (`src/core/anomalies.js`, pur, testé).
+- **Gratuit (Spark)** : 5 envois au plus par session d'un appareil, aucun service extérieur, aucune clé, aucune fonction serveur. Les erreurs de bruit connu (ResizeObserver, « Script error. », extensions du navigateur) sont ignorées.
+- **Qui écrit, qui lit** : écrivent l'admin et l'équipe ; lisent l'admin et l'assistante (règles `anomalies`, ⚠ à republier). Comptable et assistante n'écrivent pas.
+- **Où le voir** : Alertes › Supervision, bloc « Anomalies détectées » (compteur 24 h / 7 jours, liste en pages numérotées, la plus récente d'abord). Si la lecture échoue, le bloc le dit et le reste de l'écran fonctionne.
+- **Sauvegarde et remise à zéro** : `anomalies` est dans la sauvegarde complète et dans la liste vidée par la remise à zéro du CRM de test.
+- **Limites** : une erreur qui empêche l'application de démarrer avant la connexion n'est envoyée qu'une fois la session ouverte (au plus 5 en attente) ; un téléphone hors ligne ne remonte rien ; une erreur dont le message change à chaque fois compte comme plusieurs.
+- **Tests** : unit `anomalies.test.js` (9), règles `anomalies.test.mjs` (3), e2e `ui-anomalies.test.mjs` (3 : vraie erreur sur le navigateur d'un employé, absence de doublon, bruit ignoré, écran admin à 390 px, état vide).

@@ -895,6 +895,30 @@ service cloud.firestore {
     // =====================================================================
     // journal/{id} — traces (ajout seul)
     // =====================================================================
+    // anomalies/{AAAA-MM-JJ_empreinte} — détecteur d'anomalies (ARCHITECTURE §59) : une erreur de l'application, une fois par jour.
+    // Création seule par un membre actif (admin ou équipe) ; id = jour + empreinte (pas de doublon) ; champs exacts et bornés ;
+    // heure du SERVEUR (creeLe). Lecture : admin et assistante. Jamais de modification ni de suppression.
+    // =====================================================================
+    function CHAMPS_ANOMALIE() {
+      return ['uid', 'role', 'jour', 'cle', 'type', 'message', 'fichier', 'ligne', 'pile', 'page', 'appareil', 'version', 'creeLe'];
+    }
+    match /anomalies/{id} {
+      allow read: if estAdmin() || estAssistant();
+      allow create: if estEquipe()
+                    && nouv().keys().hasAll(CHAMPS_ANOMALIE()) && nouv().keys().hasOnly(CHAMPS_ANOMALIE())
+                    && nouv().uid == request.auth.uid && nouv().role == profil().get('role', '')
+                    && nouv().creeLe == request.time
+                    && nouv().jour is string && nouv().jour.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+                    && nouv().cle is string && nouv().cle.matches('[a-z0-9]{1,12}')
+                    && id == nouv().jour + '_' + nouv().cle
+                    && nouv().type in ['js', 'promesse']
+                    && texteRequis(nouv().message, 200) && texte(nouv().fichier, 60) && texte(nouv().pile, 600)
+                    && texteRequis(nouv().page, 60) && texte(nouv().appareil, 40) && texte(nouv().version, 20)
+                    && nouv().ligne is int && nouv().ligne >= 0 && nouv().ligne <= 10000000;
+      allow update, delete: if false;
+    }
+
+    // =====================================================================
     match /journal/{id} {
       allow read: if estAdmin() || estAssistant();
       allow create: if estEquipe() && nouv().uid == request.auth.uid && ms(nouv().ts)

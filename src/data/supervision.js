@@ -29,8 +29,9 @@ export async function listerAlertesAssistant() {
 
 /** Tout l'écran en une fois : alertes stockées (bornées), alertes de l'assistant (bornées) et document de contrôle. */
 export async function chargerSupervision() {
-  const [stockees, assistant, controle] = await Promise.all([listerAlertesStockees(), listerAlertesAssistant(), lireControle()]);
-  return { stockees, assistant, controle };
+  const [stockees, assistant, controle, anomalies] = await Promise.all([listerAlertesStockees(), listerAlertesAssistant(), lireControle(),
+    import('./anomalies.js').then((m) => m.chargerAnomalies()).catch(() => null)]);   // null = illisible : le bloc le dit, l'écran reste utilisable
+  return { stockees, assistant, controle, anomalies };
 }
 
 /** Journalise une exécution du contrôle (admin) : fusion, le seuil déjà réglé est conservé. Ne lève jamais. */
