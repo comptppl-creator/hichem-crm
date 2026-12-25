@@ -85,6 +85,33 @@ export function ficheUnifiee(client, sources, fiches, remboursements = []) {
   };
 }
 
+/**
+ * La fiche FINALE d'un client et toutes les fiches fusionnées en elle, lues à la demande (jamais toute la base) :
+ * `lire(id)` → fiche ou null ; `lireSources(ids)` → fiches dont `fusionneDans` est l'un de ces ids. Mêmes règles que
+ * construireAliases (chaînes jusqu'à MAX_CHAINE ; cycle, cible absente : le client reste ordinaire).
+ * → {cible, sources} ; appliquerFusions([cible, ...sources]) donne le solde affiché.
+ */
+export async function familleFusion(client, lire, lireSources) {
+  const chaine = new Map([[client.id, client]]);
+  let cur = client;
+  for (let n = 0; n < MAX_CHAINE && idValide(cur.fusionneDans) && !chaine.has(cur.fusionneDans); n += 1) {
+    const suivant = await lire(cur.fusionneDans);
+    if (!suivant) break;
+    chaine.set(suivant.id, suivant);
+    cur = suivant;
+  }
+  const cible = chaine.get(resoudreClientId(client.id, [...chaine.values()])) ?? client;
+  const lus = new Map([[cible.id, cible]]);
+  let niveau = [cible.id];
+  for (let n = 0; n < MAX_CHAINE && niveau.length; n += 1) {
+    const nouveaux = (await lireSources(niveau)).filter((c) => c && !lus.has(c.id));
+    for (const c of nouveaux) lus.set(c.id, c);
+    niveau = nouveaux.map((c) => c.id);
+  }
+  const alias = construireAliases([...lus.values()]);
+  return { cible, sources: [...lus.values()].filter((c) => alias.get(c.id) === cible.id) };
+}
+
 // -- Soldes -------------------------------------------------------------------------------------------------------------
 /**
  * Soldes AVEC fusion : Map idClient → solde (entier). Calcul brut par `soldesClients` (comme avant), puis le solde de chaque client

@@ -64,6 +64,8 @@ const COLLECTIONS = [
   ['rapportsMidi', '2027-01-01_x', E], ['passationsSoir', '2027-01-01_x', E],
   ['fichesJour', '2027-01-01_x', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   ['cloturesMois', '2026-01', A], ['cloturesMoisPrive', '2026-01', A],   // LOT4
+  // Discussion avec l'assistante : chacun les siennes (testé dans discussion.test.mjs) ; admin et assistant : tout.
+  ['discussions', 'x_2027-01-01_1', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
 ];
 
 // Le contenu des documents semés n'a aucune importance pour une LECTURE : seules les règles de lecture comptent.

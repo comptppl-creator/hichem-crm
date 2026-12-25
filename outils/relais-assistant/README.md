@@ -1,8 +1,11 @@
-# Relais de vérification des sponsors (sur ton PC Windows)
+# Relais de l'assistante : vérification des sponsors et discussion (sur ton PC Windows)
 
 **À quoi ça sert :** un employé clique « Demander la vérification » dans le CRM. Ce programme, ouvert sur ton PC, lit la
 campagne sur Meta ou TikTok avec Claude (**il lit seulement, il ne modifie rien**) et répond dans le CRM :
 « Vérifié » ou « À corriger ».
+
+Le même programme répond aussi aux questions posées à l'assistante dans le CRM (« combien de sponsors actifs ? »).
+Pour répondre, Claude n'a **aucun outil et aucun connecteur** : il lit seulement l'extrait envoyé avec la question.
 
 Il utilise ton abonnement Claude : rien de plus à payer. PC éteint = les demandes attendent.
 
@@ -61,6 +64,34 @@ automatique.
 **Après une coupure** (courant, internet) : rien à faire. Si le démarrage automatique n'est pas réglé, double-clique sur
 `demarrer.bat`. La demande interrompue est reprise.
 
+## Essayer la discussion
+
+1. **Ferme la fenêtre** du relais.
+2. Dans PowerShell, une ligne à la fois :
+```
+cd $HOME\hichem-crm
+git pull
+cd outils\relais-assistant
+npm.cmd ci
+```
+3. Double-clique sur **`demarrer`**. Attends **`relais prêt`** et **`discussion prête`**.
+4. Ouvre le CRM et clique sur **« Demander à l'assistante »**.
+5. Pose la question : `combien de sponsors actifs ?`. La réponse arrive en général en moins d'une minute.
+
+- Les connecteurs Meta et TikTok (étapes 2 et 3) **ne servent pas** à la discussion. Il faut seulement Claude connecté
+  (`/login`). Mais le programme refuse de démarrer si les lignes `RELAIS_MCP_META` et `RELAIS_MCP_TIKTOK` du fichier
+  `.env` sont vides : laisse-les remplies (pour la discussion seule, n'importe quel nom sans espace convient).
+- Pour tester Claude sans le CRM, dans ce dossier : `npm.cmd run essai` (données inventées ; la réponse attendue est 4).
+- 20 questions par jour et par compte, 200 appels de Claude par jour au total. Les questions de plus de 24 h ne sont
+  plus traitées.
+- PC éteint ou fenêtre fermée : la question attend.
+
+| Message | Quoi faire |
+|---|---|
+| `discussion indisponible : accès refusé` | les règles du CRM ne sont pas encore publiées, ou le compte assistant est désactivé |
+| `claude_erreur` | tape `claude`, puis `/login` ; ou attends (limite d'utilisation) |
+| `outil_non_autorise` | la réponse est jetée par sécurité : mets Claude Code à jour (`claude update`), sinon préviens le développeur |
+
 ## Si quelque chose ne va pas
 
 La fenêtre (et le dossier `journal`, un fichier par jour) l'écrit en français.
@@ -95,6 +126,8 @@ npm.cmd ci
 ## Sécurité
 - Claude ne reçoit **que** des outils de lecture, listés un par un dans `lib/outils.mjs`. Pas de terminal, pas de fichiers.
 - Ton mot de passe n'est jamais transmis à Claude, ni écrit dans le journal ou à l'écran.
+- Discussion : aucun outil, aucun connecteur, dossier vide ; la réponse est jetée si Claude en annonce un. Les questions
+  et les réponses restent dans le CRM, pas dans le journal.
 
 ## Pour les développeurs
 `npm test` (sans réseau) ; `npm run test:emulateur` (émulateur Firebase et faux claude, `npm install` à la racine avant).
