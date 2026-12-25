@@ -355,6 +355,10 @@ button.chiffre { width: 100%; cursor: pointer; }
   border-inline-start: 5px solid var(--bord);
   padding-inline-end: 8px;
 }
+.ligne:has(> .contacts) { flex-wrap: wrap; }
+.contacts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ligne > .contacts { width: 100%; padding: 0 0 8px; padding-inline-start: 12px; }
+.contacts > .btn { flex: 1 1 90px; padding-inline: 6px; font-size: 1rem; }
 .ligne.ton-danger { border-inline-start-color: var(--danger); }
 .ligne.ton-alerte { border-inline-start-color: var(--accent); }
 .ligne.ton-info { border-inline-start-color: var(--info); }

@@ -817,6 +817,7 @@ export async function afficher(conteneur, ctx) {
     const actions = [
       C.bouton({ libelle: t('fiche.encaisser'), icone: 'argent', taille: 'geant', plein: true, id: 'btn-encaisser', onClick: encaisser }),
       C.lienBouton({ libelle: t('bouton.nouveau_sponsoring'), lien: lienSponsoring(client.id), icone: 'plus', taille: 'geant', variante: 'secondaire', plein: true, id: 'btn-sponsoring' }),
+      C.boutonsContact(client, { id: 'fiche-contacts' }),
       C.el('div', { class: 'actions-grille' },
         solde > 0 ? C.bouton({ libelle: t('bouton.relancer'), variante: 'secondaire', plein: true, id: 'btn-relancer',
           onClick: async () => { if (await relancerClient(ctx, client, metier)) await charger(); } }) : null,

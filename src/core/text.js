@@ -25,7 +25,8 @@ export function noteAffichable(note) {
 export function telKey(tel) {
   let d = chiffres(tel);
   if (d.startsWith('00')) d = d.slice(2);
-  if (d.length === 12 && d.startsWith('213')) d = d.slice(3);
+  if (d.length === 13 && d.startsWith('2130')) d = d.slice(4); // « +213 (0)5… »
+  else if (d.length === 12 && d.startsWith('213')) d = d.slice(3);
   else if (d.length === 10 && d.startsWith('0')) d = d.slice(1);
   return d.length === 9 && !d.startsWith('0') ? d : ''; // « 0555 1234 5 » est un numéro incomplet, pas 213055…
 }
@@ -39,6 +40,18 @@ export function lienWhatsApp(tel, message) {
   const n = numeroWhatsApp(tel);
   if (!n) return null;
   return `https://wa.me/${n}?text=${encodeURIComponent(message === null || message === undefined ? '' : String(message))}`;
+}
+
+/** Liens de contact direct d'un client (null = pas de bouton). Aucun message prérempli, rien n'est envoyé tout seul. */
+export function liensContact(client) {
+  const n = numeroWhatsApp(client?.telephone);
+  const brut = chiffres(client?.telephone); // numéro fixe : appelable mais pas de WhatsApp
+  const compte = instagramPropre(client?.instagram);
+  return {
+    whatsapp: n ? `https://wa.me/${n}` : null,
+    appel: n ? `tel:+${n}` : /^0\d{8}$/.test(brut) ? `tel:${brut}` : null,
+    instagram: /^[A-Za-z0-9._]{1,30}$/.test(compte) ? `https://www.instagram.com/${compte}/` : null,
+  };
 }
 
 /** Remplace `{cle}` ; une clé absente (ou null) donne ''. */

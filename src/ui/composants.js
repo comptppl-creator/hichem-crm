@@ -55,6 +55,7 @@
 //   ecranBientot(conteneur, titre)                   → void    (gabarit « bientôt » des écrans à venir)
 // =============================================================================
 import { t, formatDate } from '../i18n/index.js';
+import { liensContact } from '../core/text.js';
 import { EXECUTANTS } from '../core/constants.js';
 import { formatDzd, formatUsd } from '../core/money.js';
 
@@ -233,6 +234,15 @@ export function lienBouton({ libelle, lien, variante = 'principal', taille = 'no
   return el('a', { href: lien, id, class: classesBouton(variante, taille, plein) },
     ic ? icone(ic, { taille: taille === 'geant' ? 28 : 22 }) : null,
     el('span', { class: 'btn-libelle', text: libelle ?? '' }));
+}
+
+/** WhatsApp · Appeler · Instagram d'un client ; null s'il n'a aucune coordonnée exploitable. */
+export function boutonsContact(client, { id } = {}) {
+  const l = liensContact(client);
+  const lien = (href, libelle, dehors) => (href ? el('a', { class: 'btn btn-secondaire', href, attrs: dehors ? { target: '_blank', rel: 'noopener' } : {} },
+    el('span', { class: 'btn-libelle', text: libelle })) : null);
+  const liens = [lien(l.whatsapp, 'WhatsApp', true), lien(l.appel, t('contact.appeler'), false), lien(l.instagram, 'Instagram', true)].filter(Boolean);
+  return liens.length ? el('div', { id, class: 'contacts' }, liens) : null;
 }
 
 // -----------------------------------------------------------------------------

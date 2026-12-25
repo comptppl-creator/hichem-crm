@@ -107,6 +107,7 @@ export default {
   'executant.douaa': 'Douaa',
   'executant.ryma': 'Ryma',
   'executant.wissem': 'Wissem',
+  'contact.appeler': 'Appeler',
   'executant.ali': 'Ali',
   'executant.dirigeant': 'Dirigeant',
   'executant.inconnu': 'Inconnu',

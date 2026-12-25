@@ -35,7 +35,7 @@ test('telKey : variantes', () => {
   assert.equal(telKey('213555123456'), '555123456');
   assert.equal(telKey('555123456'), '555123456');
   assert.equal(telKey('0555 12 34 56'), '555123456');
-  assert.equal(telKey('+213 (0)555123456'), '');       // 13 chiffres : invalide
+  assert.equal(telKey('+213 (0)555123456'), '555123456'); // « (0) » recopié d'une carte de visite : accepté
   assert.equal(telKey('05551234567'), '');             // 11 chiffres
   assert.equal(telKey('0021355512345'), '');           // 11 chiffres après 00
   assert.equal(telKey(''), '');

@@ -205,6 +205,7 @@ export default {
   'executant.douaa': 'دعاء',
   'executant.ryma': 'ريمة',
   'executant.wissem': 'وسام',
+  'contact.appeler': 'اتصال',
   'executant.ali': 'علي',
   'executant.inconnu': 'غير معروف',
   'caisse.baridimob': 'بريدي موب / CCP',
