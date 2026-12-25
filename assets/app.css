@@ -828,7 +828,7 @@ select[size] { height: auto; }
 .fete-case-gagnee .fete-case-etat { color: var(--bon); }
 
 /* ---- Grand écran (PC) : mise en page large. Rien ne change sous 1024 px ; l'ordre du DOM (clavier) est gardé. ---- */
-.jour-col, .fiche-resume, .fiche-detail { display: contents; }
+.jour-col, .fiche-resume, .fiche-detail, .col-pc, .eval-grille { display: contents; }
 
 @media (min-width: 1024px) {
   .contenu { max-width: 1440px; }
@@ -846,7 +846,6 @@ select[size] { height: auto; }
   .ecran[data-route="nouveau-sponsoring"] > *,
   .ecran[data-route="reglages"]:not(:has([id^="reglages-groupe-"])) > *,
   .ecran[data-route="journee"] > *,
-  .ecran[data-route="assistante"] > *,
   .ecran[data-route="equipe"]:has(#form-service) > * { width: 100%; max-width: 960px; }
 
   /* Formulaires 2 colonnes */
@@ -874,6 +873,7 @@ select[size] { height: auto; }
 
   /* Argent */
   .ecran[data-route="argent"] > nav.section { max-width: 720px; }
+  .ecran [role="group"] + .grille-chiffres { margin-block-start: 12px; }
   #onglet-resultat-contenu > div.section { max-width: 480px; }
   #onglet-caisses-contenu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 
@@ -916,6 +916,24 @@ select[size] { height: auto; }
   .fiche-detail .fiche-onglets { display: flex; flex-wrap: wrap; }
   .ecran .fiche-detail .fiche-onglets .btn { width: auto; min-width: 130px; }
 }
+/* PC : écrans longs en deux colonnes ou en grille. */
+@media (min-width: 1200px) {
+  :is(.ecran, .pile):has(> .col-pc) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+  :is(.ecran, .pile):has(> .col-pc) > * { grid-column: 1 / -1; }
+  :is(.ecran, .pile):has(> .col-pc) > .col-pc { grid-column: auto; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .eval-grille, #perf-zone, #sup-matrice { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; align-items: start; }
+  #perf-zone > :is(#carte-taches, .etat), #sup-matrice > h2 { grid-column: 1 / -1; }
+  #sup-sante { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  #sup-sante > :is(h2, p, .carte:last-child) { grid-column: 1 / -1; }
+  .ecran[data-route="planning"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .ecran[data-route="planning"] > :not(.carte) { grid-column: 1 / -1; }
+  .ecran[data-route="planning"] .pile:has(> #sem-enregistrer) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .ecran[data-route="planning"] .pile > #sem-enregistrer { grid-column: 1 / -1; }
+  .ecran[data-route="reglages"]:has(> .champ) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: end; }
+  .ecran[data-route="reglages"]:has(> .champ) > :not(.champ) { grid-column: 1 / -1; }
+  #cm-a-cloturer .liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+}
+
 /* PC : finitions (rangée de boutons d'accueil, liens d'organisation en ligne, onglets et filtres sur une ligne). */
 @media (min-width: 1200px) {
   .ecran[data-route="aujourdhui"]:has(> .jour-col) > .btn { align-self: center; justify-self: stretch; width: auto; }
