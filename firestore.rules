@@ -509,6 +509,8 @@ service cloud.firestore {
                         && (!ch.hasAny(['statut']) || transitionPermise(a.statut, d.statut))
                         // Entrée en problème : l'historique des erreurs est incrémenté (traçabilité)
                         && (!ch.hasAny(['statut']) || d.statut != 'probleme' || d.nbErreurs == a.nbErreurs + 1)
+                        // Un sponsor prolongé ne s'annule que par l'admin (la prolongation resterait due seule)
+                        && (!ch.hasAny(['statut']) || d.statut != 'probleme' || a.get('suite', null) == null)
                         && (!ch.hasAny(['dateExecution']) || msOuNull(d.dateExecution))))
           && opChampsValides(ch, d)
           && (!ch.hasAny(CHAMPS_ETAT_OPERATION()) || opEtatValide(d))

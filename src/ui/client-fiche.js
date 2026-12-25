@@ -877,7 +877,8 @@ export async function afficher(conteneur, ctx) {
       }
       if (l.type === 'operation') {
         const op = x;
-        const peutAnnuler = ctx.estAdmin || (op.statut !== 'probleme' && op.statut !== 'termine');
+        const peutAnnuler = ctx.estAdmin || (!estProlongation(op) && !(op.suite?.jours > 0)
+          && op.statut !== 'probleme' && op.statut !== 'termine'); // même règle que actionsOperation
         return C.ligneCliquable({
           id: `h-${op.id}`, titre: l.libelle, ton: op.statut === 'probleme' ? 'danger' : undefined,
           detail: [date, t(`statut.${l.statut}`), op.executePar ? t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }) : null, detailSolde].filter(Boolean).join(' · '),

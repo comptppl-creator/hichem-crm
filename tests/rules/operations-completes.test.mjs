@@ -38,3 +38,11 @@ test('équipe : la création reste refusée si elle est incohérente', async () 
   ]) await ko(creer(U.douaa, P(), operationLancee(U.douaa, { ...plein, ...over })));
   await ko(creer(U.douaa, P(), operation(U.douaa, { ...plein, dateExecution: NOW, jourExecution: null })));
 });
+
+test('équipe : un sponsor prolongé ne peut pas être mis en « problème » (l’admin, si)', async () => {
+  const p = P();
+  await seed(p, operationLancee(U.douaa, { suite: { jours: 3, dzd: 3000 } }));
+  const annuler = (uid) => modifier(uid, p, { statut: 'probleme', erreur: { motif: 'Erreur', parUid: uid, le: Date.now() }, nbErreurs: 1, ...maj(uid) });
+  await ko(annuler(U.douaa));
+  await ok(annuler(U.admin));
+});

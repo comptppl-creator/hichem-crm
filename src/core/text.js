@@ -12,7 +12,8 @@ export function normaliser(s) {
 
 export function chiffres(s) {
   if (s === null || s === undefined) return '';
-  return String(s).replace(/[^0-9]/g, '');
+  // Un clavier arabe saisit ٠-٩ ou ۰-۹ : ce sont les mêmes chiffres.
+  return String(s).replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 0xF)).replace(/[^0-9]/g, '');
 }
 
 /** Clé de rapprochement : les 9 chiffres du numéro algérien national, '' si invalide. */

@@ -84,3 +84,8 @@ test('instagramPropre', () => {
   assert.equal(instagramPropre(null), '');
   assert.equal(instagramPropre(undefined), '');
 });
+
+test('telKey : chiffres d’un clavier arabe', () => {
+  assert.equal(telKey('٠٥٥٥ ١٢ ٣٤ ٥٦'), '555123456');
+  assert.equal(telKey('۰۵۵۵۱۲۳۴۵۶'), '555123456');
+});
