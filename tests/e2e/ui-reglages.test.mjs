@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fusionnerReglages } from '../../src/core/constants.js';
 import { preparerImport } from '../../src/import/index.js';
 import {
-  SAUTER, playwright, RACINE, adminSet, adminGet, adminList, creerCompte, viderEmulateurs, definirRegles, jourAlger, serveurStatique,
+  SAUTER, playwright, RACINE, adminSet, adminGet, adminList, adminDelete, creerCompte, viderEmulateurs, definirRegles, jourAlger, serveurStatique,
   nouvellePage, capture, seConnecter, seDeconnecter, allerA, norm, controlesMiseEnPage,
 } from './ui-aide-lot-d.mjs';
 
@@ -359,6 +359,25 @@ describe('Réglages (navigateur + émulateurs)', { skip: SAUTER, timeout: 900_00
     for (const c of planB.collections.clients) assert.ok(await adminGet(`clients/${c.id}`), `client ${c.id} importé`);
     assert.equal((await adminList('clients')).length, nbAvant.clients + planB.collections.clients.length);
     assert.equal((await adminGet('settings/general')).caisses.depuis, today, 'les caisses n’ont pas été remplacées (réponse « non »)');
+
+    // ----- import delta : une ligne liée à un client supprimé n'est pas importée, et l'écran dit laquelle -----
+    const disparu = planB.collections.clients[0];
+    await adminDelete(`clients/${disparu.id}`);
+    const delta = JSON.parse(await fs.readFile(FIX('ancien-b.json'), 'utf8'));
+    const lignes = (delta.data ?? delta).payments;
+    lignes.push({ id: 'pay_delta_test', clientId: disparu.id, clientName: disparu.nom, amount: 4321, method: 'Cash', date: today, createdAt: now });
+    await page.evaluate(() => { location.hash = '#/reglages'; });
+    await allerA(page, '#/reglages/import', 'Importer mes anciennes données');
+    await page.locator('input[name="fichier"]').setInputFiles({ name: 'delta.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(delta)) });
+    await page.locator('#import-comptes').waitFor();
+    await page.locator('#btn-importer').click();
+    await page.locator('dialog.modale').getByRole('button', { name: 'Importer' }).click();
+    await page.locator('#import-non-importes').waitFor();
+    const liste = norm(await texte(page, '#import-non-importes'));
+    assert.ok(liste.includes(norm(disparu.nom)) && /4 321/.test(liste), `ligne non importée lisible : ${liste}`);
+    const [rDelta] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-rapport').click()]);
+    assert.match(norm(await fs.readFile(await rDelta.path(), 'utf8')), /Non importés, à vérifier à la main \(\d+\)/);
+    assert.equal(await adminGet('encaissements/pay_delta_test'), null);
     assert.deepEqual(erreurs, [], `erreurs JavaScript : ${erreurs.join(' | ')}`);
 
     // ----- arabe -----
