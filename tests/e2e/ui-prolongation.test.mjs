@@ -1,7 +1,7 @@
 // Lot 11 — un employé met un sponsor en pause, le reprend, puis le prolonge (payant). Navigateur + émulateurs, données inventées.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { SAUTER, playwright, adminSet, adminGet, adminList, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran } from './lot-ui-c-outils.mjs';
+import { SAUTER, playwright, adminSet, adminGet, adminList, viderEmulateurs, semerBase, serveurStatique, ouvrirEcran, nouvellePage } from './lot-ui-c-outils.mjs';
 
 const dlg = (page) => page.locator('dialog.modale').last();
 
@@ -33,15 +33,32 @@ describe('Prolonger et mettre en pause (navigateur + émulateurs)', { skip: SAUT
 
   it('employé : pause puis reprise (fin et prix inchangés), puis prolongation liée et payée en dette', async () => {
     const { page, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/clients/cli_a', titre: 'Fiche client' });
+    await page.locator('#btn-suivi-client').click();
+    await page.locator('#btn-suivi-creer').click();
+    const lien = await attendre(page, () => adminGet('trackingLiens/cli_a'), (x) => x?.actif === true);
+    const publie = () => adminGet(`trackingPublic/${lien.code}`);
+    const avant = (await publie()).sponsors[0];
+    assert.equal(avant.statut, 'en_cours');
+
     await ouvrirSponsor(page);
     await dlg(page).locator('#btn-pause').click();
     let o = await attendre(page, () => adminGet('operations/ope_1'), (x) => x.suite?.pause === true);
     assert.equal(o.suite.pause, true);
     assert.deepEqual([o.dureeJours, o.prixDzd], [7, 10000]);
+    const enPause = (await attendre(page, publie, (p) => p.sponsors[0].statut === 'pause')).sponsors[0];
+    assert.deepEqual([enPause.statut, enPause.fin, enPause.devise], ['pause', avant.fin, 'DZD']);
+    const { page: client, contexte: cxClient } = await nouvellePage(navigateur, urlBase, { width: 390, height: 844 });
+    await client.goto(`${urlBase}/tracking.html?emu#${lien.code}`);
+    await client.locator('#track-s0').getByText('En pause').first().waitFor();
+    await client.locator('#track-langue').click();
+    await client.locator('#track-s0').getByText('متوقف مؤقتًا').first().waitFor();
+    await cxClient.close();
     await ouvrirSponsor(page);
     await dlg(page).locator('#btn-pause').click();
     o = await attendre(page, () => adminGet('operations/ope_1'), (x) => x.suite?.pause === false);
     assert.equal(o.suite.pause, false);
+    await attendre(page, publie, (p) => p.sponsors[0].statut === 'en_cours');
+    assert.equal((await publie()).sponsors[0].statut, 'en_cours');
 
     await ouvrirSponsor(page);
     await dlg(page).locator('#btn-prolonger').click();

@@ -26,7 +26,7 @@
 // Dépensé réel : sponsor ouvert = somme des lignes du CRM (estimées signalées) ; personnalisé = dépense de la dernière
 // observation valide si elle est en USD et couvre le sponsor depuis son début ; standard : rien (pas d'estimation, D23).
 // =============================================================================
-import { totauxSponsor, estProlongation } from './prolongation.js';
+import { totauxSponsor, estProlongation, estEnPause } from './prolongation.js';
 import { estJour, jourDe, joursEntre } from './dates.js';
 import { campagne } from './operations.js';
 import { palierAu, estRecapSponsorOuvert } from './sponsors-ouverts.js';
@@ -55,7 +55,7 @@ export const CHAMPS_SPONSOR = Object.freeze(['ref', 'plateforme', 'statut', 'deb
   'depense', 'depenseEstimee', 'restant', 'tauxDzd', 'resultats', 'typeResultat', 'depensePlateforme', 'budgetPlateforme', 'devisePlateforme',
   'periodeDu', 'periodeAu', 'fraicheur', 'observeLe']);
 export const CHAMPS_LIEN = Object.freeze(['code', 'actif', 'creeLe', 'majLe', 'majPar']);
-export const STATUTS_CLIENT = Object.freeze(['en_cours', 'a_lancer', 'arrete', 'termine']);
+export const STATUTS_CLIENT = Object.freeze(['en_cours', 'a_lancer', 'arrete', 'termine', 'pause']);
 export const PLATEFORMES = Object.freeze(['meta', 'tiktok', 'autre']);
 export const DEVISES = Object.freeze(['DZD', 'USD']);
 export const TYPES_BUDGET = Object.freeze(['total', 'quotidien']);
@@ -133,7 +133,8 @@ export function messageWhatsApp(telephone, texte) {
 function statutOperation(o, today) {
   if (o.statut === 'en_attente') return 'a_lancer';
   const c = campagne(o, today);
-  return c && c.etat === 'finie' ? 'termine' : 'en_cours';
+  if (c && c.etat === 'finie') return 'termine';
+  return estEnPause(o) ? 'pause' : 'en_cours';   // la pause ne change pas la date de fin
 }
 
 function statutOuvert(s, today) {
@@ -145,7 +146,7 @@ function finieDepuis(fin, today) {
   return estJour(fin) && estJour(today) && fin < today ? joursEntre(fin, today) : 0;
 }
 
-const RANG = { en_cours: 0, a_lancer: 1, arrete: 2, termine: 3 };
+const RANG = { en_cours: 0, pause: 0, a_lancer: 1, arrete: 2, termine: 3 };
 
 /** Sponsors visibles par le client : sponsorings en attente / lancés / vérifiés et sponsors ouverts vivants, finis depuis ≤ 7 j. */
 export function sponsorsSuivis({ operations = [], sponsorsOuverts = [], today } = {}) {

@@ -164,6 +164,7 @@ export default {
   'track.statut.a_lancer': 'قيد التحضير',
   'track.statut.arrete': 'متوقف',
   'track.statut.termine': 'منتهٍ',
+  'track.statut.pause': 'متوقف مؤقتًا',
   'track.sponsor_ouvert': 'إعلان بدون تاريخ نهاية',
   'track.budget': 'الميزانية المقررة',
   'track.budget_jour': 'الميزانية اليومية',

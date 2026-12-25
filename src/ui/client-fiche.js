@@ -580,7 +580,20 @@ export async function afficher(conteneur, ctx) {
   /** Lot 11 : pause / reprise (date de fin et prix inchangés). */
   async function basculerPause(op) {
     const pause = !estEnPause(op);
-    try { await metier.pauserOperation(op.id, pause); await apres(t(pause ? 'pause.ok' : 'pause.reprise_ok')); } catch (e) { erreur(e); }
+    try {
+      await metier.pauserOperation(op.id, pause);
+      await republierSuivi(op.clientId);
+      await apres(t(pause ? 'pause.ok' : 'pause.reprise_ok'));
+    } catch (e) { erreur(e); }
+  }
+
+  /** Le client voit la pause tout de suite ; un échec n'annule rien (la publication automatique la rattrape). */
+  async function republierSuivi(clientId) {
+    try {
+      const m = await import('../data/tracking.js');
+      const lien = await m.lireLien(clientId);
+      if (lien?.actif) await m.publier(clientId, lien);
+    } catch (e) { console.warn('suivi client : publication après pause impossible', e?.code ?? e?.message ?? e); }
   }
 
   const titreOperation = (op) => (estProlongation(op) ? t('prolonger.ligne', { libelle: op.libelle ?? '' }) : op.libelle || t('doc.sponsoring'));

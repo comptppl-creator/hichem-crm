@@ -20,8 +20,9 @@ describe('Journée à 390 px (navigateur + émulateurs)', { skip: SAUTER, timeou
   it('Argent : aucun bouton d’en-tête vide', async () => {
     const o = await ouvrir('admin@test.dz', '#/argent', 'Argent');
     for (const id of ['lien-suivi-paiements', 'lien-suivi-frais', 'lien-cloture']) {
-      const l = await o.page.locator(`#${id} .btn-libelle`).boundingBox();
-      assert.ok(l.width > 20, `${id} : libellé invisible`);
+      // L'en-tête est redessiné quand les données arrivent : une mesure unique peut tomber sur un bouton déjà retiré.
+      await o.page.waitForFunction((x) => document.querySelector(`#${x} .btn-libelle`)?.getBoundingClientRect().width > 20, id, { timeout: 15_000 })
+        .catch(() => assert.fail(`${id} : libellé invisible`));
     }
     await controlesMiseEnPage(o.page);
     await o.contexte.close();

@@ -1554,7 +1554,7 @@ service cloud.firestore {
       return s is map && s.size() == 22 && s.keys().hasOnly(ch)
           && s.ref is string && s.ref.size() <= 80
           && (s.typeResultat == null || s.typeResultat in TYPES_RESULTAT())
-          && s.devise in ['DZD', 'USD'] && s.statut in ['en_cours', 'a_lancer', 'arrete', 'termine'];
+          && s.devise in ['DZD', 'USD'] && s.statut in ['en_cours', 'a_lancer', 'arrete', 'termine', 'pause'];
     }
     // Les règles ne bouclent pas : chacun des 8 emplacements possibles est vérifié.
     function sponsorTrA(l, i, ch) { return l.size() <= i || sponsorTrValide(l[i], ch); }
