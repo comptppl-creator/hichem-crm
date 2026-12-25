@@ -98,6 +98,15 @@ export function absencesDuMois(absences, today) {
   return Object.fromEntries(Object.entries(par).map(([k, v]) => [k, v.size]));
 }
 
+/** Absences d'un salarié sur une année : plus récente d'abord, avec les totaux. */
+export function historiqueAbsences(absences, employeId, annee) {
+  const lignes = (absences ?? [])
+    .filter((a) => a && a.employeId === employeId && String(a.date).slice(0, 4) === String(annee))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const justifiees = lignes.filter((a) => a.justifiee === true).length;
+  return { lignes, total: lignes.length, justifiees, nonJustifiees: lignes.length - justifiees };
+}
+
 /** { employeId: [alertes] } pour les employés ACTIFS qui en ont. */
 export function alertesEquipe({ employes, dossiers, today, absences }) {
   const abs = absencesDuMois(absences, today);

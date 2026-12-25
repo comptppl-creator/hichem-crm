@@ -83,6 +83,10 @@ export default {
   'rh.conge.annuler_confirme': 'Annuler le congé du {du} au {au} ?',
   'rh.conge.annule': 'Congé annulé.',
 
+  'rh.absences.titre': 'Absences de l’année',
+  'rh.absences.voir': 'Voir l’historique des absences',
+  'rh.absences.total': 'Total : {n} · justifiées : {j} · non justifiées : {nj}',
+  'rh.absences.vide': 'Aucune absence cette année.',
   'rh.raccourci_absences': 'Absences et paie',
   'rh.raccourci_paie': 'Aller à la paie',
 };
