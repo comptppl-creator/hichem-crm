@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { filtrerContexte, serialiserContexte, prochainNumero, etatAffichage, idDiscussion, MAX_CONTEXTE } from '../../src/core/discussion.js';
 
-const SECRETS = { tauxAchat: 111, margeDzd: 222, coutDzd: 333, salaireDzd: 444, performance: 'SECRET', ecartDzd: 555, notes: 'SECRET', telephone: 'SECRET' };
+const SECRETS = { tauxAchat: 111, margeDzd: 222, coutDzd: 333, salaireDzd: 444, performance: 'SECRET', ecartDzd: 555, notes: 'SECRET', telKey: 'SECRET' };
 const BRUT = {
   aujourdhui: '2026-12-24', ...SECRETS,
   clients: [{
@@ -28,7 +28,7 @@ test('les totaux de la société sont réservés à l’admin ; les autres rôle
 });
 test('pages archivées écartées ; filtrer deux fois ne change rien', () => {
   const une = filtrerContexte(BRUT, 'equipe');
-  assert.deepEqual(une.clients[0].pages, [{ plateforme: 'facebook', nom: 'Darkom Meuble', principale: true }]);
+  assert.deepEqual(une.clients[0].pages, [{ plateforme: 'facebook', nom: 'Darkom Meuble', pageId: 'x', principale: true }]);
   assert.deepEqual(filtrerContexte(une, 'equipe'), une);
 });
 test('contexte trop long : raccourci, dit, et toujours du JSON', () => {
@@ -60,4 +60,17 @@ test('mes paiements partiels : drapeau gardé seulement s’il est vrai, et filt
   assert.equal(une.mesPaiementsPartiels, true);
   assert.deepEqual(filtrerContexte(une, 'equipe'), une);
   for (const v of [false, 'oui', 1, undefined]) assert.equal(filtrerContexte({ mesPaiementsPartiels: v }, 'admin').mesPaiementsPartiels, undefined);
+});
+
+test('fiche : numéro de la page et téléphone du client (visibles par l’équipe), rien d’autre', () => {
+  const brut = { clients: [{ nom: 'Client Essai', telephone: '0550 00 00 00', instagram: 'essai.dz', telKey: '550000000', notes: 'privé',
+    pages: [{ plateforme: 'facebook', nom: 'Page Essai', pageId: '1000000001', lien: 'https://example.com/p', autre: 'x' }] }] };
+  for (const role of ['equipe', 'admin']) {
+    const c = filtrerContexte(brut, role).clients[0];
+    assert.equal(c.telephone, '0550 00 00 00');
+    assert.equal(c.instagram, undefined);
+    assert.deepEqual(c.pages, [{ plateforme: 'facebook', nom: 'Page Essai', pageId: '1000000001' }]);
+    assert.equal(c.notes, undefined);
+    assert.equal(c.telKey, undefined);
+  }
 });

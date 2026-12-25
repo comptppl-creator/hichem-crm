@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normaliser, chiffres, telKey, noteAffichable, numeroWhatsApp, lienWhatsApp, remplir, instagramPropre,
+  normaliser, chiffres, telKey, noteAffichable, numeroWhatsApp, lienWhatsApp, remplir, instagramPropre, liensContact,
 } from '../../src/core/text.js';
 
 test('normaliser', () => {
@@ -95,4 +95,12 @@ test('numéro incomplet commençant par 0 : pas de lien WhatsApp ; anciennes not
   assert.equal(telKey('021 23 45 67'), '');
   assert.equal(noteAffichable('vente ven_910ab-2'), '');
   assert.equal(noteAffichable('vente du flyer'), 'vente du flyer');
+});
+
+test('contacts : mobile incomplet non appelable, fixe en international appelable, deux comptes Instagram non collés', () => {
+  assert.equal(liensContact({ telephone: '0550 12 34 5' }).appel, null);
+  for (const t of ['021 12 34 56', '+213 21 12 34 56', '00213 (0)21 12 34 56']) assert.equal(liensContact({ telephone: t }).appel, 'tel:021123456', t);
+  assert.equal(liensContact({ instagram: '@boutique1 @boutique2' }).instagram, null);
+  assert.equal(liensContact({ instagram: 'boutique test' }).instagram, null);
+  assert.equal(liensContact({ instagram: '\u200f@boutique' }).instagram, 'https://www.instagram.com/boutique/');
 });
