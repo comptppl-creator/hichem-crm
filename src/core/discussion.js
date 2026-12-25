@@ -34,7 +34,11 @@ const liste = (v, max) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 
 const sansVide = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && !v.length)));
 const jour = (v) => (typeof v === 'string' ? texte(v, 10) : Number.isSafeInteger(v) ? jourDe(v) : null);
 
-const page = (p) => sansVide({ plateforme: texte(p.plateforme, 20), nom: texte(p.nom), principale: p.principale === true ? true : null });
+// `pageId` = le « numéro » de la page (identité TikTok), visible sur la fiche par l'équipe.
+const page = (p) => sansVide({
+  plateforme: texte(p.plateforme, 20), nom: texte(p.nom), pageId: texte(p.pageId, 64),
+  principale: p.principale === true ? true : null,
+});
 const paiement = (e) => sansVide({ date: jour(e.date), montantDzd: entier(e.montantDzd), caisse: texte(e.caisse, 20), client: texte(e.clientNom ?? e.client) });
 const sponsor = (o) => sansVide({
   libelle: texte(o.libelle), plateforme: texte(o.plateforme, 20), statut: texte(o.statut, 30), date: jour(o.date),
@@ -42,7 +46,7 @@ const sponsor = (o) => sansVide({
 });
 const promesse = (p) => (p && typeof p === 'object' ? sansVide({ date: jour(p.date), montantDzd: entier(p.montantDzd) }) : null);
 const client = (c) => sansVide({
-  nom: texte(c.nom), soldeDzd: entier(c.soldeDzd), detteDepuis: jour(c.detteDepuis), promesse: promesse(c.promesse),
+  nom: texte(c.nom), telephone: texte(c.telephone, 30), soldeDzd: entier(c.soldeDzd), detteDepuis: jour(c.detteDepuis), promesse: promesse(c.promesse),
   siteWeb: texte(c.siteWeb, 300),
   pages: liste(c.pages, MAX_PAGES).filter((p) => !p.archivee).map(page),
   paiements: liste(c.paiements, MAX_PAIEMENTS).map(paiement),
@@ -51,7 +55,7 @@ const client = (c) => sansVide({
 const debiteur = (d) => sansVide({ nom: texte(d.nom), soldeDzd: entier(d.soldeDzd), detteDepuis: jour(d.detteDepuis) });
 
 /**
- * Liste blanche. `brut` : {aujourdhui, clients:[{nom, soldeDzd, detteDepuis, promesse, siteWeb, pages, paiements, sponsors}],
+ * Liste blanche. `brut` : {aujourdhui, clients:[{nom, telephone, soldeDzd, detteDepuis, promesse, siteWeb, pages, paiements, sponsors}],
  * clientsPossibles:[noms], compteurs:{sponsorsActifs, sponsorsOuvertsActifs}, mesPaiements:[…], societe:{…}}.
  * `societe` (totaux de l'entreprise) n'est gardé que pour l'admin. Idempotent : filtrer deux fois donne le même résultat.
  */

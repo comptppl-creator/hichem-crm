@@ -232,6 +232,7 @@ export default {
   'equipe.paie.absence_justifiee': 'هل الغياب مبرّر؟',
   'equipe.paie.absence_motif': 'السبب',
   'equipe.paie.absence_ok': 'تم تسجيل الغياب.',
+  'equipe.paie.absence_existe': 'يوجد غياب مسجَّل في هذا اليوم. اضغط عليه في القائمة لتصحيحه.',
   'equipe.paie.absences_liste': 'غيابات الشهر ({n})',
   'equipe.paie.justifiee': 'مبرّر',
   'equipe.paie.non_justifiee': 'غير مبرّر (خصم)',

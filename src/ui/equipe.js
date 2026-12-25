@@ -949,7 +949,15 @@ async function absence(e, mois, d, ctx, recharger) {
   const ok = await modaleFormulaire({
     titre: t('equipe.paie.absence_titre', { nom: e.nom || C.libelleExecutant(e.id) }), champs: [cDate, cJust, cMotif], ok: t('bouton.enregistrer'),
     valider: (v) => (estJour(v.date) ? [] : [{ champ: 'date', code: 'date_invalide' }]),
-    enregistrer: async (v) => { await d.repos.absences.create({ employeId: e.id, date: v.date, justifiee: v.justifiee === 'oui', motif: v.motif ?? '' }, { id: `${e.id}_${v.date}` }); },
+    enregistrer: async (v) => {
+      const id = `${e.id}_${v.date}`;
+      // Ressaisir un jour écrasait l'absence sans le dire, donc la retenue sur salaire changeait en silence.
+      if (await d.repos.absences.get(id)) {
+        cDate.erreur(t('equipe.paie.absence_existe'));
+        throw Object.assign(new Error('absence_existe'), { code: 'annule' }); // la fenêtre reste ouverte, message déjà affiché
+      }
+      await d.repos.absences.create({ employeId: e.id, date: v.date, justifiee: v.justifiee === 'oui', motif: v.motif ?? '' }, { id });
+    },
   });
   if (ok) { ctx.toast(t('equipe.paie.absence_ok'), 'succes'); await recharger(); }
 }

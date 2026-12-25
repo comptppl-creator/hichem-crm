@@ -77,20 +77,53 @@ npm.cmd ci
 3. Double-clique sur **`demarrer`**. Attends **`relais prêt`** et **`discussion prête`**.
 4. Ouvre le CRM et clique sur **« Demander à l'assistante »**.
 5. Pose la question : `combien de sponsors actifs ?`. La réponse arrive en général en moins d'une minute.
+6. Puis, avec le nom d'un vrai client : `quelle est la dette de … ?`, `quel est le nom et le numéro de la page de … ?`,
+   `quand … a payé pour la dernière fois ?`. Compare avec sa fiche.
 
 - Les connecteurs Meta et TikTok (étapes 2 et 3) **ne servent pas** à la discussion. Il faut seulement Claude connecté
   (`/login`). Mais le programme refuse de démarrer si les lignes `RELAIS_MCP_META` et `RELAIS_MCP_TIKTOK` du fichier
   `.env` sont vides : laisse-les remplies (pour la discussion seule, n'importe quel nom sans espace convient).
-- Pour tester Claude sans le CRM, dans ce dossier : `npm.cmd run essai` (données inventées ; la réponse attendue est 4).
+- Pour tester Claude sans le CRM, dans ce dossier : `npm.cmd run essai` (données inventées ; la réponse attendue est 4). Autre essai :
+  `npm.cmd run essai -- "quelle est la dette de Boutique Essai ?"` (réponse attendue : 12 000 DA).
 - 20 questions par jour et par compte, 200 appels de Claude par jour au total. Les questions de plus de 24 h ne sont
   plus traitées.
 - PC éteint ou fenêtre fermée : la question attend.
 
-| Message | Quoi faire |
+### L'essai ne marche pas ? (Windows)
+
+**Pendant la préparation, dans PowerShell** :
+
+| Ce que tu vois | Remède |
 |---|---|
-| `discussion indisponible : accès refusé` | les règles du CRM ne sont pas encore publiées, ou le compte assistant est désactivé |
-| `claude_erreur` | tape `claude`, puis `/login` ; ou attends (limite d'utilisation) |
-| `outil_non_autorise` | la réponse est jetée par sécurité : mets Claude Code à jour (`claude update`), sinon préviens le développeur |
+| `git`, `node` ou `npm` « n'est pas reconnu » | ferme PowerShell et rouvre-le ; sinon refais l'étape 1 |
+| `l'exécution de scripts est désactivée` | tape `npm.cmd` et non `npm` |
+| `destination path 'hichem-crm' already exists` | le programme est déjà téléchargé : utilise les commandes `git pull` ci-dessus |
+| `git pull` : `local changes would be overwritten` | un fichier du programme a été modifié : tape `git stash`, puis `git pull` |
+| `npm.cmd ci` : `EPERM` ou `EBUSY` | ferme la fenêtre du relais, puis recommence |
+
+Ne retape pas `copy .env.exemple .env` si ton `.env` est déjà rempli : la commande **l'effacerait sans demander**.
+
+**Fenêtre du relais** :
+
+| Ce que tu vois | Remède |
+|---|---|
+| Le titre commence par « Sélection » et plus rien ne bouge | un clic dans la fenêtre l'a mise en pause : appuie sur Entrée |
+| `Programme pas encore installé` | dans PowerShell, dans ce dossier : `npm.cmd ci` |
+| `Le relais est déjà lancé` | une autre fenêtre tourne (ou le démarrage automatique) : garde-en une seule |
+| `relais prêt` mais jamais `discussion prête` | attends une minute, vérifie internet, ferme et relance |
+| `discussion indisponible : accès refusé` | vérifie que le compte assistant du CRM est actif, puis relance |
+| `claude_erreur` (ou `Échec` à l'essai) | `claude update`, puis `claude` et `/login` ; sinon limite d'utilisation : attends |
+| `claude_introuvable` | refais l'étape 1, ou écris le chemin de `claude.exe` dans `RELAIS_CLAUDE` (fichier `.env`) |
+| `outil_non_autorise` | la réponse est jetée par sécurité : `claude update`, sinon préviens le développeur |
+| `limite_jour` | 200 appels aujourd'hui : reprise demain |
+
+**Dans le CRM** :
+
+| Ce que tu vois | Remède |
+|---|---|
+| « Le PC semble éteint » | ouvre `demarrer`, attends `discussion prête` ; la question envoyée sera traitée |
+| « Je n'ai pas cette information » | écris le nom complet du client dans la question, ou choisis-le dans « Client » |
+| Ancienne version de l'écran | recharge la page (Ctrl+F5) |
 
 ## Si quelque chose ne va pas
 

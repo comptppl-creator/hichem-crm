@@ -10,6 +10,7 @@ import { traduireErreur, versDoc, lireAvecRepli } from './outils.js';
 import { ErreurMetier } from '../core/erreurs.js';
 import { appliquerFusions, familleFusion } from '../core/fusion-clients.js';
 import { jourDe } from '../core/dates.js';
+import { estEnPause, estProlongation, totauxSponsor } from '../core/prolongation.js';
 import { COLLECTION, idDiscussion, prochainNumero, serialiserContexte } from '../core/discussion.js';
 import { prefixesClients, trouverClients } from '../core/discussion-recherche.js';
 
@@ -89,10 +90,12 @@ async function ficheClient(client) {
     ...ouverts.flat().filter((s) => s.statut === 'actif' || s.statut === 'arrete').map((s) => ({
       libelle: 'sponsor ouvert', plateforme: s.plateforme, statut: s.statut, date: s.debut, campagne: s.campagne,
     })),
-    ...operations.flat().sort(recentDAbord),
+    // Lot 11 : une prolongation est déjà cumulée sur son sponsoring d'origine ; la pause se dit (le sponsor reste actif).
+    ...operations.flat().filter((o) => !estProlongation(o)).sort(recentDAbord)
+      .map((o) => ({ ...o, ...totauxSponsor(o), statut: estEnPause(o) && o.statut !== 'termine' ? 'en pause' : o.statut })),
   ];
   return {
-    id: c.id, nom: vue.nom, soldeDzd: vue.soldeDzd, detteDepuis: vue.detteDepuis, promesse: vue.promesse, siteWeb: vue.siteWeb,
+    id: c.id, nom: vue.nom, telephone: vue.telephone, soldeDzd: vue.soldeDzd, detteDepuis: vue.detteDepuis, promesse: vue.promesse, siteWeb: vue.siteWeb,
     pages: vue.pages, sponsors,
     paiements: paiements.flat().sort(recentDAbord).map(({ date, montantDzd, caisse }) => ({ date, montantDzd, caisse })),
   };
@@ -103,10 +106,11 @@ const facultatif = (p) => p.catch(() => null);
 
 async function compteurs() {
   const [ops, ouverts] = await Promise.all([
-    facultatif(totaux('operations', [['statut', 'in', ['lance', 'verifie']]])),   // lancés (vérifiés ou non), pas terminés
+    // lancés (vérifiés ou non), pas terminés ; lus pour écarter les lignes de prolongation (même sponsor).
+    facultatif(repos.operations.list({ where: [['statut', 'in', ['lance', 'verifie']]], limit: 1000 })),
     facultatif(totaux('sponsorsOuverts', [['statut', '==', 'actif']])),
   ]);
-  return { sponsorsActifs: ops?.n, sponsorsOuvertsActifs: ouverts?.n };
+  return { sponsorsActifs: ops?.filter((o) => !estProlongation(o)).length, sponsorsOuvertsActifs: ouverts?.n };
 }
 
 /** ADMIN seulement : totaux des dettes (calculés par le serveur) et plus gros débiteurs. */
