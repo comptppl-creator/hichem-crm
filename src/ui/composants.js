@@ -595,10 +595,14 @@ export function ouvrirModale({ titre, contenu, boutons = [] } = {}) {
         fermer(b.valeur ?? null);
       },
     }));
+    const actions = el('div', { class: 'modale-actions' }, btns);
+    // Le second tap d'un double tap ne doit pas répondre « Oui » à une question pas encore lue.
+    actions.style.pointerEvents = 'none';
+    setTimeout(() => { actions.style.pointerEvents = ''; }, 400);
     dlg.append(
       el('h2', { class: 'modale-titre', id: idTitre, text: titre }),
       el('div', { class: 'modale-contenu' }, contenu ?? null),
-      el('div', { class: 'modale-actions' }, btns));
+      actions);
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); if (!occupe) fermer(null); });
     document.body.append(dlg);
     dlg.showModal();

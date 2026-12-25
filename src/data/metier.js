@@ -377,7 +377,7 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
     let paye = 0;
     if (paiement) {
       const e = { clientId: client.id, date: paiement.date ?? ctx.today, ...paiement };
-      exiger(validerEncaissement(e, { depuis }));
+      exiger(validerEncaissement(e, { depuis, today: ctx.today }));
       paye = paiement.montantDzd;
       tx.set(ref('encaissements', idEnc), versFirestore(documentEncaissement({
         client, saisie: paiement, date: e.date, operationId: id, note: paiement.note ?? '', ctx, pageId,   // même page que le sponsor
@@ -574,7 +574,7 @@ export async function enregistrerEncaissement(saisie) {
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const e = { ...saisie, date: saisie?.date ?? ctx.today };
-    exiger(validerEncaissement(e, { depuis }));
+    exiger(validerEncaissement(e, { depuis, today: ctx.today }));
     // D45 : affectation à une page FACULTATIVE ; si elle est donnée, elle doit appartenir à la fiche du client
     const pageEnc = normaliserPageId(e.pageId) ? pageDuSponsor(client, e.pageId, { facultatif: true }) : '';
     tx.set(ref('encaissements', id), versFirestore(documentEncaissement({
@@ -637,11 +637,11 @@ export async function enregistrerVente(saisie, { paiement = null } = {}) {
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const v = { ...saisie, date: saisie?.date ?? ctx.today };
     delete v.id;
-    exiger(validerVente({ ...v, paiement: paiement ?? undefined }, { depuis }));
+    exiger(validerVente({ ...v, paiement: paiement ?? undefined }, { depuis, today: ctx.today }));
     let paye = 0;
     if (paiement) {
       const e = { clientId: client.id, date: v.date, ...paiement };
-      exiger(validerEncaissement(e, { depuis }));
+      exiger(validerEncaissement(e, { depuis, today: ctx.today }));
       paye = paiement.montantDzd;
       tx.set(ref('encaissements', idEnc), versFirestore(documentEncaissement({
         client, saisie: paiement, date: v.date, operationId: null, note: paiement.note ?? `vente ${id}`, ctx,
@@ -696,7 +696,7 @@ export async function enregistrerDepense(saisie) {
     if ((await tx.get(ref('depenses', id))).exists()) return id;
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const d = { ...saisie, date: saisie?.date ?? ctx.today };
-    exiger(validerDepense(d, { depuis, estAdmin: ctx.s.estAdmin }));
+    exiger(validerDepense(d, { depuis, today: ctx.today, estAdmin: ctx.s.estAdmin }));
     tx.set(ref('depenses', id), versFirestore(documentDepense(d, ctx)));
     journaliser(tx, 'depense.creer', 'depenses', id, { categorie: d.categorie, montant: d.montantDzd, caisse: d.caisse });
     return id;
@@ -735,7 +735,8 @@ export async function genererChargesFixes(mois) {
       const id = `cf_${c.id}_${mois}`;
       if ((await tx.get(ref('depenses', id))).exists()) existantes.push({ id });
     }
-    const aCreer = depensesChargesFixes(charges, mois, existantes);
+    // Une charge n'est passée en caisse qu'à partir de son jour : avant, elle n'est pas encore payée.
+    const aCreer = depensesChargesFixes(charges, mois, existantes).filter((d) => d.date <= ctx.today);
     for (const d of aCreer) {
       if (depuis && d.date < depuis) throw new ErreurMetier('date_verrouillee', { champ: 'date', id: d.id });
       const { id, ...champs } = d;
@@ -753,7 +754,7 @@ export async function enregistrerAchatUsd(saisie) {
     if ((await tx.get(ref('achatsUsd', id))).exists()) return id;
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const a = { ...saisie, date: saisie?.date ?? ctx.today };
-    exiger(validerAchatUsd(a, { depuis }));
+    exiger(validerAchatUsd(a, { depuis, today: ctx.today }));
     // Lot 35 : un total payé réel (déjà contrôlé cohérent par validerAchatUsd) prime sur usd × taux arrondi.
     const totalDzd = Number.isSafeInteger(a.totalDzd) ? a.totalDzd : totalDzdAchat(a.usdCents, a.taux);
     const facultatifs = {};
@@ -784,7 +785,7 @@ export async function enregistrerMouvementCaisse(saisie) {
     if ((await tx.get(ref('mouvementsCaisse', id))).exists()) return id;
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const m = { ...saisie, date: saisie?.date ?? ctx.today };
-    exiger(validerMouvementCaisse(m, { depuis }));
+    exiger(validerMouvementCaisse(m, { depuis, today: ctx.today }));
     const doc = m.type === 'ajustement'
       ? { type: 'ajustement', date: m.date, caisse: m.caisse, montant: m.montant, motif: m.motif }
       : { type: 'transfert', date: m.date, de: m.de, vers: m.vers, montant: m.montant, motif: m.motif };
@@ -933,7 +934,7 @@ export async function payerSalaire(saisie) {
       date: date ?? ctx.today, categorie, libelle: libelle ?? `${categorie} ${periode}`, caisse, montantDzd,
       montantUsdCents, employeId, periode, note: saisie.note ?? '',
     };
-    exiger(validerDepense(d, { depuis, estAdmin: ctx.s.estAdmin }));
+    exiger(validerDepense(d, { depuis, today: ctx.today, estAdmin: ctx.s.estAdmin }));
     tx.set(ref('depenses', id), versFirestore(documentDepense(d, ctx)));
     journaliser(tx, 'paie.payer', 'depenses', id, { employeId, periode, categorie, montant: montantDzd });
     return id;
@@ -953,7 +954,7 @@ export async function creerAvance({ employeId, montantDzd, mois, debut, caisse, 
       date: date ?? ctx.today, categorie: 'avance_salaire', libelle: 'Avance sur salaire', caisse, montantDzd,
       montantUsdCents, employeId, periode: debut, avanceId: id, note: '',
     };
-    exiger(validerDepense(d, { depuis, estAdmin: ctx.s.estAdmin }));
+    exiger(validerDepense(d, { depuis, today: ctx.today, estAdmin: ctx.s.estAdmin }));
     tx.set(ref('avancesSalaire', id), versFirestore({
       employeId, montantDzd, mois, debut, actif: true, ...metaCreation(ctx.uid, ctx.now),
     }));

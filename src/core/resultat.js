@@ -1,6 +1,7 @@
 // Chiffre d'affaires, coût, résultat d'une période (docs/ARCHITECTURE.md §6.3, §7.9).
 
 import { ErreurMetier } from './erreurs.js';
+import { deltaSolde } from './remboursements.js';
 import { entier, arrondi, usdCentsVersDzd } from './money.js';
 import { estJour, dansPeriode } from './dates.js';
 import { STATUTS_REALISES } from './constants.js';
@@ -104,7 +105,7 @@ export function rentabiliteParGroupe(operations, du, au, cle) {
  * `resultatPeriode` (mêmes opérations réalisées, mêmes dépenses). `creancesDzd` : `creancesFinPeriode(...)` ;
  * `null` = non lisible → `beneficeAvecDettesDzd` est `null` (on n'invente rien).
  */
-export function beneficesEncaisseEtAvecDettes({ operations = [], ventes = [], depenses = [], encaissements = [] } = {}, du, au, creancesDzd = null) {
+export function beneficesEncaisseEtAvecDettes({ operations = [], ventes = [], depenses = [], encaissements = [], remboursements = [] } = {}, du, au, creancesDzd = null) {
   const { coutDzd, depensesDzd } = resultatPeriode({ operations, ventes, depenses }, du, au);
   let encaisseDzd = 0;
   let nbEncaissements = 0;
@@ -112,6 +113,10 @@ export function beneficesEncaisseEtAvecDettes({ operations = [], ventes = [], de
     if (!e || !dans(e.date, du, au)) continue;
     encaisseDzd += entier(e.montantDzd);
     nbEncaissements += 1;
+  }
+  // Les avances rendues sur la période ressortent de l'argent reçu (leur annulation les y remet).
+  for (const r of liste(remboursements)) {
+    if (r && dans(r.date, du, au)) encaisseDzd -= deltaSolde(r);
   }
   const beneficeEncaisseDzd = encaisseDzd - coutDzd - depensesDzd;
   const creances = creancesDzd === null || creancesDzd === undefined ? null : entier(creancesDzd);

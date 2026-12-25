@@ -50,7 +50,10 @@ export function donneesRecu(type, id, { client, operations, ventes, encaissement
   const doc = (Array.isArray(sources[CLE_TYPE[type]]) ? sources[CLE_TYPE[type]] : []).find((x) => x && x.id === id);
   if (!doc || doc.clientId !== client.id) return null;
   const histo = historiqueClient(client, operations, ventes, encaissements, lignesOuvertes, remboursements);
-  const ligne = histo.find((l) => l.ref && l.ref.id === id && l.ref.col === CLE_TYPE[type]);
+  let ligne = histo.find((l) => l.ref && l.ref.id === id && l.ref.col === CLE_TYPE[type]);
+  // Saisie « avec paiement » : la dette et son paiement partagent date et instant ; le solde annoncé est celui
+  // d'après les deux, sinon la facture réclamait la somme déjà payée.
+  if (ligne && ligne.ts > 0) ligne = histo.filter((l) => l.date === ligne.date && l.ts === ligne.ts).at(-1);
   let lignes;
   let montantDzd;
   if (type === 'encaissement') {

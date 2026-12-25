@@ -214,7 +214,8 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
   }
   if (sous === 'resultat') {
     const r = bornesMois(moisResultat);
-    taches.push(M.chargerPeriode(r.du, r.au).then((x) => { d.periode = x; }));
+    taches.push(Promise.all([M.chargerPeriode(r.du, r.au), M.repos.remboursements.list({ where: [['date', '>=', r.du], ['date', '<=', r.au]] })])
+      .then(([x, remboursements]) => { d.periode = { ...x, remboursements }; }));
     taches.push(M.repos.comptesPub.list().then((x) => { d.comptesPub = x; }, () => { d.comptesPub = []; }));
     // Lot 35 : créances à la fin du mois pour « Bénéfice avec dettes » ; illisible → on l'écrit sans bloquer l'écran.
     taches.push(M.chargerCreancesFin(r.au, today).then((x) => { d.creancesBase = x; }, () => { d.creancesBase = null; }));

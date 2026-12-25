@@ -570,3 +570,11 @@ test('validerReglages : budgets de dépenses par catégorie (0 = pas de plafond)
   assert.deepEqual(validerReglages({ budgetsDepenses: { inconnue: 100 } }).erreurs, [{ champ: 'budgetsDepenses.inconnue', code: 'valeur_inconnue' }]);
   assert.equal(validerReglages({ budgetsDepenses: [] }).ok, false);
 });
+
+test('argent : aucune écriture datée d’un jour à venir', () => {
+  const today = '2026-12-10';
+  for (const f of [validerDepense, validerAchatUsd, validerEncaissement, validerVente, validerMouvementCaisse]) {
+    assert.ok(f({ date: '2026-12-11' }, { today }).erreurs.some((e) => e.champ === 'date' && e.code === 'date_future'), f.name);
+    assert.ok(!f({ date: today }, { today }).erreurs.some((e) => e.champ === 'date'), f.name);
+  }
+});
