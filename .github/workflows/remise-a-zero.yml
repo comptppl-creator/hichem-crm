@@ -30,7 +30,7 @@ jobs:
       PROJET: new-crm-2027
       PHRASE: ${{ inputs.phrase }}
       COLLECTIONS: >-
-        absences achatsUsd activiteJour alertes auditAssistant avancesSalaire bilansJour campagnesPub chargesFixes
+        absences achatsUsd activiteJour alertes anomalies auditAssistant avancesSalaire bilansJour campagnesPub chargesFixes
         clients compteursAssistant conges contratsPaie demandesActualisation depenses dossiersRh
         encaissements evaluationsPrimes imports journal lignesSponsorOuvert mouvementsCaisse
         observationsPub operations paieAssistant paieMois pixels propositionsAssistant pubPaiements

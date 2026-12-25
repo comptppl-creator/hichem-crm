@@ -810,3 +810,112 @@ select[size] { height: auto; }
 
 /* Listes « libellé — valeur » (supervision, clôtures du tableau de bord) : jamais collés. */
 .ligne-compteur { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+
+/* ---- Mes badges (gamification) -------------------------------------------------- */
+.fete-grille { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.fete-case { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 12px 8px;
+  border: 1px solid var(--bord); border-radius: var(--rayon-petit); background: var(--surface); }
+.fete-case-gagnee { border-color: var(--primaire); }
+.fete-case-nom { font-weight: 800; }
+.fete-case-comment { color: var(--texte-doux); font-size: 1rem; }
+.fete-case-etat { font-size: 1rem; font-weight: 700; color: var(--texte-doux); }
+.fete-case-gagnee .fete-case-etat { color: var(--bon); }
+
+/* ---- Grand écran (PC) : mise en page large. Rien ne change sous 1024 px ; l'ordre du DOM (clavier) est gardé. ---- */
+.jour-col, .fiche-resume, .fiche-detail { display: contents; }
+
+@media (min-width: 1024px) {
+  .contenu { max-width: 1440px; }
+
+  /* Boutons : plus de bandeaux */
+  .ecran .btn-plein, .ecran .btn-geant { width: fit-content; min-width: 220px; max-width: 100%; align-self: flex-start; justify-self: start; }
+  .ecran :is(.filtres, .actions-grille, .fiche-onglets, .choix-grille, .fin-boutons, nav, [role="group"]) .btn-plein { width: 100%; min-width: 0; }
+  .ecran .form-actions { flex-direction: row; flex-wrap: wrap; }
+
+  /* Tuiles en un rang */
+  .ecran .grille-chiffres { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .ecran .grille-chiffres > * { grid-column: auto !important; }
+
+  /* Lecture et formulaires : 960px, alignés au début */
+  .ecran[data-route="nouveau-sponsoring"] > *,
+  .ecran[data-route="reglages"]:not(:has([id^="reglages-groupe-"])) > *,
+  .ecran[data-route="journee"] > *,
+  .ecran[data-route="assistante"] > *,
+  .ecran[data-route="equipe"]:has(#form-service) > * { width: 100%; max-width: 960px; }
+
+  /* Formulaires 2 colonnes */
+  #form-sponsoring, .ecran[data-route="reglages"] .carte .formulaire { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; align-items: start; }
+  .ecran[data-route="reglages"] .carte .formulaire > :is(.form-resume, .form-actions, h2, .champ:has(textarea)) { grid-column: 1 / -1; }
+  #form-sponsoring > * { grid-column: 1 / -1; }
+  #form-sponsoring > :is([data-champ="offre"], [data-champ="libelle"], [data-champ="plateforme"], [data-champ="comptePub"],
+    [data-champ="prix"], [data-champ="budget"], [data-champ="taux"], [data-champ="duree"]) { grid-column: auto; }
+  .ecran .phrase-barre .btn { flex: 0 1 220px; }
+
+  /* Grilles de cartes */
+  .ecran[data-route="reglages"] > .pile:has(> [id^="reglages-groupe-"]) { display: block; columns: 2 320px; column-gap: 20px; }
+  .ecran[data-route="reglages"] > .pile:has(> [id^="reglages-groupe-"]) > * { break-inside: avoid; margin-block-end: 20px; }
+  #pub-comptes { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); align-items: start; }
+  #pub-comptes > :is(h2, .etat) { grid-column: 1 / -1; }
+  .ecran #pub-comptes .btn-plein { width: 100%; min-width: 0; }
+  .ecran[data-route="pub"] > :is(#pub-pixels, .details) { max-width: 960px; }
+  .ecran[data-route="equipe"] .liste:has([id^="equipe-lien-"]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  #paie-zone { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+  #paie-zone > .carte:first-child { grid-column: 1 / -1; }
+  #paie-zone > .carte:not(:first-child) > .pile { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .ecran #paie-zone > .carte:not(:first-child) > .pile > .btn { width: 100%; min-width: 0; margin: 0; padding-inline: 6px; }
+  .ecran #paie-zone > .carte:not(:first-child) > .pile > .btn:first-child { grid-column: 1 / -1; }
+  .ecran :is(#histo-liste, #fsp-liste) .liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+
+  /* Argent */
+  .ecran[data-route="argent"] > nav.section { max-width: 720px; }
+  #onglet-resultat-contenu > div.section { max-width: 480px; }
+  #onglet-caisses-contenu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+
+  /* Filtres en un rang */
+  .ecran[data-route="alertes"] .details:has(#filtre-q) .details-contenu,
+  #rh-carte-liste > .formulaire { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
+
+  /* Tableau de bord 2 × 2 */
+  .ecran[data-route="tableau"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .ecran[data-route="tableau"] > :not(.carte) { grid-column: 1 / -1; }
+}
+
+@media (min-width: 1200px) {
+  /* Aujourd'hui (état chargé seulement) */
+  .ecran[data-route="aujourdhui"]:has(> .jour-col) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+  .ecran[data-route="aujourdhui"]:has(> .jour-col) > * { grid-column: 1 / -1; }
+  .ecran[data-route="aujourdhui"]:has(> .jour-col) > .btn { grid-column: auto; }
+  .ecran[data-route="aujourdhui"] > .jour-col { grid-column: span 2; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+  /* Clients : bouton + recherche, filtres en ligne, liste 2 colonnes */
+  .ecran[data-route="clients"]:has(> #btn-client-nouveau) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; }
+  .ecran[data-route="clients"]:has(> #btn-client-nouveau) > * { grid-column: 1 / -1; }
+  .ecran[data-route="clients"] > #btn-client-nouveau { grid-column: 1; }
+  .ecran[data-route="clients"] > #btn-client-nouveau + .champ { grid-column: 2; max-width: 520px; }
+  .ecran[data-route="clients"] > .pile:has(> .filtres) { flex-direction: row; flex-wrap: wrap; align-items: end; }
+  .ecran[data-route="clients"] > .pile:has(> .filtres) > .filtres { flex: 1 1 520px; }
+  .ecran[data-route="clients"] > .pile:has(> .filtres) > .filtres-deux { flex: 0 1 440px; }
+  #zone-clients .liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); }
+  #zone-clients .liste-item > .ligne { height: 100%; }
+
+  /* Fiche client */
+  .ecran:has(> .fiche-detail) { display: grid; grid-template-columns: 380px minmax(0, 1fr); align-items: start; }
+  .ecran:has(> .fiche-detail) > * { grid-column: 1 / -1; }
+  .ecran > :is(.fiche-resume, .fiche-detail) { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .ecran:has(> .fiche-detail) > .fiche-resume { grid-column: 1; }
+  .ecran:has(> .fiche-detail) > .fiche-detail { grid-column: 2; }
+  .ecran .fiche-resume :is(.btn-geant, .btn-plein) { width: 100%; }
+  .fiche-resume .fiche-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fiche-resume .fiche-stats > :first-child { grid-column: 1 / -1; }
+  .fiche-detail .fiche-onglets { display: flex; flex-wrap: wrap; }
+  .ecran .fiche-detail .fiche-onglets .btn { width: auto; min-width: 130px; }
+}
+/* PC : finitions (rangée de boutons d'accueil, liens d'organisation en ligne, onglets et filtres sur une ligne). */
+@media (min-width: 1200px) {
+  .ecran[data-route="aujourdhui"]:has(> .jour-col) > .btn { align-self: center; justify-self: stretch; width: auto; }
+  .ecran[data-route="aujourdhui"] .jour-col > .pile:has(> .btn) { flex-direction: row; flex-wrap: wrap; }
+  .ecran[data-route="clients"] > .pile:has(> .filtres) > .filtres .btn { padding-inline: 8px; white-space: nowrap; }
+  .ecran[data-route="clients"] > .pile:has(> .filtres) > .filtres { flex-basis: 600px; }
+  .ecran[data-route="clients"] > .pile:has(> .filtres) > .filtres-deux { flex: 1 1 380px; }
+  .ecran .fiche-detail .fiche-onglets .btn { min-width: 0; padding-inline: 12px; }
+}

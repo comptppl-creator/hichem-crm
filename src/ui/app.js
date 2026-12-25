@@ -168,6 +168,7 @@ async function demarrer() {
     return;
   }
   etat.data.session.surSession((s) => { surChangementSession(s).catch(afficherErreurDemarrage); });
+  import('../data/anomalies.js').then((m) => m.demarrerSurveillance({ window })).catch(() => { /* détecteur d'anomalies : jamais bloquant */ });
   window.addEventListener('hashchange', () => { if (etat.vue === 'app') afficherRoute(); });
   window.addEventListener('online', majHorsLigne);
   window.addEventListener('offline', majHorsLigne);
