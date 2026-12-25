@@ -1023,13 +1023,14 @@ async function ecranPrimes(conteneur, ctx) {
       C.vider(zone).append(...[
         autreSource ? C.carte({ id: 'primes-non-payees', ton: 'alerte', enfants: [C.el('p', { attrs: { role: 'alert' }, text: t('equipe.primes.non_payees') }),
           C.lienBouton({ libelle: t('equipe.primes.voir_evaluation'), lien: '#/equipe/evaluation', variante: 'secondaire' })] }) : null,
+        C.el('div', { class: 'col-pc' },
         C.carte({ id: 'primes-mode', titre: t('equipe.primes.mode'),
           enfants: [C.el('p', {}, C.badge(t(`equipe.primes.mode.${mode}`), 'info')), C.el('p', { class: 'texte-discret', text: t(`equipe.primes.mode_aide.${mode}`) }),
             C.lienBouton({ libelle: t('equipe.primes.changer'), lien: '#/reglages/primes', variante: 'discret' }),
             C.lienBouton({ libelle: t('equipe.primes.voir_evaluation'), lien: '#/equipe/evaluation', variante: 'secondaire', id: 'lien-evaluation' })] }),
         C.carte({ id: 'primes-liste', titre: libelleMois(mois),
-          enfants: [C.liste(lignes, { vide: t('equipe.paie.vide'), etiquette: t('equipe.primes.titre') }), liste_kv(kv(t('equipe.primes.total'), dzd(total), 'primes-total'))] }),
-        simulateur(primesReglage, mode, lu.employes.filter((e) => e.actif !== false).length)].filter(Boolean));
+          enfants: [C.liste(lignes, { vide: t('equipe.paie.vide'), etiquette: t('equipe.primes.titre') }), liste_kv(kv(t('equipe.primes.total'), dzd(total), 'primes-total'))] })),
+      C.el('div', { class: 'col-pc' }, simulateur(primesReglage, mode, lu.employes.filter((e) => e.actif !== false).length))].filter(Boolean));
     } catch (e) {
       if (!vie.actif) return;
       console.error(e);

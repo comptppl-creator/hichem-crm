@@ -252,7 +252,9 @@ async function ecranFiche(conteneur, ctx, empId) {
       };
       zoneAbs.append(C.bouton({ id: 'rh-abs-voir', libelle: t('rh.absences.voir'), variante: 'secondaire', plein: true, onClick: voirAbs }));
 
-      return [
+      // PC : deux colonnes (cartes consécutives, l'ordre du téléphone est gardé).
+      const colonne = (...x) => C.el('div', { class: 'col-pc' }, ...x);
+      const cartes = [
         C.carte({ id: 'rh-carte-identite', titre: employe.nom || empId,
           sousTitre: employe.actif === false ? t('rh.statut.archive') : t('rh.statut.actif'),
           enfants: [
@@ -268,6 +270,7 @@ async function ecranFiche(conteneur, ctx, empId) {
         C.carte({ id: 'rh-carte-histo', titre: t('rh.conge.historique'), enfants: [C.el('div', { class: 'formulaire' }, fAnnee.el, fType.el), histo.el] }),
         C.lienBouton({ libelle: t('rh.raccourci_paie'), lien: '#/equipe/paie', variante: 'secondaire', plein: true, id: 'rh-lien-paie' }),
       ];
+      return [colonne(...cartes.slice(0, 3)), colonne(...cartes.slice(3))];
     },
   });
 }
