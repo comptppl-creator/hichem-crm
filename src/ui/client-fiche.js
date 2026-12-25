@@ -530,7 +530,7 @@ export async function afficher(conteneur, ctx) {
     const k = await C.ouvrirModale({
       titre: titreOperation(op),
       contenu: C.el('dl', { class: 'kv-liste' },
-        kv(t('fsec.d_statut'), t(`statut.${op.statut}`)),
+        kv(t('fsec.d_statut'), estEnPause(op) ? t('carte_res.etat.pause') : t(`statut.${op.statut}`)),
         kv(t('fsec.d_plateforme'), op.plateforme ? t(`plateforme.${op.plateforme}`) : ''),
         kv(t('cnom.type'), t('cnom.type_ferme')),
         kv(t('cnom.compte'), textePubSponsor(op, indexPub(), libellesComptePub())),
@@ -543,7 +543,6 @@ export async function afficher(conteneur, ctx) {
         kv(t('fsec.budget'), C.isoler(formatUsd(entier(op.budgetUsdCents)))),
         kv(t('fsec.duree'), t('fsec.jours_n', { n: entier(op.dureeJours) })),
         op.suite?.jours ? kv(t('prolonger.jours_ajoutes'), `+ ${t('fsec.jours_n', { n: op.suite.jours })} · ${formatDzd(op.suite.dzd)}`) : null,
-        estEnPause(op) ? kv(t('fsec.d_statut'), t('carte_res.etat.pause')) : null,
         kv(t('fsec.d_execute'), op.executePar ? C.libelleExecutant(op.executePar) : ''),
         kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
         kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
@@ -867,7 +866,7 @@ export async function afficher(conteneur, ctx) {
     const coordonnees = C.carte({
       id: 'fiche-coordonnees', titre: t('fiche.coordonnees'),
       enfants: [C.el('dl', { class: 'kv-liste' },
-        kv(t('clients.champ_tel'), client.telephone || '—'),
+        kv(t('clients.champ_tel'), client.telephone ? C.isoler(client.telephone) : '—'),
         kv(t('fiche.instagram'), client.instagram ? `@${client.instagram}` : '—'),
         kv(t('clients.champ_type'), client.studio ? t('clients.type_studio') : t('clients.type_normal')),
         client.creditMaxDzd > 0 ? kv(t('fiche.plafond'), montant(client.creditMaxDzd)) : null,
@@ -1046,7 +1045,7 @@ export async function afficher(conteneur, ctx) {
     C.vider(conteneur).append(...[
       C.titreEcran(t('ecran.fiche_client'), {
         retour: '#/clients',
-        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
+        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone ? C.isoler(client.telephone) : null].filter(Boolean).join(' · '),
       }),
       banniereFusion,
       // PC : résumé et actions à gauche, onglets à droite ; sur téléphone ces enveloppes sont transparentes (display: contents).

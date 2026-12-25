@@ -57,9 +57,11 @@ export function liensContact(client) {
   const n = numeroWhatsApp(client?.telephone);
   const brut = chiffres(client?.telephone); // numéro fixe : appelable mais pas de WhatsApp
   const compte = instagramPropre(client?.instagram);
+  const fixe = brut.replace(/^(00)?2130?/, '0'); // « +213 21… » : le même fixe, écrit en international
   return {
     whatsapp: n ? `https://wa.me/${n}` : null,
-    appel: n ? `tel:+${n}` : /^0\d{8}$/.test(brut) ? `tel:${brut}` : null,
+    // 9 chiffres commençant par 05/06/07 = mobile auquel il manque un chiffre : pas de bouton
+    appel: n ? `tel:+${n}` : /^0[234]\d{7}$/.test(fixe) ? `tel:${fixe}` : null,
     instagram: /^[A-Za-z0-9._]{1,30}$/.test(compte) ? `https://www.instagram.com/${compte}/` : null,
   };
 }
@@ -77,7 +79,10 @@ export function remplir(gabarit, vars) {
 
 export function instagramPropre(s) {
   if (s === null || s === undefined) return '';
-  let r = String(s).replace(/\s+/g, '');
+  const saisi = String(s).replace(/[\u200e\u200f]/g, '').trim();
+  let r = saisi.replace(/@\s+/g, '@');
+  // Deux comptes ou deux mots : ne pas les coller, cela donnerait le lien d'un autre compte.
+  if (/\s/.test(r) || r.indexOf('@') !== r.lastIndexOf('@')) return saisi;
   r = r.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '');
   r = r.replace(/[?#].*$/, '').replace(/\/+$/, '');
   return r.replace(/@/g, '');

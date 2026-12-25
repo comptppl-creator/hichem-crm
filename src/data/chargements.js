@@ -10,8 +10,8 @@ import { depuisFirestore, traduireErreur, lireAvecRepli } from './outils.js';
 import { lignesEnDette } from '../core/sponsors-ouverts.js';
 import { estErreurMetier } from '../core/erreurs.js';
 import { lecteurFirestore, fluxFirestore, totaux } from './pagination-curseur.js';
-import { comparerRecentsDabord, creerFlux, enchainerFlux, fusionnerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
-import { appliquerFusions, construireAliases, fluxSoldeAvecFusions } from '../core/fusion-clients.js';
+import { comparerRecentsDabord, creerFlux, fusionnerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
+import { appliquerFusions, construireAliases, fluxAncienneteAvecFusions, fluxSoldeAvecFusions } from '../core/fusion-clients.js';
 import { requetesStatsClient, statsClient } from '../core/etat-fin.js';
 import { dernierSponsor } from '../core/saisie-rapide.js';
 
@@ -128,10 +128,10 @@ export function fluxClients({ studio = false, tri = 'nom', archives = false, abs
       absorbes, (id) => repos.clients.get(id).catch(() => null), garder);
   }
   if (tri === 'anciennete') {
-    return enchainerFlux([
+    return fluxAncienneteAvecFusions(
       fluxFirestore('clients', { where: [['detteDepuis', '>', '']], orderBy: [['detteDepuis', 'asc']] }, { filtre: (c) => garder(c) && doit(c) }),
       fluxFirestore('clients', { orderBy: [['nomRecherche', 'asc']] }, { filtre: (c) => garder(c) && !doit(c) }),
-    ]);
+      absorbes, (id) => repos.clients.get(id).catch(() => null), garder);
   }
   if (studio) {
     const where = [['studio', '==', true]];

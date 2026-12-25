@@ -47,7 +47,8 @@ export function etatOperation(op, today) {
   if (op.statut === 'probleme') return etat('probleme', null, 'danger');
   if (op.statut === 'termine') return etat('termine');
   if (estProlongation(op)) return etat('prolongation', null, 'info');
-  if (estEnPause(op)) return etat('pause', null, 'alerte');
+  // Campagne finie : la pause ne doit pas faire oublier de clôturer.
+  if (estEnPause(op) && campagne(op, today)?.etat !== 'finie') return etat('pause', null, 'alerte');
   if (op.statut === 'en_attente') {
     if (!estJour(op.date) || !estJour(today)) return etat('a_lancer', null, 'alerte');
     const n = Math.max(0, joursEntre(op.date, today));
