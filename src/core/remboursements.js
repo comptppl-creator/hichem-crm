@@ -69,7 +69,7 @@ export function estAnnule(remboursement, toutes) {
  * Validation structurelle d'une saisie de remboursement (erreurs {champ, code}, codes de core/erreurs).
  * `motifRequis` (D61) : un employé (rôle équipe) DOIT écrire un motif ; l'admin peut le laisser vide (comportement D51).
  */
-export function validerRemboursement(saisie, { client, depuis = null, motifRequis = false, plafond = true } = {}) {
+export function validerRemboursement(saisie, { client, depuis = null, today = null, motifRequis = false, plafond = true } = {}) {
   const s = saisie !== null && typeof saisie === 'object' ? saisie : {};
   const erreurs = [];
   const err = (champ, code) => erreurs.push({ champ, code });
@@ -77,6 +77,7 @@ export function validerRemboursement(saisie, { client, depuis = null, motifRequi
   if (vide(s.date)) err('date', 'requis');
   else if (!estJour(s.date)) err('date', 'date_invalide');
   else if (depuis && s.date < depuis) err('date', 'date_verrouillee');
+  else if (today && s.date > today) err('date', 'date_future');      // l'argent sort le jour où il est rendu
   if (vide(s.caisse)) err('caisse', 'requis');
   else if (!CAISSES_REMBOURSEMENT.includes(s.caisse)) err('caisse', 'valeur_inconnue');
   if (vide(s.montantDzd)) err('montantDzd', 'requis');
@@ -95,7 +96,7 @@ export function validerRemboursement(saisie, { client, depuis = null, motifRequi
  * Validation d'une annulation (écriture inverse). `original` = le remboursement à corriger ; `toutes` = écritures connues
  * du client (pour refuser une 2ᵉ annulation). Motif OBLIGATOIRE.
  */
-export function validerAnnulation(saisie, { original, toutes = [], depuis = null } = {}) {
+export function validerAnnulation(saisie, { original, toutes = [], depuis = null, today = null } = {}) {
   const s = saisie !== null && typeof saisie === 'object' ? saisie : {};
   const erreurs = [];
   const err = (champ, code) => erreurs.push({ champ, code });
@@ -104,6 +105,7 @@ export function validerAnnulation(saisie, { original, toutes = [], depuis = null
   if (vide(s.date)) err('date', 'requis');
   else if (!estJour(s.date)) err('date', 'date_invalide');
   else if (depuis && s.date < depuis) err('date', 'date_verrouillee');
+  else if (today && s.date > today) err('date', 'date_future');
   else if (original && estJour(original.date) && s.date < original.date) err('date', 'date_invalide');
   if (vide(s.motif)) err('motif', 'motif_requis');
   else if (typeof s.motif !== 'string') err('motif', 'valeur_inconnue');

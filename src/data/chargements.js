@@ -361,10 +361,11 @@ export async function chargerCreancesFin(au, today) {
   const { clients } = await chargerClients();
   if (au >= today) return { clients, operations: [], ventes: [], encaissements: [], remboursements: [] };
   const apres = { where: [['date', '>', au]] };
-  const [operations, ventes, encaissements, remboursements] = await Promise.all([
+  const [operations, ventes, encaissements, remboursements, { lignesSo, lignesOuvertes }] = await Promise.all([
     repos.operations.list(apres), repos.ventes.list(apres), repos.encaissements.list(apres), repos.remboursements.list(apres),
+    chargerLignesOuvertes(),
   ]);
-  return { clients, operations, ventes, encaissements, remboursements };
+  return { clients, operations, ventes, encaissements, remboursements, lignesSo, lignesOuvertes };
 }
 
 export async function chargerPub() {

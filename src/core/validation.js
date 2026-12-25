@@ -60,10 +60,11 @@ function enumere(c, champ, v, liste, { requis = true, codeVide = 'requis' } = {}
   return true;
 }
 
-function jour(c, champ, v, depuis = null) {
+function jour(c, champ, v, depuis = null, today = null) {
   if (vide(v)) return c.err(champ, 'requis');
   if (!estJour(v)) return c.err(champ, 'date_invalide');
   if (depuis && v < depuis) c.err(champ, 'date_verrouillee');
+  else if (estJour(today) && v > today) c.err(champ, 'date_future'); // l'argent ne bouge pas avant le jour où il est reçu ou versé
 }
 
 function mois(c, champ, v) {
@@ -169,33 +170,34 @@ export function validerOperation(s, { today = null, now = null, depuis = null } 
   return c.resultat();
 }
 
-export function validerEncaissement(s, { depuis = null } = {}) {
+export function validerEncaissement(s, { depuis = null, today = null } = {}) {
   s = obj(s);
   const c = creer();
   if (vide(s.clientId)) c.err('clientId', 'requis');
-  jour(c, 'date', s.date, depuis);
+  jour(c, 'date', s.date, depuis, today);
   argentCaisse(c, '', s);
   texte(c, 'note', s.note, { max: 300 });
   pageIdFacultatif(c, s.pageId);                                                     // D45 : affectation à une page, facultative
   return c.resultat();
 }
 
-export function validerVente(s, { depuis = null } = {}) {
+export function validerVente(s, { depuis = null, today = null } = {}) {
   s = obj(s);
   const c = creer();
   if (vide(s.clientId)) c.err('clientId', 'requis');
-  jour(c, 'date', s.date, depuis);
+  jour(c, 'date', s.date, depuis, today);
   enumere(c, 'type', s.type, TYPES_VENTE);
   texte(c, 'libelle', s.libelle, { requis: true, max: 80 });
   montant(c, 'prixDzd', s.prixDzd, { min: 1 });
   paiement(c, s);
+  if (Number.isSafeInteger(s.prixDzd) && s.paiement?.montantDzd > s.prixDzd) c.err('paiement.montantDzd', 'trop_grand');
   return c.resultat();
 }
 
-export function validerDepense(s, { depuis = null, estAdmin = false } = {}) {
+export function validerDepense(s, { depuis = null, estAdmin = false, today = null } = {}) {
   s = obj(s);
   const c = creer();
-  jour(c, 'date', s.date, depuis);
+  jour(c, 'date', s.date, depuis, today);
   const catOk = enumere(c, 'categorie', s.categorie, CATEGORIES);
   const paie = catOk && CATEGORIES_PAIE.includes(s.categorie);
   if (paie && !estAdmin) c.err('categorie', 'refuse');
@@ -209,10 +211,10 @@ export function validerDepense(s, { depuis = null, estAdmin = false } = {}) {
   return c.resultat();
 }
 
-export function validerAchatUsd(s, { depuis = null } = {}) {
+export function validerAchatUsd(s, { depuis = null, today = null } = {}) {
   s = obj(s);
   const c = creer();
-  jour(c, 'date', s.date, depuis);
+  jour(c, 'date', s.date, depuis, today);
   montant(c, 'usdCents', s.usdCents, { min: 1, max: MAX_USD_CENTS });
   taux(c, 'taux', s.taux);
   enumere(c, 'caisseDzd', s.caisseDzd, CAISSES_DZD);
@@ -229,12 +231,12 @@ export function validerAchatUsd(s, { depuis = null } = {}) {
   return c.resultat();
 }
 
-export function validerMouvementCaisse(s, { depuis = null } = {}) {
+export function validerMouvementCaisse(s, { depuis = null, today = null } = {}) {
   s = obj(s);
   const c = creer();
   const typeOk = enumere(c, 'type', s.type, ['ajustement', 'transfert']);
   texte(c, 'motif', s.motif, { requis: true, max: 300 });
-  if (!vide(s.date) || depuis) jour(c, 'date', s.date, depuis);
+  if (!vide(s.date) || depuis) jour(c, 'date', s.date, depuis, today);
   if (!typeOk) return c.resultat();
 
   if (s.type === 'ajustement') {

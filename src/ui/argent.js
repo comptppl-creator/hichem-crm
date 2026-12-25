@@ -22,6 +22,7 @@
 // Textes : src/i18n/fr.argent.js / ar.argent.js (clés « argent. »).
 // =============================================================================
 import * as C from './composants.js';
+import { noteAffichable } from '../core/text.js';
 import { champClient } from './recherche-client.js';
 import { t, aCle, formatDate, formatHeure } from '../i18n/index.js';
 import { formatDzd, formatUsd, formatTaux, lireDzd, lireUsdCents, lireTaux, usdCentsVersDzd } from '../core/money.js';
@@ -214,7 +215,8 @@ async function lireDonnees(M, { admin, sous, reglages, moisCourant, moisResultat
   }
   if (sous === 'resultat') {
     const r = bornesMois(moisResultat);
-    taches.push(M.chargerPeriode(r.du, r.au).then((x) => { d.periode = x; }));
+    taches.push(Promise.all([M.chargerPeriode(r.du, r.au), M.repos.remboursements.list({ where: [['date', '>=', r.du], ['date', '<=', r.au]] })])
+      .then(([x, remboursements]) => { d.periode = { ...x, remboursements }; }));
     taches.push(M.repos.comptesPub.list().then((x) => { d.comptesPub = x; }, () => { d.comptesPub = []; }));
     // Lot 35 : créances à la fin du mois pour « Bénéfice avec dettes » ; illisible → on l'écrit sans bloquer l'écran.
     taches.push(M.chargerCreancesFin(r.au, today).then((x) => { d.creancesBase = x; }, () => { d.creancesBase = null; }));
@@ -294,7 +296,7 @@ function ongletRecus(R) {
     id: `enc-${e.id}`,
     titre: e.clientNom || t('commun.aucun'),
     detail: [formatDate(e.date), libCaisse(e.caisse), e.caisse === 'usdt' ? iso(formatUsd(e.montantUsdCents)) : null,
-      e.operationId ? t('argent.recus.avec_sponsoring') : null, e.note || null].filter(Boolean).join(' · '),
+      e.operationId ? t('argent.recus.avec_sponsoring') : null, noteAffichable(e.note) || null].filter(Boolean).join(' · '),
     badge: C.badge(formatDzd(e.montantDzd), 'bon'),
     action: R.admin ? { libelle: t('argent.annuler'), variante: 'discret', onClick: () => annulerEncaissement(R, e) } : null,
   });
@@ -327,7 +329,7 @@ function ongletMonEncaisse(R) {
       id: `enc-${e.id}`,
       titre: e.clientNom || t('commun.aucun'),
       detail: [formatDate(e.date), libCaisse(e.caisse), e.caisse === 'usdt' ? iso(formatUsd(e.montantUsdCents)) : null,
-        e.operationId ? t('argent.recus.avec_sponsoring') : null, e.note || null].filter(Boolean).join(' · '),
+        e.operationId ? t('argent.recus.avec_sponsoring') : null, noteAffichable(e.note) || null].filter(Boolean).join(' · '),
       badge: C.badge(formatDzd(e.montantDzd), 'bon') })) });
   const boutons = PERIODES_ENCAISSE.map((p) => C.bouton({ libelle: t(`argent.moi.periode.${p}`), variante: 'secondaire', plein: true,
     id: `mon-enc-periode-${p}`, onClick: () => { periode = p; maj(); } }));

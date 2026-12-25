@@ -219,3 +219,12 @@ test('creancesFinPeriode : mois en cours (aucun mouvement postérieur) = somme d
   creancesFinPeriode(entree, AU);
   assert.equal(JSON.stringify(entree), copie);
 });
+
+test('bénéfice encaissé : les avances rendues sur la période sont retirées, leur annulation les remet', () => {
+  const d = { encaissements: [{ date: '2026-11-10', montantDzd: 9000 }], remboursements: [
+    { date: '2026-11-11', type: 'remboursement', montantDzd: 2000 },
+    { date: '2026-11-12', type: 'remboursement', montantDzd: 500 },
+    { date: '2026-11-13', type: 'annulation', montantDzd: 500 },
+  ] };
+  assert.equal(beneficesEncaisseEtAvecDettes(d, '2026-11-01', '2026-11-30', 0).encaisseDzd, 7000);
+});

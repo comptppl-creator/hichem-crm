@@ -50,7 +50,7 @@ export default {
   'bp.recu_total': 'Somme reçue',
   'bp.recu_texte': 'Je soussigné(e) {nom} reconnais avoir reçu la somme indiquée ci-dessus.',
   'argent.livre.type.RMB': 'Avance rendue',
-  'rb.motif_equipe': 'Motif (obligatoire)',
+  'rb.motif_equipe': 'Motif',
   'rb.motif_equipe_aide': 'Dites pourquoi vous rendez cet argent (ex. : client parti, rendez-vous annulé). L’administrateur est prévenu.',
   'rb.avert_lecture': 'Les remboursements de ce client n’ont pas pu être lus : le solde, l’historique et les documents peuvent être faux. Rechargez la page avant de continuer.',
   'rb.service_rendus': 'Argent rendu aux clients aujourd’hui par vous : {total} ({n}). Il est déjà retiré de la caisse attendue.',

@@ -27,7 +27,7 @@ import { etatPassation } from '../core/services.js';
 import { rendusParCompte } from '../core/remboursements.js';
 import { indicateurs, performanceMembres } from '../core/operations.js';
 import { calculerPrimes, primeClassique, simulation, tachesParEmploye } from '../core/bonuses.js';
-import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance } from '../core/payroll.js';
+import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance, totalPaye } from '../core/payroll.js';
 import { donneesBulletin, donneesRecuPaie, paiementsEmploye } from '../core/bulletin-paie.js';
 import { validerReclamation } from '../core/validation.js';
 import { signalement } from './signalement.js';
@@ -303,6 +303,9 @@ function ligneRapport(s, ctx, d, recharger) {
     s.rendusClients?.nb > 0 ? t('rb.service_rendus_ligne', { n: s.rendusClients.nb, total: dzd(s.rendusClients.totalDzd) }) : null,
     aEcart ? t('equipe.service.ecart', { liquide: ecL === null ? '—' : dzd(ecL), baridimob: ecB === null ? '—' : dzd(ecB) }) : null,
     p.versMembre ? t(p.confirmeeLe ? 'equipe.service.passation_confirmee' : 'equipe.service.passation_attente', { membre: C.libelleExecutant(p.versMembre) }) : null,
+    s.compteRendu || null,
+    s.problemes || null,
+    p.notes || null,
   ].filter(Boolean);
   const peutConfirmer = p.versMembre && !p.confirmeeLe && s.uid !== ctx.session.uid
     && (ctx.session.membre === null || ctx.session.membre === p.versMembre);
@@ -775,6 +778,8 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
   }
   const fiches = employes.map((e) => ({ e, f: ficheDe(e, mois, lu, primes, ctx) })).filter((x) => x.f);
   const totaux = fiches.reduce((a, { f }) => ({ net: a.net + f.netDzd, paye: a.paye + f.payeDzd, reste: a.reste + f.resteDzd }), { net: 0, paye: 0, reste: 0 });
+  // Le reste d'avance non retenu n'est reporté que par une paie FIGÉE : sans elle, il serait perdu sans le dire.
+  const precAFiger = !figee && !lu.paieMoisPrec && lu.avancesSalaire.some((a) => a.actif === true && a.debut < mois);
   const entete = C.carte({
     id: 'paie-resume', titre: libelleMois(mois),
     ton: figee ? undefined : 'alerte',
@@ -785,6 +790,8 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
         ? C.bouton({ libelle: t('equipe.paie.rouvrir'), variante: 'secondaire', id: 'btn-rouvrir-paie', onClick: () => rouvrir(mois, d, ctx, recharger) })
         : C.bouton({ libelle: t('equipe.paie.figer'), variante: 'principal', id: 'btn-figer-paie', onClick: () => figer(mois, fiches.map((x) => x.f), d, ctx, recharger) }),
       figee ? null : C.el('p', { class: 'texte-discret', text: t('equipe.paie.figer_aide') }),
+      precAFiger ? C.el('p', { id: 'paie-prec-non-figee', attrs: { role: 'alert' } },
+        C.badge(t('equipe.paie.prec_non_figee', { mois: libelleMois(decalerMois(mois, -1)) }), 'alerte')) : null,
       utiliseEval && !figee ? C.el('p', { class: 'texte-discret', id: 'paie-source-eval',
         text: t(evalPaie ? 'equipe.paie.source_eval' : 'equipe.paie.source_eval_absente') }) : null,
     ],
@@ -900,8 +907,11 @@ async function payer(e, f, mois, d, ctx, recharger) {
     },
     enregistrer: async (v) => {
       const montantDzd = lireDzd(String(v.montantDzd));
-      if (avertissementPaiement(f, montantDzd, v.categorie) === 'depassement') {
-        if (!(await ctx.confirmer(t('equipe.paie.depassement', { net: dzd(f.netDzd), paye: dzd(f.payeDzd) }), { danger: true, ok: t('equipe.paie.payer') }))) throw Object.assign(new Error('annule'), { code: 'annule', details: {} });
+      // « Déjà payé » est RELU au moment de payer : un autre écran (ou appareil) a pu payer depuis l'ouverture.
+      const frais = await d.repos.depenses.list({ where: [['periode', '==', mois]] });
+      const paye = totalPaye(frais, e.id, mois);
+      if (avertissementPaiement({ ...f, payeDzd: paye }, montantDzd, v.categorie) === 'depassement') {
+        if (!(await ctx.confirmer(t('equipe.paie.depassement', { net: dzd(f.netDzd), paye: dzd(paye) }), { danger: true, ok: t('equipe.paie.payer') }))) throw Object.assign(new Error('annule'), { code: 'annule', details: {} });
       }
       await d.metier.payerSalaire({ employeId: e.id, periode: mois, categorie: v.categorie, montantDzd, caisse: v.caisse, date: v.date, libelle: `${t(`categorie.${v.categorie}`)} ${mois}` });
     },

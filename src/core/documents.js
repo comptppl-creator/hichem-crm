@@ -3,7 +3,7 @@
 import { entier } from './money.js';
 import { estJour } from './dates.js';
 import { historiqueClient } from './debts.js';
-import { lienWhatsApp } from './text.js';
+import { lienWhatsApp, noteAffichable } from './text.js';
 
 /** Empreinte stable (FNV-1a 32 bits) d'un texte → 4 caractères [0-9A-Z]. Même texte = même résultat, toujours. */
 export function codeCourt(texte) {
@@ -50,12 +50,15 @@ export function donneesRecu(type, id, { client, operations, ventes, encaissement
   const doc = (Array.isArray(sources[CLE_TYPE[type]]) ? sources[CLE_TYPE[type]] : []).find((x) => x && x.id === id);
   if (!doc || doc.clientId !== client.id) return null;
   const histo = historiqueClient(client, operations, ventes, encaissements, lignesOuvertes, remboursements);
-  const ligne = histo.find((l) => l.ref && l.ref.id === id && l.ref.col === CLE_TYPE[type]);
+  let ligne = histo.find((l) => l.ref && l.ref.id === id && l.ref.col === CLE_TYPE[type]);
+  // Saisie « avec paiement » : la dette et son paiement partagent date et instant ; le solde annoncé est celui
+  // d'après les deux, sinon la facture réclamait la somme déjà payée.
+  if (ligne && ligne.ts > 0) ligne = histo.filter((l) => l.date === ligne.date && l.ts === ligne.ts).at(-1);
   let lignes;
   let montantDzd;
   if (type === 'encaissement') {
     montantDzd = entier(doc.montantDzd);
-    lignes = [{ cle: 'paiement', libelle: doc.note || '', caisse: doc.caisse ?? null, montantDzd, montantUsdCents: entier(doc.montantUsdCents) }];
+    lignes = [{ cle: 'paiement', libelle: noteAffichable(doc.note), caisse: doc.caisse ?? null, montantDzd, montantUsdCents: entier(doc.montantUsdCents) }];
   } else if (type === 'vente') {
     montantDzd = entier(doc.prixDzd);
     lignes = [{ cle: 'vente', libelle: doc.libelle ?? '', sousType: doc.type ?? null, montantDzd }];

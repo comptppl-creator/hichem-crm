@@ -12,6 +12,7 @@ import { entier, usdCentsVersDzd } from './money.js';
 import { estJour, ajouterJours, joursEntre, msDe } from './dates.js';
 import { champCampagne } from './campagne-nom.js';
 import { champPageId } from './par-page.js';
+import { compteDansDette } from './debts.js';
 
 export const STATUTS = STATUTS_SPONSOR_OUVERT;
 export const VIVANTS = VIVANTS_SPONSOR_OUVERT;
@@ -229,6 +230,28 @@ export function recapCloture(sponsor, lignes, { depuis = null, verrou = null, to
 }
 
 export const idOperationRecap = (sponsorId) => `ope_${sponsorId}`;
+
+/**
+ * Mouvements de DETTE postérieurs à `au` (créances à la fin d'une période passée). Le récapitulatif d'un sponsor ouvert est daté du
+ * jour de sa clôture (souvent le mois suivant), mais sa dette est née jour par jour : on le remplace par les lignes du sponsor, datées
+ * par leur `jour`. Sans les lignes (`lignesSo` absent), il compte à `jourExecution` (fin du sponsor).
+ */
+export function dettesApres(operations, lignesSo, lignesOuvertes, au) {
+  const apres = (j) => estJour(j) && j > au;
+  const avecLignes = Array.isArray(lignesSo);
+  const ops = [];
+  const lignes = liste(lignesOuvertes).filter((l) => apres(l.jour));
+  for (const o of liste(operations)) {
+    if (!estRecapSponsorOuvert(o)) { if (apres(o.date)) ops.push(o); continue; }
+    if (!avecLignes) { if (apres(o.jourExecution ?? o.date)) ops.push(o); continue; }
+    if (!compteDansDette(o)) continue;
+    const id = o.id.slice('ope_'.length);
+    const siennes = liste(lignesSo).filter((l) => l.sponsorId === id && apres(l.jour));
+    if (siennes.reduce((s, l) => s + entier(l.dzd), 0) <= entier(o.prixDzd)) lignes.push(...siennes);
+    else lignes.push({ ...siennes[0], dzd: entier(o.prixDzd) });   // prix corrigé à la baisse par l'admin
+  }
+  return { operations: ops, lignes };
+}
 
 /** L'opération est-elle le récapitulatif d'un sponsor ouvert ? (id déterministe `ope_so_…`) */
 export function estRecapSponsorOuvert(op) {

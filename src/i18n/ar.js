@@ -62,6 +62,7 @@ export default {
   'commun.choisir': 'اختر…',
   'commun.chargement': 'جارٍ التحميل…',
   'commun.envoi': 'جارٍ الحفظ…',
+  'commun.attente_reseau': 'لم يُسجَّل بعد: أبقِ هذه الصفحة مفتوحة حتى يعود الإنترنت.',
   'commun.erreur_titre': 'حدث خطأ',
   'commun.formulaire_erreurs': 'صحّح الخانات المعلّمة بالأحمر.',
   'commun.voir_plus': 'عرض {n} إضافية',

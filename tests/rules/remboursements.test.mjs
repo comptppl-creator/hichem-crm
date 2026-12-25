@@ -2,7 +2,7 @@
 // plafond = avance, append-only, annulation par écriture inverse, assistante en lecture seule.
 import { test } from 'node:test';
 import {
-  env, ROLES, ROLE_UID, U, nid, seed, ok, ko, lire, creer as creerSeul, modifier, supprimer, sans, meta, maj, AVANT_VERROU, TODAY, db, getDocs, collection, doc,
+  env, ROLES, ROLE_UID, U, nid, seed, ok, ko, lire, jourDe, NOW, creer as creerSeul, modifier, supprimer, sans, meta, maj, AVANT_VERROU, TODAY, db, getDocs, collection, doc,
 } from './helpers.mjs';
 import { writeBatch, increment } from 'firebase/firestore';
 import * as F from './fabriques.mjs';
@@ -193,4 +193,10 @@ test('une annulation n\'a pas besoin d\'avance (l\'argent est revenu) mais exige
   await ok(creer(U.admin, `remboursements/${id}`, rmb(U.admin, c)));
   await seed(`clients/${c}`, F.client(U.admin, { soldeDzd: 0 })); // avance rendue en totalité
   await ok(creer(U.admin, `remboursements/ann_${id}`, annul(U.admin, c, id)));
+});
+
+test('date future refusée (admin comme équipe) : l\'argent ne sort pas d\'un jour à venir', async () => {
+  const c = await clientEnAvance(10000);
+  const demain = jourDe(NOW + 2 * 86_400_000);
+  await ko(creer(U.admin, P(), rmb(U.admin, c, { date: demain })));
 });

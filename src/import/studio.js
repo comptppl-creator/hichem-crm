@@ -7,7 +7,7 @@ import { MAX_DZD } from '../core/constants.js';
 import { arrondi } from '../core/money.js';
 import { normaliser } from '../core/text.js';
 import { minutesDe, STUDIO_DEFAUTS, DUREE_MIN, DUREE_MAX } from '../core/studio.js';
-import { nombre, jourValide, msValide, estObjet } from './nettoyer.js';
+import { nombre, jourValide, msValide, estObjet, caisseDepuisMoyen } from './nettoyer.js';
 
 /** Départ comptable par défaut (ARCHITECTURE §10.5 : nouveau départ des caisses). */
 export const DEPART_COMPTABLE_DEFAUT = '2027-01-01';
@@ -311,7 +311,6 @@ export function idsALire(plan) {
 // ---------------------------------------------------------------------------
 // Totaux d'argent : ancien CRM / nouveau CRM
 // ---------------------------------------------------------------------------
-const caisseDe = (c) => (c === 'baridimob' ? 'baridimob' : c === 'usdt' ? 'usdt' : 'liquide');
 
 /** Totaux lus dans la sauvegarde (après nettoyage) : rendez-vous non annulés, versements, restes. */
 export function totauxAnciens(base) {
@@ -324,7 +323,7 @@ export function totauxAnciens(base) {
       let verse = 0;
       for (const p of Array.isArray(r.payments) ? r.payments : []) {
         const m = arrondi(nombre(p.amount));
-        if (m > 0 && m <= MAX_DZD) { verse += m; t.parCaisse[caisseDe(p.account)] += m; }
+        if (m > 0 && m <= MAX_DZD) { verse += m; t.parCaisse[caisseDepuisMoyen(p.account)] += m; }
       }
       t.verseDzd += verse;
       if (annule) continue;
@@ -345,7 +344,7 @@ export function totauxNouveaux(plan) {
   const venStudio = new Set(argent.ventes ?? []);
   const parCaisse = { liquide: 0, baridimob: 0, usdt: 0 };
   let verseTotal = 0;
-  for (const e of col.encaissements ?? []) if (encStudio.has(e.id)) { parCaisse[caisseDe(e.caisse)] += e.montantDzd; verseTotal += e.montantDzd; }
+  for (const e of col.encaissements ?? []) if (encStudio.has(e.id)) { parCaisse[caisseDepuisMoyen(e.caisse)] += e.montantDzd; verseTotal += e.montantDzd; }
   const genre = (liste, estRdv) => {
     const t = { nb: liste.length, nbActifs: 0, prixDzd: 0, resteDzd: 0, nbNonSoldes: 0 };
     for (const d of liste) {
