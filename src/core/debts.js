@@ -299,7 +299,9 @@ export function historiqueClient(client, operations, ventes, encaissements, lign
       libelle: '', debitDzd: x.dzd, creditDzd: 0, du: x.du, au: x.au, n: x.n, nbEstimes: x.nbEstimes, usdCents: x.usdCents,
     });
   }
-  lignes.sort((a, b) => cmpTexte(a.date, b.date) || a.ts - b.ts || cmpTexte(a.ref.id, b.ref.id));
+  // Saisie « avec paiement » : la dette et son paiement ont la même date et le même instant → la dette d'abord,
+  // sinon le reçu annonçait une avance alors que le client doit encore.
+  lignes.sort((a, b) => cmpTexte(a.date, b.date) || a.ts - b.ts || (a.creditDzd > 0) - (b.creditDzd > 0) || cmpTexte(a.ref.id, b.ref.id));
 
   const ouv = entier(client.soldeOuvertureDzd);
   const r = [];
