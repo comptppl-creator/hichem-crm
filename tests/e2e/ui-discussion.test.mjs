@@ -111,6 +111,12 @@ describe('Demander à l\'assistante (navigateur + émulateurs)', { skip: SAUTER,
     await page.locator('#btn-envoyer-question').click();
     await page.getByText('Écrivez d’abord votre question.').waitFor();
 
+    // Un sponsor prolongé et en pause compte une seule fois, avec ses totaux
+    const pack = (await adminList('operations')).find((o) => o.libelle === 'Pack Été');
+    const { id: idPack, ...champsPack } = pack;
+    await adminSet(`operations/${idPack}`, { ...champsPack, suite: { jours: 3, dzd: 4500, pause: true } });
+    await adminSet(`operations/pro_${idPack}_x1`, { ...champsPack, dureeJours: 3, prixDzd: 4500 });
+
     // Question qui nomme le client
     await page.locator('#discu-question').fill('abc');
     assert.match(await page.locator('#discu-compteur').textContent(), /3.*500/);
@@ -128,6 +134,11 @@ describe('Demander à l\'assistante (navigateur + émulateurs)', { skip: SAUTER,
     assert.equal(c.clients[0].sponsors[0].libelle, 'Pack Été');
     assert.equal(c.compteurs.sponsorsActifs, 2);          // lancé + vérifié, pas terminé
     assert.equal(c.compteurs.sponsorsOuvertsActifs, 0);
+    const packs = c.clients[0].sponsors.filter((s) => s.libelle === 'Pack Été');
+    assert.equal(packs.length, 1, 'la prolongation n’est pas un sponsor de plus');
+    assert.equal(packs[0].statut, 'en pause');
+    assert.equal(packs[0].dureeJours, (champsPack.dureeJours ?? 0) + 3);
+    assert.equal(packs[0].prixDzd, (champsPack.prixDzd ?? 0) + 4500);
     assert.deepEqual(c.mesPaiements.map((p) => p.montantDzd), [4321]);
     assert.equal(c.societe, undefined);
     assert.equal(c.clients[0].telephone, '0555123456');   // le seul téléphone : celui du client nommé
