@@ -667,7 +667,7 @@ async function ecranPerformance(conteneur, ctx) {
           kv(t('equipe.perf.taches'), String(l.taches)),
           kv(t('equipe.perf.reclamations'), String(l.reclamations)))],
       }));
-      C.vider(zone).append(...cartes, ctx.estAdmin ? sectionTaches(lu, mois, d, ctx, charger) : null);
+      C.vider(zone).append(...cartes, ...(ctx.estAdmin ? [sectionTaches(lu, mois, d, ctx, charger)] : []));   // append(null) écrirait « null »
     } catch (e) {
       if (!vie.actif) return;
       C.vider(zone).append(C.erreurLisible(e, { reessayer: charger }));
