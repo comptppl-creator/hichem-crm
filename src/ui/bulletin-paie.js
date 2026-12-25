@@ -76,7 +76,7 @@ export function ouvrirRecuPaie(ctx, r) {
     tableau([t('doc.col_designation'), t('doc.col_montant')],
       [[[t(`categorie.${r.categorie}`), r.caisse ? t(`caisse.${r.caisse}`) : null, r.note || null].filter(Boolean).join(' — '), montant(r.montantDzd)]], { classeNum: [1] }),
     C.el('div', { class: 'document-total fort', id: 'document-montant' }, C.el('span', { text: t('bp.recu_total') }), C.el('span', { text: montant(r.montantDzd) })),
-    lettres ? C.el('p', { class: 'document-lettres', id: 'document-lettres', text: t('bp.lettres', { texte: lettres }) }) : null,
+    lettres ? C.el('p', { class: 'document-lettres', id: 'document-lettres', text: t('bp.recu_lettres', { texte: lettres }) }) : null,
     C.el('p', { class: 'document-note', text: t('bp.recu_texte', { nom: r.employe.nom }) }),
     signatures(),
     C.el('p', { class: 'document-pied', text: t('bp.confidentiel') }));

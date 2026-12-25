@@ -1,5 +1,5 @@
 // Recherche de clients par nom (champ « tape le nom » des formulaires). Logique pure.
-import { normaliser, chiffres } from './text.js';
+import { normaliser, chiffres, numeroCherche } from './text.js';
 import { tranche, TAILLE_COMBO } from './pagination.js';
 import { texteRechercheSponsor } from './campagne-nom.js';
 
@@ -15,7 +15,7 @@ export function filtrerParNom(clients, requete) {
     if (!c) return false;
     const texte = `${normaliser(c.nomRecherche ?? c.nom)} ${normaliser(c.instagram)} ${normaliser(c.tel)} ${normaliser(Array.isArray(c.autresNoms) ? c.autresNoms.join(' ') : '')}`;
     const nums = chiffres(c.tel);
-    return mots.every((m) => texte.includes(m) || (/^\d+$/.test(m) && nums.includes(m)));
+    return mots.every((m) => texte.includes(m) || (/^\+?\d+$/.test(m) && numeroCherche(m).length > 0 && nums.includes(numeroCherche(m))));
   });
 }
 

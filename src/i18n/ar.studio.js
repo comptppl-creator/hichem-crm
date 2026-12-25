@@ -124,6 +124,15 @@ export default {
   // -------------------------------------------------------------------------
   // جسر موقع الحجز (§39)
   // -------------------------------------------------------------------------
+  'site.annulee.a_rembourser': 'عربون يجب إرجاعه {montant}',
+  'site.annulee.remboursee': 'عربون مُرجع {montant}',
+  'site.notif.titre': 'جديد على موقع الاستوديو',
+  'site.notif.demande': 'طلب جديد',
+  'site.notif.acompte': 'وصل عربون {montant}',
+  'site.notif.annulation': 'إلغاء',
+  'site.notif.autres': 'و {n} أخرى',
+  'site.notif.voir': 'عرض المواعيد',
+  'site.notif.vu': 'تم الاطلاع',
   'site.etiquette': 'الموقع',
   'site.demande': 'طلب {code}',
   'site.client_inconnu': 'عميل الموقع',

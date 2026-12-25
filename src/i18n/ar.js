@@ -237,7 +237,7 @@ export default {
   'erreur.transition_interdite': 'هذا التغيير غير ممكن الآن.',
   'erreur.date_execution_requise': 'حدد تاريخ وساعة الإطلاق.',
   'erreur.date_future': 'هذا التاريخ في المستقبل.',
-  'erreur.date_verrouillee': 'هذا التاريخ قبل آخر جرد للصناديق.',
+  'erreur.date_verrouillee': 'تاريخ مقفل: إما قبل آخر جرد للصناديق، أو داخل شهر مغلق.',
   'erreur.taux_invalide': 'سعر صرف مستحيل.',
   'erreur.client_introuvable': 'الزبون غير موجود.',
   'erreur.operation_introuvable': 'السبونسور غير موجود.',

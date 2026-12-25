@@ -118,6 +118,11 @@ export function formatDzd(dzd) {
   return `${signe}${grouper(Math.abs(n))}${NBSP}DA`;
 }
 
+/** Mouvement d'un solde : un seul signe, « +… » ou « −… » (jamais « −-… » sur une écriture négative). */
+export function formatVariationDzd(dzd) {
+  return dzd < 0 ? `−${formatDzd(-dzd)}` : `+${formatDzd(dzd)}`;
+}
+
 export function formatUsd(cents) {
   const n = Number.isFinite(cents) ? arrondi(cents) : 0;
   const signe = n < 0 ? '-' : '';
