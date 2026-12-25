@@ -213,7 +213,7 @@ export async function afficher(conteneur, ctx) {
     const passe = r.statut === 'confirme' && r.date < today;
     return C.ligneCliquable({
       id: `rdv-${r.id}`,
-      titre: `${formatDate(r.date)} · ${r.heure}–${fin} · ${r.clientNom}`,
+      titre: `${formatDate(r.date)} · ${C.isoler(`${r.heure}–${fin}`)} · ${r.clientNom}`,
       detail: [r.type || null, r.statut === 'annule' ? null : textePaiement(r)].filter(Boolean).join(' · '),
       ton: r.statut === 'annule' ? undefined : etatPaiement(r).resteDzd > 0 ? 'alerte' : undefined,
       badge: C.badge(passe ? t('studio.a_cloturer') : t(`studio.statut_rdv.${r.statut}`), passe ? 'alerte' : tons[r.statut]),
