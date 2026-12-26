@@ -95,7 +95,27 @@ export async function afficher(conteneur, ctx) {
 
   // Numéro du chargement en cours : une réponse tardive d'un chargement précédent est ignorée.
   let tour = 0;
-  const charger = async () => {
+  /**
+   * Après une saisie (`maj`) : on ne relit que la fiche (1 lecture) et les listes qui ont changé ; le reste vient de la mémoire.
+   * Renvoie null s'il faut tout relire : fiche fusionnée, avertissement de lecture, ou solde du serveur différent de celui
+   * attendu (quelqu'un d'autre a écrit entre-temps).
+   */
+  const rafraichir = async ({ listes = [], ecart = 0 }) => {
+    const avant = d;
+    if (!avant?.client || avant.sources?.length || avant.avertLecture) return null;
+    const flux = { ...avant.flux };
+    for (const col of listes) flux[col] = ch.fluxClientFusion(col, id, []);
+    const [client] = await Promise.all([ch.chargerClientFiche(id), ...listes.map((col) => flux[col].tete().catch(() => null))]);
+    if (!client || entier(client.soldeDzd) !== entier(avant.client.soldeDzd) + ecart || client.fusionneDans !== avant.client.fusionneDans) return null;
+    for (const col of Object.keys(flux)) if (!listes.includes(col)) flux[col].rembobiner();
+    return { ...avant, client, flux };
+  };
+  const paginer = async (n) => {
+    n.paginateur = creerPaginateur({ flux: [n.flux.operations, n.flux.ventes, n.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(n)))], comparer: comparerRecentsDabord });
+    await n.paginateur.suivante();
+    if (n.paginateur.erreur) throw n.paginateur.erreur;
+  };
+  const charger = async (maj = null) => {
     if (!actif) return;
     const ce = ++tour;
     // Après une saisie : le titre et le nom du client restent, la hauteur aussi (la page ne saute pas) ; les anciens
@@ -106,6 +126,16 @@ export async function afficher(conteneur, ctx) {
       const [chargements, m] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
       metier = m;
       ch = chargements;
+      const partiel = maj ? await rafraichir(maj) : null;
+      if (partiel) {
+        await paginer(partiel);
+        if (!actif || ce !== tour) return;
+        d = partiel;
+        tout = null;
+        monter();
+        conteneur.style.minHeight = '';
+        return;
+      }
       // Toutes les lectures partent EN MÊME TEMPS (avant : l'une après l'autre, plusieurs secondes sur un réseau mobile).
       const fluxDe = (ids) => Object.fromEntries(['operations', 'ventes', 'encaissements'].map((col) => [col, ch.fluxClientFusion(col, id, ids)]));
       const amorcer = (f) => Promise.all(Object.values(f).map((x) => x.tete().catch(() => null)));
@@ -129,9 +159,7 @@ export async function afficher(conteneur, ctx) {
           const autres = await Promise.all(n.sourcesIds.map(rendues));
           n.remboursements = rattacher([propres, ...autres].flat(), new Map(n.sourcesIds.map((x) => [x, id])));
         } catch { n.remboursements = []; n.avertLecture = true; }
-        n.paginateur = creerPaginateur({ flux: [n.flux.operations, n.flux.ventes, n.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(n)))], comparer: comparerRecentsDabord });
-        await n.paginateur.suivante();
-        if (n.paginateur.erreur) throw n.paginateur.erreur;
+        await paginer(n);
       }
       if (!actif || ce !== tour) return;
       d = n;
@@ -140,7 +168,7 @@ export async function afficher(conteneur, ctx) {
       conteneur.style.minHeight = '';
     } catch (e) {
       if (!actif || ce !== tour) return;
-      C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.erreurLisible(e, { reessayer: charger }));
+      C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.erreurLisible(e, { reessayer: () => charger() }));
     }
   };
 
@@ -164,7 +192,7 @@ export async function afficher(conteneur, ctx) {
   const lus = (col) => (d.flux?.[col]?.lus ?? []);
   const toutLu = () => !!d.flux && Object.values(d.flux).every((f) => f.fini);
 
-  const apres = async (message) => { if (message) ctx.toast(message, 'succes'); await charger(); };
+  const apres = async (message, maj = null) => { if (message) ctx.toast(message, 'succes'); await charger(maj); };
   const erreur = (e) => ctx.toast(C.messageErreur(e), 'erreur');
 
   // ---------------------------------------------------------------------------
@@ -184,6 +212,7 @@ export async function afficher(conteneur, ctx) {
         onClick: () => { g.montant.ecrire(String(solde)); g.montant.erreur(null); } })
       : null;
     let resultat = null;
+    let paye = 0;
     const ok = await modaleSaisie({
       titre: t('fiche.enc_titre', { client: client.nom }), ok: t('fiche.enc_ok_bouton'),
       champs: [...g.champs, ...(pagePaiement ? [pagePaiement] : []), note],
@@ -208,13 +237,14 @@ export async function afficher(conteneur, ctx) {
           clientId: client.id, caisse: p.caisse, montantDzd: p.montantDzd, montantUsdCents: p.caisse === 'usdt' ? p.montantUsdCents : 0, note: v.note ?? '',
           pageId: v.page ?? '',
         });
+        paye = p.montantDzd;
         const reste = solde - p.montantDzd;
         resultat = reste > 0 ? t('fiche.enc_resultat_partiel', { reste: montant(reste) })
           : reste === 0 ? t('fiche.enc_resultat_total') : t('fiche.enc_resultat_avance', { avance: montant(-reste) });
         return true;
       },
     });
-    if (ok === true) { feter(ctx, { type: 'tache', cle: `encaissement:${client.id}:${Date.now()}` }); await apres(resultat); }
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `encaissement:${client.id}:${Date.now()}` }); await apres(resultat, { listes: ['encaissements'], ecart: -paye }); }
   }
 
   // ---------------------------------------------------------------------------
@@ -241,6 +271,7 @@ export async function afficher(conteneur, ctx) {
       const m = v.mode ?? 'aucun';
       return { clientId: client.id, date: ctx.today(), type: v.type, libelle: v.libelle, prixDzd: saisieDzd(v.prix), paiement: m === 'aucun' ? undefined : g.lire() };
     };
+    let maj = null;
     const ok = await modaleSaisie({
       titre: t('fiche.vente_titre', { client: client.nom }), champs: [type, libelle, prix, mode, ...g.champs],
       valider: (v) => {
@@ -251,12 +282,13 @@ export async function afficher(conteneur, ctx) {
       onValider: async (v) => {
         const s = saisieVente(v);
         const { paiement, ...vente } = s;
+        maj = { listes: paiement ? ['ventes', 'encaissements'] : ['ventes'], ecart: vente.prixDzd - (paiement?.montantDzd ?? 0) };
         await metier.enregistrerVente({ clientId: vente.clientId, type: vente.type, libelle: vente.libelle, prixDzd: vente.prixDzd },
           { paiement: paiement ?? null });
         if (vente.type === 'studio' && !client.studio) { try { await metier.modifierClient(client.id, { studio: true }); } catch { /* le marquage studio est facultatif */ } }
       },
     });
-    if (ok === true) { feter(ctx, { type: 'tache', cle: `vente:${client.id}:${Date.now()}` }); await apres(t('fiche.vente_ok')); }
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `vente:${client.id}:${Date.now()}` }); await apres(t('fiche.vente_ok'), maj); }
   }
 
   // ---------------------------------------------------------------------------
@@ -286,7 +318,7 @@ export async function afficher(conteneur, ctx) {
         });
       },
     });
-    if (ok === true) await apres(t('commun.enregistre'));
+    if (ok === true) await apres(t('commun.enregistre'), {});
   }
 
   // ---------------------------------------------------------------------------
@@ -310,12 +342,12 @@ export async function afficher(conteneur, ctx) {
       },
       onValider: async (v) => { await metier.modifierClient(c.id, { promesse: { date: v.date, montantDzd: saisieDzd(v.montant) } }); },
     });
-    if (ok === true) await apres(t('fiche.promesse_ok'));
+    if (ok === true) await apres(t('fiche.promesse_ok'), {});
   }
 
   async function effacerPromesse() {
     if (!(await ctx.confirmer(t('fiche.promesse_effacer_confirmer'), { titre: t('fiche.promesse_effacer'), ok: t('fiche.promesse_effacer') }))) return;
-    try { await metier.modifierClient(d.client.id, { promesse: null }); await apres(t('commun.enregistre')); } catch (e) { erreur(e); }
+    try { await metier.modifierClient(d.client.id, { promesse: null }); await apres(t('commun.enregistre'), {}); } catch (e) { erreur(e); }
   }
 
   // ---------------------------------------------------------------------------
@@ -326,7 +358,7 @@ export async function afficher(conteneur, ctx) {
       t('fiche.annuler_enc_confirmer', { montant: montant(enc.montantDzd), date: formatDate(enc.date), caisse: t(`caisse.${enc.caisse}`) }),
       { titre: t('fiche.annuler_enc'), ok: t('fiche.annuler_enc'), danger: true });
     if (!oui) return;
-    try { await metier.supprimerEncaissement(enc.id); await apres(t('fiche.annuler_enc_ok')); } catch (e) { erreur(e); }
+    try { await metier.supprimerEncaissement(enc.id); await apres(t('fiche.annuler_enc_ok'), { listes: ['encaissements'], ecart: entier(enc.montantDzd) }); } catch (e) { erreur(e); }
   }
 
   async function annulerVente(v) {
@@ -870,7 +902,7 @@ export async function afficher(conteneur, ctx) {
       C.boutonsContact(client, { id: 'fiche-contacts' }),
       C.el('div', { class: 'actions-grille' },
         solde > 0 ? C.bouton({ libelle: t('bouton.relancer'), variante: 'secondaire', plein: true, id: 'btn-relancer',
-          onClick: async () => { if (await relancerClient(ctx, client, metier)) await charger(); } }) : null,
+          onClick: async () => { if (await relancerClient(ctx, client, metier)) await charger({}); } }) : null,
         C.bouton({ libelle: t('fiche.promesse_bouton'), variante: 'secondaire', plein: true, id: 'btn-promesse', onClick: promesse }),
         C.bouton({ libelle: t('fiche.vente_bouton'), variante: 'secondaire', plein: true, id: 'btn-vente', onClick: vendre }),
         C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier }),

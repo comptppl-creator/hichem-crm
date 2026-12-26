@@ -270,6 +270,9 @@ export async function chargerDernierSponsor(clientId) {
  * ventes, encaissements et réclamations se lisent par pages avec fluxClient (7 à la fois, curseur).
  * `chargerFicheClient` (tout lire) reste pour les actions explicites : reçu, relevé, formulaires.
  */
+/** La fiche seule (1 lecture) : mise à jour après une saisie sans tout relire. */
+export const chargerClientFiche = (clientId) => repos.clients.get(clientId);
+
 export async function chargerEnteteFiche(clientId) {
   const [client, ouverts, comptesPub] = await Promise.all([repos.clients.get(clientId), chargerLignesOuvertes(clientId), chargerComptesPub()]);
   return { client, comptesPub, ...ouverts };
