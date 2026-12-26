@@ -2446,7 +2446,10 @@ service cloud.firestore {
     function cloturePriveValide(m, d) {
       let tous = ['mois', 'paieDzd', 'depensesDzd', 'resultatDzd', 'liquideDzd', 'baridimobDzd', 'usdtCents', 'source',
                   'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
-      return d.keys().hasOnly(tous) && d.keys().hasAll(tous) && d.mois == m && d.source == 'app' && metaCreation()
+      // « comptage » (facultatif) : les caisses figées sont les montants comptés au nouveau départ du 1er jour du mois suivant.
+      return d.keys().hasOnly(tous.concat(['comptage'])) && d.keys().hasAll(tous) && d.mois == m && d.source == 'app' && metaCreation()
+          && (!('comptage' in d) || (d.comptage == true
+              && getAfter(cheminSettings()).data.caisses.depuis == getAfter(cheminCloture(m)).data.ouvertDepuis))
           && entierSigne(d.paieDzd) && entierSigne(d.depensesDzd) && entierSigne(d.resultatDzd)
           && entierSigne(d.liquideDzd) && entierSigne(d.baridimobDzd) && entierSigne(d.usdtCents)
           && !exists(cheminCloture(m)) && existsAfter(cheminCloture(m));
