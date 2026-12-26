@@ -13,6 +13,7 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
+import { jourDe } from '../core/dates.js';
 import { formatDzd } from '../core/money.js';
 import { lienWhatsApp } from '../core/text.js';
 import { etatPaiement, erreurVersement, heureDeMinutes } from '../core/studio.js';
@@ -77,7 +78,14 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
   // Planning et conflits
   // -------------------------------------------------------------------------
   const lignes = () => lignesPlanning(snap().commandes, snap().liaisons, ctx.now());
-  const annulees = () => lignesAnnulees(snap().commandes);
+  const annulees = () => {
+    const masquees = snap().masquees;
+    return lignesAnnulees(snap().commandes).filter((l) => !masquees?.has(l.orderId));
+  };
+  async function supprimerAlerte(orderId) {
+    try { await site.masquerAnnulation(orderId); ctx.toast(t('site.annulee.supprimee'), 'succes'); }
+    catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+  }
   const conflit = (saisie, reglagesStudio) => conflitSite(saisie, lignes(), reglagesStudio);
   const nonVerifie = () => reglages().complete && snap().etat !== 'actif';
 
@@ -92,16 +100,25 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
     return r.expire ? C.badge(t('site.statut.delai'), 'danger') : C.badge(t('site.statut.attente'), 'alerte');
   };
 
+  // Annulée : « à rembourser » jusqu'à ce qu'un compte ait cliqué « Remboursé » dans les Alertes.
+  function texteAcompteAnnule(r) {
+    const f = snap().rembourses.get(r.orderId);
+    if (f && f.mode !== 'sans_ecriture') return t('site.annulee.rembourse_le', { montant: C.isoler(formatDzd(f.montantDzd)), date: formatDate(jourDe(f.le)) });
+    if (f) return t('site.annulee.alerte_fermee');
+    return r.acompteDzd > 0 ? t(r.remboursee ? 'site.annulee.remboursee' : 'site.annulee.a_rembourser', { montant: C.isoler(formatDzd(r.acompteDzd)) }) : null;
+  }
+
   function ligneSite(r) {
     if (r.statut === 'annule') {
       return C.ligneCliquable({
         id: `rdv-${r.id}`,
         titre: `${t('site.etiquette')} · ${formatDate(r.date)} · ${C.isoler(`${r.heure}–${heureDeMinutes(r.fin)}`)} · ${r.clientNom}`,
         detail: [r.type || null, t('site.demande', { code: r.code }),
-          r.acompteDzd > 0 ? t(r.remboursee ? 'site.annulee.remboursee' : 'site.annulee.a_rembourser', { montant: C.isoler(formatDzd(r.acompteDzd)) }) : null].filter(Boolean).join(' · '),
-        ton: r.acompteDzd > 0 && !r.remboursee ? 'danger' : undefined,
+          texteAcompteAnnule(r)].filter(Boolean).join(' · '),
+        ton: r.acompteDzd > 0 && !r.remboursee && !snap().rembourses.has(r.orderId) ? 'danger' : undefined,
         badge: C.badge(t('site.statut_commande.cancelled'), 'neutre'),
         onClick: () => actionsCommande(commande(r.orderId)),
+        action: { libelle: t('site.annulee.supprimer'), onClick: () => supprimerAlerte(r.orderId) },
       });
     }
     return C.ligneCliquable({

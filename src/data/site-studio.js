@@ -9,9 +9,17 @@
 // Interface injectable (tests : Firebase est inaccessible) : avant le démarrage de l'application,
 //   globalThis.__HICHEM_SITE__ = { creer(config) → fournisseur }   (voir site-firebase.js pour l'interface du fournisseur).
 // =============================================================================
-import { reglagesSite, configFirebaseSite, commandeDepuis, alertesSite, resteSite } from '../core/pont-site.js';
+import {
+  reglagesSite, configFirebaseSite, commandeDepuis, alertesSite, resteSite, alerteArgentAnnulation, remboursementDejaSaisi,
+  idRemboursementSite, jourOuvert, jourAcompte,
+} from '../core/pont-site.js';
+import { jourDe } from '../core/dates.js';
+import * as R from './site-rembourses.js';
+import * as Me from './metier.js';
 import { creerFournisseurFirebase } from './site-firebase.js';
 import * as L from './site-liaison.js';
+import * as M from './site-masquees.js';
+import { sessionCourante } from './session.js';
 
 const abonnes = new Set();
 let fournisseur = null;
@@ -22,6 +30,12 @@ let depuis = null;
 let etat = { etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map(), ecriture: '' };
 let enCours = null;
 let encore = false;
+// Annulations supprimées par CE compte : null tant que la liste n'est pas lue.
+let masquees = null;
+let arretMasquees = null;
+// Alertes d'argent fermées par « Remboursé » (pour tout le monde).
+let rembourses = new Map();
+let arretRembourses = null;
 
 const maintenant = () => Date.now();
 const emettre = (patch = {}) => {
@@ -30,7 +44,7 @@ const emettre = (patch = {}) => {
 };
 
 /** Copie de l'état courant (lecture synchrone pour les écrans). */
-export function instantane() { return { ...etat, config: { ...cfg } }; }
+export function instantane() { return { ...etat, masquees, rembourses, config: { ...cfg } }; }
 export function surChangement(cb) { abonnes.add(cb); return () => abonnes.delete(cb); }
 export const estConfigure = () => cfg.complete;
 
@@ -41,7 +55,15 @@ function creerFournisseur(config) {
 
 /** Alertes automatiques du site (clés stables) à partir de l'état courant. */
 export function alertesDuSite({ now, today, estAdmin }) {
-  return alertesSite({ commandes: etat.commandes, liaisons: etat.liaisons, etat: etat.etat, now, today, estAdmin, depuis });
+  return alertesSite({ commandes: etat.commandes, liaisons: etat.liaisons, etat: etat.etat, now, today, estAdmin, depuis })
+    // « Supprimer l'alerte » (par compte) ne masque jamais l'argent ; « Remboursé » (pour tous) ferme l'alerte d'argent.
+    .filter((a) => !(a.type === 'site_annulee' && masquees?.has(a.refId))
+      && !(rembourses.has(a.refId) && remboursable(a.type, a.refId)));
+}
+
+/** Cette alerte porte-t-elle le bouton « Remboursé » ? */
+export function remboursable(type, orderId) {
+  return alerteArgentAnnulation(type, commande(orderId), etat.liaisons.get(orderId) ?? null);
 }
 
 /** Démarre, redémarre ou arrête le pont selon les réglages (idempotent : même configuration = rien ne change). */
@@ -55,6 +77,9 @@ export async function configurer(reglages) {
   signature = sig;
   if (!sig) { emettre({ etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map() }); return; }
   emettre({ etat: 'chargement', email: '', erreur: '', commandes: [], liaisons: new Map() });
+  const uid = sessionCourante()?.uid;
+  if (uid) arretMasquees = M.ecouter(uid, (ids) => { masquees = ids; emettre({}); });
+  arretRembourses = R.ecouter((m) => { rembourses = m; emettre({}); });
   fournisseur = creerFournisseur(configFirebaseSite(nouveau));
   arret = fournisseur.ecouter((s) => surFournisseur(s));
 }
@@ -62,6 +87,8 @@ export async function configurer(reglages) {
 export async function arreter() {
   const f = fournisseur; const a = arret;
   fournisseur = null; arret = null; signature = '';
+  arretMasquees?.(); arretMasquees = null; masquees = null;
+  arretRembourses?.(); arretRembourses = null; rembourses = new Map();
   if (typeof a === 'function') { try { a(); } catch { /* ignoré */ } }
   if (f && typeof f.arreter === 'function') { try { await f.arreter(); } catch { /* ignoré */ } }
   emettre({ etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map() });
@@ -104,7 +131,74 @@ export function reconcilier() {
   return enCours;
 }
 
+/** « Supprimer l'alerte » : masque une annulation pour ce compte seulement. */
+export async function masquerAnnulation(orderId) {
+  const uid = sessionCourante()?.uid;
+  if (uid) await M.masquer(uid, orderId);
+}
+
 const commande = (id) => etat.commandes.find((c) => c.id === id) ?? null;
+
+/**
+ * « Remboursé » : ce qu'il faut demander avant de confirmer (rien n'est écrit ici). `cas` :
+ *  'ferme' (déjà fait par un compte) · 'deja' (remboursement déjà saisi) · 'choisir_client' · 'rembourser' · 'rien'.
+ */
+export async function preparerRemboursement(orderId, { clientId = null } = {}) {
+  const c = commande(orderId);
+  if (!c || c.statut !== 'cancelled') return null;
+  if (await R.lire(orderId)) return { cas: 'ferme' };
+  const now = maintenant();
+  const lu = await L.lireAcompte(c);
+  let cid = lu.acompte?.clientId ?? clientId;
+  if (!lu.acompte) {
+    if (lu.annule) return { cas: 'rien', raison: 'acompte_annule', commande: c };
+    if (lu.departCaisses && jourAcompte(c, now) < lu.departCaisses) return { cas: 'rien', raison: 'ancienne', commande: c };
+    if (c.acompteDzd <= 0) return { cas: 'rien', raison: 'sans_acompte', commande: c };
+    if (!cid) {
+      const trouves = await L.clientsDuTelephone(c);
+      if (trouves.length === 1) cid = trouves[0].id;
+      else return { cas: 'choisir_client', commande: c, possibles: trouves };
+    }
+  }
+  const s = await Me.soldeRecalcule(cid);
+  if (!s) return { cas: 'choisir_client', commande: c, possibles: await L.clientsDuTelephone(c) };
+  const pris = await R.remboursementsPris();
+  const acompte = lu.acompte?.montantDzd ?? c.acompteDzd;
+  const fait = remboursementDejaSaisi(s.remboursements, { ...c, acompteDzd: acompte }, { pris });
+  // Avance après enregistrement de l'acompte, s'il manque encore.
+  const avance = Math.max(0, -(s.solde - (lu.acompte ? 0 : c.acompteDzd)));
+  const montantMax = Math.min(avance, acompte);
+  const base = { commande: c, client: s.client, montantMax, caisse: cfg.caisseAcompte,
+    dateAcompte: lu.acompte ? null : jourOuvert(jourAcompte(c, now), lu.ouvert) };
+  if (fait) return { ...base, cas: 'deja', remboursement: fait };
+  if (montantMax < 1) return { ...base, cas: 'rien', raison: 'sans_avance' };
+  return { ...base, cas: 'rembourser' };
+}
+
+/** Confirmation : enregistre l'acompte s'il manque, puis « Rendre l'avance » + fermeture, en une transaction. */
+export async function rembourser(orderId, { clientId, montantDzd, caisse, motif }) {
+  const c = commande(orderId);
+  if (!c) return null;
+  if (await R.lire(orderId)) return { fait: false };
+  const now = maintenant();
+  const lu = await L.lireAcompte(c);
+  if (!lu.acompte) await L.enregistrerAcompte(c, clientId, { caisse: cfg.caisseAcompte, now });
+  const id = idRemboursementSite(orderId);
+  await Me.enregistrerRemboursement({ id, clientId: lu.acompte?.clientId ?? clientId, caisse, montantDzd, date: jourDe(now), motif, siteCommande: orderId });
+  const fiche = await R.lire(orderId);
+  await reconcilier();
+  return { fait: !!fiche && fiche.remboursementId === id && fiche.montantDzd === montantDzd && fiche.caisse === caisse, fiche };
+}
+
+/** Ferme l'alerte sans écriture de caisse (`remboursement` : celui déjà saisi, sinon rien n'est à écrire). */
+export async function fermerSansEcriture(orderId, { remboursement = null, clientId = null } = {}) {
+  return Me.fermerAlerteSite(remboursement
+    ? { commande: orderId, mode: 'deja', montantDzd: remboursement.montantDzd, caisse: remboursement.caisse, clientId: remboursement.clientId, remboursementId: remboursement.id }
+    : { commande: orderId, mode: 'sans_ecriture', clientId });
+}
+
+/** Choix « créer la fiche » depuis la fenêtre « Remboursé ». */
+export const creerClient = (orderId) => L.creerClientDuSite(commande(orderId));
 
 /** Clients du CRM correspondant au téléphone de la commande (choix humain si 0 ou plusieurs). */
 export async function clientsPossibles(orderId) {

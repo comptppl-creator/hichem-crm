@@ -1,7 +1,7 @@
 // Sauvegarde de contrôle complète (lot 3, docs/sauvegarde-restauration.md). Pur.
 
 /** Jamais sauvegardées : `badges` n'est lisible que par son titulaire (§58), l'admin ne peut pas la lire. */
-export const COLLECTIONS_HORS_SAUVEGARDE = ['badges'];
+export const COLLECTIONS_HORS_SAUVEGARDE = ['badges', 'siteMasquees', 'siteRembourses'];
 
 /** TOUTES les autres collections de firestore.rules (un test unitaire vérifie la concordance). */
 export const COLLECTIONS_SAUVEGARDE = [

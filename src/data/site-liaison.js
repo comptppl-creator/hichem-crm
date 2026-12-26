@@ -77,6 +77,19 @@ async function lireReglagesDocument() {
   return snap.exists() ? snap.data() : null;
 }
 
+/** Ce que le CRM sait de l'acompte d'UNE commande, même ancienne : encaissement, annulation à la main, départ des caisses. */
+export async function lireAcompte(c) {
+  const [snap, reglages] = await Promise.all([S.getDoc(S.doc(db, 'encaissements', idEncaissementAcompte(c.id))), lireReglagesDocument()]);
+  return { acompte: snap.exists() ? snap.data() : null, annule: reglages?.siteAnnules?.[c.id]?.acompte ?? null,
+    departCaisses: reglages?.caisses?.depuis ?? null, ouvert: depuisEcriture(reglages) };
+}
+
+/** Enregistre l'acompte d'une commande annulée, juste avant de le rembourser (id déterministe : jamais deux fois). */
+export async function enregistrerAcompte(c, clientId, { caisse, now }) {
+  const ouvert = depuisEcriture(await lireReglagesDocument());
+  await ecrireAcompte(c, clientId, { caisse, ouvert, now });
+}
+
 /** Clients du CRM dont le téléphone correspond (lecture par `telKey ==`, un seul index automatique). */
 export async function clientsDuTelephone(commande) {
   const k = commande.client.cle;
