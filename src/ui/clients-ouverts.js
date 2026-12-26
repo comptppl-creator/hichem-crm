@@ -26,13 +26,13 @@ import { feter } from './fete.js';
  * Carte résultat d'un sponsor ouvert (lot 22) : état (En cours / N jours restants / Terminé), budget du jour,
  * jours de diffusion, jours à confirmer ; toute la carte mène à l'écran du sponsor. Fiche client et « Ouverts ».
  */
-export function carteSponsorOuvert(x, { today, aConfirmer = 0, titre, sousTitre, id, indexPub = null, page = null }) {
+export function carteSponsorOuvert(x, { today, aConfirmer = 0, titre, sousTitre, id, indexPub = null, page = null, statut = null }) {
   const p = budgetCourant(x, today);
   const finVue = estJour(x.fin) && x.fin < today ? x.fin : today;
   const jours = estJour(x.debut) && estJour(today) && x.debut <= today ? joursEntre(x.debut, finVue) + 1 : 0;
   return carteResultat({
     id, lien: lienSponsorOuvert(x.id), etat: etatSponsorOuvert(x, today), titre,
-    statut: t(`so.statut.${x.statut}`), sousTitre: sousTitre ?? t('so.depuis', { date: formatDate(x.debut) }),
+    statut: statut ?? t(`so.statut.${x.statut}`), sousTitre: sousTitre ?? t('so.depuis', { date: formatDate(x.debut) }),
     // D44 : la colonne « Type » (Ouvert) est remplacée par « Compte pub » ; le type reste dans l'écran du sponsor
     comptePub: indexPub ? textePubSponsor(x, indexPub, libellesComptePub()) : null, campagne: x.campagne || null, page,
     chiffres: [

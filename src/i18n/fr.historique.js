@@ -27,6 +27,8 @@ export default {
   'histo.par': 'Par {membre}',
   'histo.verifie_par': 'Vérifié par {membre}',
   'histo.reste': 'Le client doit {montant}',
+  'histo.ouvert': 'Ouvert · {statut}',
+  'histo.ouverts_non_comptes': '+ {n} sponsor ouvert(s) : listés, non comptés dans les totaux.',
   'histo.client_a_jour': 'Client à jour',
   'histo.liste': 'Liste des sponsors',
 };

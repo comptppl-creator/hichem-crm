@@ -11,7 +11,8 @@
 // (campagne, page, dette) sur TOUS ses sponsors (un client en a peu) ; le filtre « Page » n'existe que pour un client choisi ;
 // (2) sans client, la recherche texte lit par LOTS de 500 « à la demande » (bouton « Chercher plus loin ») au lieu d'un message « tronqué ».
 // Le « payé » n'existe pas par sponsoring (la dette est un solde par client) : la ligne montre ce que le client doit encore.
-// Les types de lignes sont dans LIGNES : on pourra y ajouter d'autres types (ex. sponsors ouverts) sans toucher au reste.
+// Les sponsors OUVERTS vivants (actif, arrêté) sont mêlés à la liste par date de début, en lecture seule, marqués « Ouvert » ;
+// ils n'entrent pas dans les totaux (leur montant n'est facturé qu'à la clôture, par une opération récapitulative).
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
@@ -19,12 +20,13 @@ import { entier, formatDzd, formatUsd } from '../core/money.js';
 import { etatOperation } from '../core/etat-fin.js';
 import { carteResultat } from './carte-resultat.js';
 import { STATUTS, PLATEFORMES, EXECUTANTS } from '../core/constants.js';
-import { PERIODES_HISTORIQUE, LIMITE_LECTURE, debutPeriode, filtrerHistorique, totauxHistorique, clientsFiltres } from '../core/historique.js';
+import { PERIODES_HISTORIQUE, LIMITE_LECTURE, debutPeriode, filtrerHistorique, totauxHistorique, clientsFiltres, lignesOuvertes, trierHistorique } from '../core/historique.js';
 import { champClient } from './recherche-client.js';
 import { filtrePage, textePageCarte } from './par-page.js';
-import { creerPaginateur, pagesMemoire, creerFlux } from '../core/pagination-curseur.js';
+import { creerPaginateur, pagesMemoire, creerFlux, comparerRecentsDabord } from '../core/pagination-curseur.js';
 import { listeCurseur } from './pagination.js';
 import { estIndexManquant } from '../data/outils.js';
+import { carteSponsorOuvert } from './clients-ouverts.js';
 import { lienFiche } from './clients-commun.js';
 import { indexComptesPub, textePubSponsor } from '../core/campagne-nom.js';
 import { libellesComptePub } from './campagne-nom.js';
@@ -58,6 +60,19 @@ const LIGNES = {
       bandeau,
     });
   },
+  // Sponsor ouvert : même carte que dans « Ouverts » ; tout se modifie dans sa fiche (la carte y mène).
+  ouvert: (o, { clientsParId, today, indexPub, aConfirmer }) => {
+    const c = clientsParId.get(o.clientId);
+    return carteSponsorOuvert(o.so, {
+      id: `histo-${o.id}`, today, indexPub, aConfirmer: aConfirmer.get(o.id) ?? 0, titre: c?.nom ?? o.clientNom ?? '—',
+      statut: t('histo.ouvert', { statut: t(`so.statut.${o.so.statut}`) }),
+      page: c ? textePageCarte(c, o.pageId) : null,
+      sousTitre: [
+        o.plateforme ? t(`plateforme.${o.plateforme}`) : null, t('so.depuis', { date: formatDate(o.date) }),
+        o.executePar ? t('histo.par', { membre: C.libelleExecutant(o.executePar) }) : null,
+      ].filter(Boolean).join(' · '),
+    });
+  },
 };
 
 export async function afficher(conteneur, ctx) {
@@ -67,7 +82,7 @@ export async function afficher(conteneur, ctx) {
 
   const zoneTotaux = C.el('div', { class: 'pile', id: 'histo-totaux' });
   const zoneListe = C.el('div', { class: 'pile' });
-  let contexteLignes = { clientsParId: new Map(), today: ctx.today(), indexPub: indexComptesPub([]) };
+  let contexteLignes = { clientsParId: new Map(), today: ctx.today(), indexPub: indexComptesPub([]), aConfirmer: new Map() };
   let numero = 0;
 
   const select = (nom, libelle, valeurs, lib, id) => {
@@ -89,14 +104,17 @@ export async function afficher(conteneur, ctx) {
       if (!etat.clients) { etat.clients = (await ch.chargerClients()).clients; montrerChampClient(); dessinerFiltrePage(); }
       // Comptes pub : UNE lecture pour tout l'écran (jamais une lecture par ligne)
       if (!etat.indexPub) etat.indexPub = indexComptesPub(await ch.chargerComptesPub());
+      if (!etat.ouverts) etat.ouverts = await M.chargerOuverts();
       if (!actif) return;
-      contexteLignes = { clientsParId: new Map(etat.clients.map((c) => [c.id, c])), today: ctx.today(), indexPub: etat.indexPub };
+      contexteLignes = { clientsParId: new Map(etat.clients.map((c) => [c.id, c])), today: ctx.today(), indexPub: etat.indexPub, aConfirmer: etat.ouverts.aConfirmer };
       await rafraichir();
     } catch (e) {
       if (!actif) return;
       C.vider(zoneListe).append(C.erreurLisible(e, { reessayer: charger }));
     }
   }
+
+  const ouvertsFiltres = () => lignesOuvertes(etat.ouverts?.sponsors, etat.clients, { ...etat, du: debutPeriode(etat.periode, ctx.today()) });
 
   /** `tot.encaisseDzd` null = non affiché (filtre « Page » : l'encaissé n'est pas réparti par page ici). */
   function dessinerTotaux(tot, tronque) {
@@ -106,6 +124,7 @@ export async function afficher(conteneur, ctx) {
         C.grosChiffre({ id: 'histo-ca', libelle: t('histo.total_ca'), valeur: C.isoler(formatDzd(tot.caDzd)) }),
         tot.encaisseDzd === null ? null : C.grosChiffre({ id: 'histo-encaisse', libelle: t('histo.total_encaisse'), valeur: C.isoler(formatDzd(tot.encaisseDzd)), ton: 'bon' }),
       ].filter(Boolean)),
+      ouvertsFiltres().length ? C.el('p', { class: 'texte-discret', id: 'histo-ouverts-note', text: t('histo.ouverts_non_comptes', { n: ouvertsFiltres().length }) }) : null,
       tot.problemes > 0 ? C.el('p', { class: 'texte-discret', text: t('histo.total_problemes', { n: tot.problemes }) }) : null,
       tronque ? C.el('p', { class: 'texte-discret', id: 'histo-tronque', text: t('histo.tronque', { n: LIMITE_LECTURE }) }) : null,
     ].filter(Boolean));
@@ -120,9 +139,10 @@ export async function afficher(conteneur, ctx) {
 
   /** Liste en mémoire (ensemble déjà lu et filtré) : pages numérotées locales. */
   async function listeMemoire(filtre, pied = null) {
-    const p = creerPaginateur({ flux: creerFlux(pagesMemoire(filtre)) });
+    const tout = trierHistorique([...filtre, ...ouvertsFiltres()]);
+    const p = creerPaginateur({ flux: creerFlux(pagesMemoire(tout)) });
     await p.suivante();
-    dessinerListe(p, filtre.length, pied);
+    dessinerListe(p, tout.length, pied);
   }
 
   /** Les filtres envoyés à la requête : période, statut, plateforme, exécutant (+ client choisi). */
@@ -198,9 +218,7 @@ export async function afficher(conteneur, ctx) {
     const d = etat.borne.d;
     const filtre = filtrerHistorique(d.operations, etat.clients, etat);
     dessinerTotaux(totauxHistorique(filtre, d.encaissements), d.tronque);
-    const p = creerPaginateur({ flux: creerFlux(pagesMemoire(filtre)) });
-    await p.suivante();
-    dessinerListe(p, filtre.length);
+    await listeMemoire(filtre);
   }
 
   async function rafraichir() {
@@ -217,19 +235,18 @@ export async function afficher(conteneur, ctx) {
       if (etat.recherche.trim()) { await rafraichirLots(du, n); return; }
       if (ids && ids.length === 0) {
         dessinerTotaux({ nombre: 0, caDzd: 0, problemes: 0, encaisseDzd: 0 }, false);
-        const p = creerPaginateur({ flux: creerFlux(pagesMemoire([])) });
-        await p.suivante();
-        dessinerListe(p, 0);
+        await listeMemoire([]);
         return;
       }
       if (ids && ids.length > etat.M.MAX_CLIENTS_REQUETE) { await rafraichirLots(du, n); return; }
       const f = filtresRequete(du, ids);
-      const p = creerPaginateur({ flux: etat.M.fluxHistorique(f) });
+      const ouverts = ouvertsFiltres();
+      const p = creerPaginateur({ flux: [etat.M.fluxHistorique(f), creerFlux(pagesMemoire(ouverts))], comparer: comparerRecentsDabord });
       const [tot] = await Promise.all([etat.M.totauxHistoriqueServeur(f), p.suivante()]);
       if (p.erreur) throw p.erreur;
       if (n !== numero || !actif) return;
       dessinerTotaux(tot, false);
-      dessinerListe(p, tot.nombre);
+      dessinerListe(p, tot.nombre + ouverts.length);
     } catch (e) {
       if (n !== numero || !actif) return;
       if (estIndexManquant(e)) {
