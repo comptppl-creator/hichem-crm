@@ -312,7 +312,7 @@ export function remboursementDejaSaisi(remboursements, commande, { pris = new Se
  * `{type, refId, niveau, categorie, lien, vars, date, ts}` ; `core/alertes.js` en fait des alertes automatiques.
  * `etat` : 'inactif' | 'non_relie' | 'chargement' | 'actif' | 'refuse' | 'erreur'.
  */
-export function alertesSite({ commandes, liaisons = new Map(), etat = 'inactif', now, today, estAdmin = false, depuis = null } = {}) {
+export function alertesSite({ commandes, liaisons = new Map(), etat = 'inactif', now, today, estAdmin = false, depuis = null, rdvCrm = [], reglages = null } = {}) {
   const r = [];
   if (!estJour(today)) return r;
   if (['non_relie', 'refuse', 'erreur'].includes(etat)) {
@@ -339,6 +339,16 @@ export function alertesSite({ commandes, liaisons = new Map(), etat = 'inactif',
       else if (aRembourser) r.push({ type: 'site_rembourser', refId: c.id, niveau: 'urgent', categorie: 'paiement', lien: lienDe(c), vars: { ...vars, acompteDzd: c.acompteDzd }, date: jourDeC(c), ts: c.annuleeLe });
       else if (c.annuleeLe > semaine) r.push({ type: 'site_annulee', refId: c.id, niveau: 'urgent', categorie: 'suivi', lien: lienDe(c), vars, date: jourDeC(c), ts: c.annuleeLe });
       continue;
+    }
+    // Créneau confirmé sur le site alors qu'un rendez-vous du CRM l'occupe déjà (le site ne voit pas le planning du CRM).
+    if (c.statut === 'confirmed') {
+      for (const l of c.lignes) {
+        if (!l.rdv || l.rdv.date < today) continue;
+        const b = conflitRdv({ date: l.rdv.date, heure: l.rdv.heure, dureeMin: l.rdv.dureeMin }, rdvCrm, reglagesStudio(reglages));
+        if (!b) continue;
+        r.push({ type: 'site_conflit', refId: c.id, niveau: 'urgent', categorie: 'suivi', lien: lienDe(c), vars: { ...vars, autre: b.clientNom ?? '', creneau: `${l.rdv.date} ${l.rdv.heure}` }, date: l.rdv.date, ts: c.acompteLe });
+        break;
+      }
     }
     const e = etatLiaison(c, liaisons.get(c.id) ?? null, { depuis, now });
     if (e.etat === 'client_a_relier') r.push({ type: 'site_relier', refId: c.id, niveau: 'attention', categorie: 'suivi', lien: lienDe(c), vars, date: jourDeC(c), ts: c.acompteLe });

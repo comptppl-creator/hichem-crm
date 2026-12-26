@@ -207,7 +207,11 @@ export async function modifierRdv(id, patch) {
     if (champs.prixDzd > 0 && champs.prixDzd < (r.versements ?? []).reduce((x, v) => x + (v.montantDzd ?? 0), 0)) {
       throw new ErreurMetier('positif_attendu', { champ: 'prixDzd' });
     }
-    tx.update(ref('rdvStudio', id), versFirestore({ ...champs, ...metaMaj(ctx) }));
+    // Terminé sans prix puis prix ajouté (admin) : la vente naît maintenant (D20), sinon l'acompte resterait en avance.
+    const vente = venteNecessaire({ ...champs, venteId: r.venteId }, r.statut);
+    const depuis = vente ? await lireDepuis(tx) : null;
+    const venteId = vente ? ecrireVente(tx, ctx, { client, doc: champs, genre: 'rdv', depuis }) : null;
+    tx.update(ref('rdvStudio', id), versFirestore({ ...champs, ...(venteId ? { venteId } : {}), ...metaMaj(ctx) }));
     if (r.statut !== 'annule') {
       if (s.date !== r.date) ecrireIndex(tx, ctx, r.date, indexApres(ancien, id, null));
       ecrireIndex(tx, ctx, s.date, indexApres(nouveau, id, champs));

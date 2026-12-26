@@ -256,4 +256,6 @@ export default {
   'site.rembourse.rien.sans_acompte': 'لا يوجد عربون في هذا الطلب. إغلاق التنبيه؟',
   'site.annulee.rembourse_le': 'رُدَّ {montant} يوم {date}',
   'site.annulee.alerte_fermee': 'أُغلق تنبيه المال',
+  'alertes.auto.site_conflit': 'الموقع: الموعد محجوز من قبل في النظام ({client})',
+  'alertes.auto.site_conflit.detail': '{creneau}: محجوز من قبل لـ {autre} — الطلب {reference}. غيّر أحد الموعدين.',
 };

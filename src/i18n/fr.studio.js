@@ -260,4 +260,6 @@ export default {
   'site.rembourse.rien.sans_acompte': 'Aucun acompte sur cette demande. Fermer l’alerte ?',
   'site.annulee.rembourse_le': '{montant} remboursé le {date}',
   'site.annulee.alerte_fermee': 'alerte d’argent fermée',
+  'alertes.auto.site_conflit': 'Site : créneau déjà pris dans le CRM ({client})',
+  'alertes.auto.site_conflit.detail': '{creneau} : déjà réservé pour {autre} — demande {reference}. Déplacez l’un des deux.',
 };

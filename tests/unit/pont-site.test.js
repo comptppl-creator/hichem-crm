@@ -301,3 +301,14 @@ test('commandeRecente : une commande ancienne avec un créneau à venir est enco
   assert.equal(commandeRecente(cmd('vieux1', vieux), T0), true);       // créneau du 31/12 à venir
   assert.equal(commandeRecente(cmd('vieux2', { ...vieux, pricing: { total: 100, lines: [] } }), T0), false);
 });
+
+test('alertesSite : créneau confirmé sur le site déjà pris par un rendez-vous du CRM', () => {
+  const c = commandeDepuis('cfl1', brute({ status: 'confirmed', pricing: { total: 10000, lines: [{ service: 'studio', label: 'Studio', price: 10000, booking: { date: '2027-01-05', start: '11:00', durationMinutes: 60 } }] } }));
+  const rdv = { id: 'r1', date: '2027-01-05', heure: '10:00', dureeMin: 120, debut: 600, fin: 720, statut: 'confirme', clientNom: 'Client CRM' };
+  const conflits = (rdvCrm, today = '2026-12-30') => alertesSite({ commandes: [c], etat: 'actif', now: T0, today, rdvCrm }).filter((a) => a.type === 'site_conflit');
+  assert.equal(conflits([rdv]).length, 1);
+  assert.equal(conflits([rdv])[0].vars.autre, 'Client CRM');
+  assert.equal(conflits([{ ...rdv, statut: 'annule' }]).length, 0);
+  assert.equal(conflits([{ ...rdv, heure: '09:00', debut: 540, fin: 660 }]).length, 0);   // bout à bout : permis
+  assert.equal(conflits([rdv], '2027-01-06').length, 0);                                 // passé : plus rien à déplacer
+});
