@@ -74,6 +74,8 @@ export default {
   'commun.aucun': 'Aucun',
   'commun.chargement': 'Chargement…',
   'commun.envoi': 'Enregistrement…',
+  'commun.chargement_long': 'La connexion est lente. Ce qui est enregistré le reste.',
+  'commun.recharger_page': 'Recharger la page',
   'commun.attente_reseau': 'Pas encore enregistré : gardez cette page ouverte jusqu’au retour d’internet.',
   'commun.erreur_titre': 'Un problème est survenu',
   'commun.formulaire_erreurs': 'Corrigez les champs signalés en rouge.',

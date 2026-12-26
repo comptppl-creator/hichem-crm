@@ -63,6 +63,8 @@ export default {
   'commun.choisir': 'اختر…',
   'commun.chargement': 'جارٍ التحميل…',
   'commun.envoi': 'جارٍ الحفظ…',
+  'commun.chargement_long': 'الاتصال بطيء. ما تم تسجيله يبقى محفوظا.',
+  'commun.recharger_page': 'إعادة تحميل الصفحة',
   'commun.attente_reseau': 'لم يُسجَّل بعد: أبقِ هذه الصفحة مفتوحة حتى يعود الإنترنت.',
   'commun.erreur_titre': 'حدث خطأ',
   'commun.formulaire_erreurs': 'صحّح الخانات المعلّمة بالأحمر.',
