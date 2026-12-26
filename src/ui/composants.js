@@ -657,10 +657,17 @@ export function etatVide({ titre, texte, action, icone: ic = 'vide' } = {}) {
       : bouton({ libelle: action.libelle, onClick: action.onClick, variante: 'secondaire' })) : null);
 }
 
-export function chargement(texte = t('commun.chargement')) {
-  return el('div', { class: 'etat etat-chargement', attrs: { role: 'status' }, aria: { live: 'polite' } },
+export function chargement(texte = t('commun.chargement'), { delai = 10_000 } = {}) {
+  const bloc = el('div', { class: 'etat etat-chargement', attrs: { role: 'status' }, aria: { live: 'polite' } },
     el('span', { class: 'roue', aria: { hidden: 'true' } }),
     el('p', { class: 'etat-texte', text: texte }));
+  // Attente anormale (réseau, navigateur bloqué) : on le dit et on propose de recharger, au lieu de tourner sans fin.
+  setTimeout(() => {
+    if (!bloc.isConnected) return;
+    bloc.append(el('p', { class: 'texte-discret', text: t('commun.chargement_long') }),
+      bouton({ libelle: t('commun.recharger_page'), variante: 'secondaire', onClick: () => location.reload() }));
+  }, delai);
+  return bloc;
 }
 
 export function messageErreur(e) {

@@ -93,37 +93,53 @@ export async function afficher(conteneur, ctx) {
   /** Comptes pub (D44) : lus UNE fois avec l'en-tête de la fiche, index construit une seule fois par chargement. */
   const indexPub = () => { if (!d._indexPub) d._indexPub = indexComptesPub(d.comptesPub); return d._indexPub; };
 
+  // Numéro du chargement en cours : une réponse tardive d'un chargement précédent est ignorée.
+  let tour = 0;
   const charger = async () => {
     if (!actif) return;
-    C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.chargement());
+    const ce = ++tour;
+    // Après une saisie : le titre et le nom du client restent, la hauteur aussi (la page ne saute pas) ; les anciens
+    // montants sont retirés, jamais montrés comme à jour.
+    conteneur.style.minHeight = d ? `${conteneur.offsetHeight}px` : '';
+    C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients', sousTitre: d?.client?.nom }), C.chargement());
     try {
       const [chargements, m] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
       metier = m;
       ch = chargements;
-      tout = null;
-      d = await ch.chargerEnteteFiche(id);
-      if (d.client) {
+      // Toutes les lectures partent EN MÊME TEMPS (avant : l'une après l'autre, plusieurs secondes sur un réseau mobile).
+      const fluxDe = (ids) => Object.fromEntries(['operations', 'ventes', 'encaissements'].map((col) => [col, ch.fluxClientFusion(col, id, ids)]));
+      const amorcer = (f) => Promise.all(Object.values(f).map((x) => x.tete().catch(() => null)));
+      const rendues = (x) => ch.chargerRemboursementsClient(x);
+      let flux = fluxDe([]);
+      const [n, sources, propres] = await Promise.all([
+        ch.chargerEnteteFiche(id), ch.chargerSourcesFusion(id), rendues(id).catch(() => null), amorcer(flux),
+      ]);
+      if (n.client) {
         // D59 : clients fusionnés DANS celui-ci : leur solde s'ajoute au sien et leur historique se mêle au sien (rien n'est réécrit)
-        d.sources = await ch.chargerSourcesFusion(id);
-        d.sourcesIds = d.sources.map((x) => x.id);
-        if (d.sources.length) d.client = appliquerFusions([d.client, ...d.sources])[0];
-        d.flux = { operations: fx('operations'), ventes: fx('ventes'), encaissements: fx('encaissements') };
+        n.sources = sources;
+        n.sourcesIds = sources.map((x) => x.id);
+        if (sources.length) { n.client = appliquerFusions([n.client, ...sources])[0]; flux = fluxDe(n.sourcesIds); }
+        n.flux = flux;
         // D51/D61 : avances rendues (lues par l'équipe aussi) ; petite liste, gardée en mémoire. Un échec de lecture n'est PAS
-        // avalé : solde, historique et relevé seraient faux → avertissement visible (d.avertLecture) au lieu d'un calcul silencieux.
-        d.avertLecture = false;
+        // avalé : solde, historique et relevé seraient faux → avertissement visible (avertLecture) au lieu d'un calcul silencieux.
+        n.avertLecture = false;
         try {
+          if (propres === null) throw new Error('lecture');
           // D59 : ceux des clients fusionnés aussi, rattachés à cette fiche (en mémoire seulement)
-          const lots = await Promise.all([id, ...d.sourcesIds].map((x) => ch.chargerRemboursementsClient(x)));
-          d.remboursements = rattacher(lots.flat(), new Map(d.sourcesIds.map((x) => [x, id])));
-        } catch { d.remboursements = []; d.avertLecture = true; }
-        d.paginateur = creerPaginateur({ flux: [d.flux.operations, d.flux.ventes, d.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(d)))], comparer: comparerRecentsDabord });
-        await d.paginateur.suivante();
-        if (d.paginateur.erreur) throw d.paginateur.erreur;
+          const autres = await Promise.all(n.sourcesIds.map(rendues));
+          n.remboursements = rattacher([propres, ...autres].flat(), new Map(n.sourcesIds.map((x) => [x, id])));
+        } catch { n.remboursements = []; n.avertLecture = true; }
+        n.paginateur = creerPaginateur({ flux: [n.flux.operations, n.flux.ventes, n.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(n)))], comparer: comparerRecentsDabord });
+        await n.paginateur.suivante();
+        if (n.paginateur.erreur) throw n.paginateur.erreur;
       }
-      if (!actif) return;
+      if (!actif || ce !== tour) return;
+      d = n;
+      tout = null;
       monter();
+      conteneur.style.minHeight = '';
     } catch (e) {
-      if (!actif) return;
+      if (!actif || ce !== tour) return;
       C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.erreurLisible(e, { reessayer: charger }));
     }
   };
