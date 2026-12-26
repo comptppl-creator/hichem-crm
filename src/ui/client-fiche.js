@@ -73,7 +73,8 @@ function lignesFixes(d) {
       ? { __col: 'fixe', id: '', date: '', createdAt: -1, ligne: l }
       : { __col: 'fixe', id: l.ref.id, date: l.date, createdAt: 0, ligne: l }));
   // D51 : avances rendues (déjà en mémoire, admin) : forme « document » pour le tri de la fusion
-  return [...fixes, ...(d.remboursements ?? [])];
+  // La fusion lit chaque flux par sa tête : sans ce tri, une avance rendue reste coincée SOUS le solde de départ et les soldes sont faux.
+  return [...fixes, ...(d.remboursements ?? [])].sort(comparerRecentsDabord);
 }
 
 export async function afficher(conteneur, ctx) {

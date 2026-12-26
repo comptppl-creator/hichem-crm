@@ -338,7 +338,7 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 ### 3.17 Équipe et paie
 - `employes/{id}` (lecture : équipe ; écriture : admin) : `nom`, `actif` bool, `chefId` str? (responsable direct), `objectifMensuel` int≥0 (tâches), `sansPrime` bool (`true` pour `dirigeant`), métadonnées.
 - `contratsPaie/{employeId}` (**admin seulement**, y compris en lecture) : `salaireBaseDzd` int≥0, métadonnées.
-- `avancesSalaire/{id}` (admin) : `employeId`, `montantDzd` int>0, `mois` int 1–24 (nombre de retenues), `debut` mois (première retenue), `actif` bool (`false` arrête les retenues futures), métadonnées. Le versement de l'avance est une dépense `avance_salaire` (`avanceId`).
+- `avancesSalaire/{id}` (admin) : `employeId`, `montantDzd` int>0, `mois` int 1–24 (nombre de retenues), `debut` mois (première retenue), `actif` bool (`false` = avance annulée avec sa dépense), `arretMois` mois facultatif (arrêtée : plus de retenue à partir de ce mois, les mois d'avant gardent la leur), métadonnées. Le versement de l'avance est une dépense `avance_salaire` (`avanceId`).
 - `absences/{employeId}_{jour}` (admin) : `employeId`, `date`, `justifiee` bool, `motif` str(200).
 - `tachesPerf/{id}` (admin) : `employeId`, `date`, `nombre` int>0, `note`. Ce sont les tâches manuelles qui comptent pour les primes, en plus des sponsorings.
 - `paieMois/{AAAA-MM}` (admin) : `{figeLe: ms, figePar: uid, lignes: { [employeId]: FichePaie } }` (paie figée, §7.14).
@@ -793,9 +793,9 @@ FichePaie = { employeId, mois, baseDzd, primeEquipeDzd, primesManuellesDzd, jour
 | Signature | Sémantique |
 |---|---|
 | `joursAbsenceNonJustifies(absences, employeId, mois) → int` | Absences du mois de cet employé avec `!justifiee` (une par jour au plus, par construction de l'id) |
-| `retenueAvance(avance, mois) → int` | 0 si `!actif` ou si `mois` est hors de `[debut, debut + mois − 1]`. Sinon, avec `k` = rang du mois (0-based), `b = floor(montant / n)`, `r = montant − b*n` : `b + (k < r ? 1 : 0)`. La somme des retenues égale exactement le montant. `30000/3` → 10000 ×3 ; `10000/3` → 3334, 3333, 3333 |
+| `retenueAvance(avance, mois) → int` | 0 si `!actif`, si `mois ≥ arretMois`, ou si `mois` est hors de `[debut, debut + mois − 1]`. Sinon, avec `k` = rang du mois (0-based), `b = floor(montant / n)`, `r = montant − b*n` : `b + (k < r ? 1 : 0)`. La somme des retenues égale exactement le montant. `30000/3` → 10000 ×3 ; `10000/3` → 3334, 3333, 3333 |
 | `fichePaie({employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses, absences, avances}) → FichePaie` | `primesManuelles` = Σ dépenses `prime` (employé, `periode === mois`) ; `paye` = Σ dépenses `salaire` + `acompte` + `prime` (employé, période) ; `retenueAbsence = arrondi(base * jours / 30)` (décision D6) ; `retenueAvances` = Σ `retenueAvance` ; `brut = base + primeEquipe + primesManuelles` (`primeEquipeDzd` = `primeDzd` de `bonuses.calculerPrimes`, dans le mode réglé : Équipe ou classique) ; `net = max(0, brut − retenueAbsence − retenueAvances)` ; `reste = net − paye`. Statut : `net = 0` et `paye = 0` → rien ; `paye = 0` → non_paye ; `reste > 0` → partiel ; `reste < 0` → trop_paye ; sinon solde. Les dépenses `avance_salaire` ne comptent pas dans `paye`. |
-| `ficheFigee(ligne: FichePaie, depenses) → FichePaie` | Garde base, primes et retenues figées ; recalcule `payeDzd`, `resteDzd` et `statut` à partir des dépenses |
+| `ficheFigee(ligne: FichePaie, depenses) → FichePaie` | Garde base, primes et retenues figées ; recalcule `payeDzd`, `resteDzd` et `statut` à partir des dépenses ; une prime versée après le gel s'ajoute au net |
 | `avertissementPaiement(fiche, montantDzd, categorie) → 'depassement'\|null` | `categorie ∈ {salaire, acompte}` et `payeDzd + montant > netDzd` |
 
 Exemple : base 40 000 ; 2 absences non justifiées → `arrondi(2666,67) = 2667` ; prime d'équipe 5 000 ; avance 30 000 sur 3 mois en cours → 10 000 ; brut 45 000 ; net 32 333 ; payé 20 000 → partiel, reste 12 333.
