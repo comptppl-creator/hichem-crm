@@ -207,6 +207,34 @@ describe('Remboursement d\'avance, montant en lettres, bulletin de paie (navigat
     await contexte.close();
   });
 
+  it('historique : une avance rendue aujourd\'hui reste AU-DESSUS du solde de départ, soldes ligne à ligne justes', async () => {
+    const { today, meta } = S;
+    await adminSet('clients/cli_tri', {
+      nom: 'Client Tri', nomRecherche: 'client tri', telephone: '', telKey: '', instagram: '', notes: '', studio: false, archive: false,
+      soldeOuvertureDzd: 12000, soldeDzd: -3000, detteDepuis: null, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta,
+    });
+    for (const [id, montantDzd, n] of [['enc_t1', 5000, -2], ['enc_t2', 10000, -1]]) {
+      await adminSet(`encaissements/${id}`, {
+        clientId: 'cli_tri', clientNom: 'Client Tri', date: ajouterJours(today, n), caisse: 'liquide', montantDzd, montantUsdCents: 0,
+        operationId: null, note: '', source: 'app', ...meta,
+      });
+    }
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients/cli_tri', titre: 'Fiche client' });
+    await page.locator('#btn-rendre-avance').click();
+    await reglerSaisie(page, { montant: 1000, motif: 'Demande du client' });
+    await dlg(page).getByRole('button', { name: 'Enregistrer le remboursement' }).click();
+    // les essais précédents ont vidé la caisse de test : l'avertissement « caisse négative » est normal
+    await page.locator('dialog.modale').getByRole('button', { name: 'Confirmer' }).click();
+    await page.locator('.toast', { hasText: 'Avance rendue' }).waitFor();
+    const r = (await adminList('remboursements')).find((x) => x.clientId === 'cli_tri');
+    await page.locator(`#h-${r.id}`).waitFor();
+    const ids = await page.locator('[id^="h-"]').evaluateAll((l) => l.map((e) => e.id));
+    assert.equal(ids[0], `h-${r.id}`, `l'avance rendue doit être en tête : ${ids.join(', ')}`);
+    assert.match(net(await page.locator('#h-enc_t1').textContent()), /7 000 DA/);
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
   it('reçu et facture : montant en lettres, même montant que le total', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients/cli_doc', titre: 'Fiche client' });
     await page.locator('#fiche-solde').waitFor();
