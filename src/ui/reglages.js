@@ -339,6 +339,7 @@ async function ecranCaisses(conteneur, ctx) {
     const baridimobDzd = lireDzd(String(v.baridimobDzd ?? ''), { negatif: true });
     const usdtCents = lireUsdCents(String(v.usdtCents ?? ''));
     if (!estJour(v.depuis)) erreurs.push({ champ: 'depuis', code: 'date_invalide' });
+    else if (v.depuis > ctx.today()) erreurs.push({ champ: 'depuis', code: 'date_future' });
     if (liquideDzd === null) erreurs.push({ champ: 'liquideDzd', code: 'montant_invalide' });
     if (baridimobDzd === null) erreurs.push({ champ: 'baridimobDzd', code: 'montant_invalide' });
     if (usdtCents === null) erreurs.push({ champ: 'usdtCents', code: 'montant_invalide' });

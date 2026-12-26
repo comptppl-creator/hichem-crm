@@ -376,7 +376,7 @@ export async function afficher(conteneur, ctx) {
       boutons: [
         { libelle: t('fiche.corriger_op'), variante: 'principal', valeur: 'corriger' },
         // Récapitulatif d'un sponsor ouvert (ope_so_…) : « Corriger » seulement (D20), jamais supprimé ici.
-        estRecapSponsorOuvert(op) ? null : { libelle: t('fiche.annuler_op'), variante: 'danger', valeur: 'supprimer' },
+        estRecapSponsorOuvert(op) || (ctx.reglages?.verrouCompta && op.jourExecution < ctx.reglages.verrouCompta) ? null : { libelle: t('fiche.annuler_op'), variante: 'danger', valeur: 'supprimer' },
         { libelle: t('bouton.annuler'), variante: 'discret', valeur: null },
       ].filter(Boolean),
     });
@@ -950,6 +950,9 @@ export async function afficher(conteneur, ctx) {
     const soParId = new Map(sponsorsOuverts.map((x) => [x.id, x]));
     let soldes = [];
     const ligneDe = (x) => (x.__col === 'fixe' ? x.ligne : ligneHistorique(x, x.__col));
+    // Mois clôturé : ses écritures ne s'annulent plus (la contre-passation passe par Argent › Clôture du mois).
+    const clos = (e, jour = e.date) => !!e.inverseDe || (!!ctx.reglages?.verrouCompta && !!jour && jour < ctx.reglages.verrouCompta);
+    const debit = (n) => (n < 0 ? variation(n) : `+${montant(n)}`);
     const rendreLigne = (x, i) => {
       const l = soldes[i] ?? ligneDe(x);
       const detailSolde = t('fiche.h_solde', { solde: montant(l.soldeDzd) });
@@ -960,12 +963,12 @@ export async function afficher(conteneur, ctx) {
       }
       if (l.type === 'operation') {
         const op = x;
-        const peutAnnuler = ctx.estAdmin || (!estProlongation(op) && !(op.suite?.jours > 0)
-          && op.statut !== 'probleme' && op.statut !== 'termine'); // même règle que actionsOperation
+        const peutAnnuler = !op.inverseDe && (ctx.estAdmin || (!clos(op, op.jourExecution) && !estProlongation(op) && !(op.suite?.jours > 0)
+          && op.statut !== 'probleme' && op.statut !== 'termine')); // même règle que actionsOperation
         return C.ligneCliquable({
           id: `h-${op.id}`, titre: l.libelle, ton: op.statut === 'probleme' ? 'danger' : undefined,
           detail: [date, t(`statut.${l.statut}`), op.executePar ? t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }) : null, detailSolde].filter(Boolean).join(' · '),
-          badge: C.badge(`+${montant(l.debitDzd)}`, l.debitDzd ? 'alerte' : 'neutre'),
+          badge: C.badge(debit(l.debitDzd), l.debitDzd ? 'alerte' : 'neutre'),
           action: !peutAnnuler ? undefined : ctx.estAdmin
             ? { libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }
             : { libelle: t('fiche.annuler'), onClick: () => annulerOperation(op) },
@@ -984,8 +987,8 @@ export async function afficher(conteneur, ctx) {
         const v = x;
         return C.ligneCliquable({
           id: `h-${v.id}`, titre: `${t(`fiche.vente_type.${v.type}`)} — ${l.libelle}`,
-          detail: [date, detailSolde].filter(Boolean).join(' · '), badge: C.badge(`+${montant(l.debitDzd)}`, 'alerte'),
-          action: ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerVente(v) } : undefined,
+          detail: [date, detailSolde].filter(Boolean).join(' · '), badge: C.badge(debit(l.debitDzd), 'alerte'),
+          action: ctx.estAdmin && !clos(v) ? { libelle: t('fiche.annuler'), onClick: () => annulerVente(v) } : undefined,
         });
       }
       if (l.type === 'remboursement' || l.type === 'remboursement_annule') {
@@ -996,7 +999,7 @@ export async function afficher(conteneur, ctx) {
           ton: l.type === 'remboursement' ? 'alerte' : 'neutre',
           detail: [date, l.libelle || null, annule ? t('rb.h_annule_badge') : null, detailSolde].filter(Boolean).join(' · '),
           badge: C.badge(variation(l.debitDzd ? l.debitDzd : -l.creditDzd), l.debitDzd ? 'alerte' : 'bon'),
-          action: ctx.estAdmin && l.type === 'remboursement' && !annule
+          action: ctx.estAdmin && l.type === 'remboursement' && !annule && !clos(r)
             ? { libelle: t('rb.annuler'), onClick: () => annulerUnRemboursement(ctx, { remboursement: r, apres: apres }) } : undefined,
         });
       }
@@ -1004,7 +1007,7 @@ export async function afficher(conteneur, ctx) {
       return C.ligneCliquable({
         id: `h-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
         detail: [date, l.libelle || null, detailSolde].filter(Boolean).join(' · '), badge: C.badge(variation(-l.creditDzd), 'bon'),
-        action: ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerEncaissement(e) } : undefined,
+        action: ctx.estAdmin && !clos(e) ? { libelle: t('fiche.annuler'), onClick: () => annulerEncaissement(e) } : undefined,
       });
     };
 
@@ -1117,7 +1120,7 @@ export async function afficher(conteneur, ctx) {
       }),
       banniereFusion,
       // PC : résumé et actions à gauche, onglets à droite ; sur téléphone ces enveloppes sont transparentes (display: contents).
-      C.el('div', { class: 'fiche-resume' }, ...[chiffre, blocStats(vivantsSo.length), ecart, ...actions, carteOuverts].filter(Boolean)),
+      C.el('div', { class: 'fiche-resume' }, ...[chiffre, blocStats(vivantsSo.length), ecart, ...(client.fusionneDans ? [] : [...actions, carteOuverts])].filter(Boolean)),
       C.el('div', { class: 'fiche-detail' }, ...[onglets, ...ordre.map((k) => panneaux[k]), details].filter(Boolean)),
     ].filter(Boolean));
     choisir(sections[ongletActif] ? ongletActif : 'resume');

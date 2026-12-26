@@ -864,6 +864,9 @@ function carteTransfert(R) {
       return e;
     },
     onEnvoyer: async (v) => {
+      const dispo = R.calc?.soldes?.[v.de];
+      if (Number.isFinite(dispo) && lu.montant > dispo && !(await ctx.confirmer(t('argent.transfert.depasse', { solde: iso(formatDzd(dispo)) }),
+        { titre: t('argent.dollars.avert_titre'), ok: t('bouton.confirmer') }))) return;
       await m.enregistrerMouvementCaisse({ id: idDoc, type: 'transfert', date: lu.date, de: v.de, vers: v.vers, montant: lu.montant,
         motif: v.motif ?? t('argent.transfert.motif_defaut') });
       ctx.toast(t('argent.transfert.ok'), 'succes');

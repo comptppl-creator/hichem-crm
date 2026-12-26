@@ -34,7 +34,8 @@ const LIGNES = {
   // Lot 22 : carte résultat (état de fin, 3 chiffres, bandeau dette) ; toute la carte mène à la fiche client.
   sponsoring: (o, { clientsParId, today, indexPub }) => {
     const c = clientsParId.get(o.clientId);
-    const solde = entier(c?.soldeDzd);
+    // Client fusionné : la dette est portée par la fiche principale, c'est elle qu'on affiche.
+    const solde = entier((clientsParId.get(c?.fusionneDansResolu ?? c?.fusionneDans) ?? c)?.soldeDzd);
     let bandeau = null;
     if (o.statut === 'probleme') bandeau = { texte: o.erreur?.motif || t('statut.probleme'), ton: 'danger' };
     else if (c) bandeau = solde > 0 ? { texte: t('fsec.dette', { montant: C.isoler(formatDzd(solde)) }), ton: 'alerte' } : { texte: t('histo.client_a_jour'), ton: 'bon' };

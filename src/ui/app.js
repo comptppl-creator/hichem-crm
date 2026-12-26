@@ -149,6 +149,8 @@ function ctxDeBase() {
     set reglages(v) { etat.reglages = v; },
     rafraichirReglages: async () => {
       etat.reglages = await etat.data.reglages.lireReglages();
+      const marque = document.querySelector('.marque-nom');
+      if (marque) marque.textContent = etat.reglages?.nomEntreprise || t('app.nom');
       return etat.reglages;
     },
   };
