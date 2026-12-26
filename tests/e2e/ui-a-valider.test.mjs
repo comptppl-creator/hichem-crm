@@ -235,4 +235,37 @@ describe('À valider par moi (navigateur + émulateurs)', { skip: SAUTER, timeou
     await controlesMiseEnPage(a.page);
     await a.contexte.close();
   });
+
+  it('double validation (deux écrans en même temps, puis reprise après coupure) : l\'argent n\'est écrit qu\'une fois', async () => {
+    const jeton = await jetonDe('assistant@test.dz');
+    const r = await proposerRest(jeton, 'frais', 'e2e-double', P(S.today).frais);
+    assert.ok(r.ok, `${r.status} ${await r.text()}`);
+    await adminSet(`users/${S.uids.admin}`, { nom: 'Hichem', email: 'admin@test.dz', role: 'admin', membre: 'dirigeant', actif: true, langue: 'fr', ...S.meta });
+    const nb = async () => (await adminList('depenses')).length;
+    const avant = await nb();
+    const ecran = async () => {
+      const o = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/alertes/a-valider', titre: 'À valider par moi' });
+      await o.page.locator('#avalider-ok-pa_e2e-double').click();
+      return o;
+    };
+    const [a, b] = [await ecran(), await ecran()];
+    await Promise.all([a, b].map((o) => o.page.locator('dialog.modale').getByRole('button', { name: 'Valider' }).dblclick()));
+    await Promise.all([a, b].map((o) => o.page.getByText('Validé et enregistré.').waitFor()));
+    assert.equal(await nb(), avant + 1, 'une seule dépense malgré quatre clics');
+    assert.equal((await adminGet('propositionsAssistant/pa_e2e-double')).statut, 'validee');
+    await a.contexte.close();
+    await b.contexte.close();
+
+    // Coupure entre l'écriture et le marquage « validée » : la dépense existe, la proposition est encore « à valider ».
+    const r2 = await proposerRest(jeton, 'frais', 'e2e-reprise', P(S.today).frais);
+    assert.ok(r2.ok, `${r2.status} ${await r2.text()}`);
+    await adminSet('depenses/pa_e2e-reprise', await adminGet('depenses/pa_e2e-double'));
+    const c = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/alertes/a-valider', titre: 'À valider par moi' });
+    await c.page.locator('#avalider-ok-pa_e2e-reprise').click();
+    await c.page.locator('dialog.modale').getByRole('button', { name: 'Valider' }).click();
+    await c.page.getByText('Validé et enregistré.').waitFor();
+    assert.equal(await nb(), avant + 2, 'la reprise retrouve la dépense existante au lieu d\'en écrire une autre');
+    assert.equal((await adminGet('propositionsAssistant/pa_e2e-reprise')).statut, 'validee');
+    await c.contexte.close();
+  });
 });
