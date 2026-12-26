@@ -69,7 +69,7 @@ export async function afficher(conteneur, ctx) {
   let actif = true;
   const charger = async () => {
     const titre = C.titreEcran(t('ctl.titre'));
-    C.actualiser(conteneur, () => [titre, C.chargement()]);
+    C.vider(conteneur).append(titre, C.chargement());
     try {
       const m = await import('../data/controle-sponsors.js');
       const liste = await m.chargerControles();

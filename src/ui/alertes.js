@@ -153,7 +153,7 @@ export async function afficher(conteneur, ctx) {
 
   async function charger() {
     if (!actif) return;
-    C.actualiser(conteneur, () => [entete(), C.chargement()]);
+    C.vider(conteneur).append(entete(), C.chargement());
     try {
       api = await import('../data/alertes.js');
       const today = ctx.today();

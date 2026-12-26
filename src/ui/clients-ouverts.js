@@ -100,7 +100,7 @@ export async function afficherConfirmer(conteneur, ctx) {
 
   const charger = async () => {
     if (!actif) return;
-    C.actualiser(conteneur, () => [entete(), C.chargement()]);
+    C.vider(conteneur).append(entete(), C.chargement());
     try {
       const [ch, s] = await Promise.all([import('../data/chargements.js'), import('../data/sponsors-ouverts.js')]);
       sod = s;

@@ -50,7 +50,7 @@ export async function afficher(conteneur, ctx) {
     if (!actif) return;
     const entete = () => C.titreEcran(t('dirigeant.titre'), { retour: '#/aujourdhui',
       actions: [C.bouton({ libelle: t('bouton.actualiser'), variante: 'discret', icone: 'rafraichir', onClick: charger, id: 'btn-actualiser-tableau' })] });
-    C.actualiser(conteneur, () => [entete(), C.chargement()]);
+    C.vider(conteneur).append(entete(), C.chargement());
     try {
       const d = await (await import('../data/tableau-dirigeant.js')).chargerTableauDirigeant(ctx.today());
       if (!actif) return;

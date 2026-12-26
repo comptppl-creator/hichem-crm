@@ -43,7 +43,7 @@ export async function afficher(conteneur, ctx) {
 
   async function charger() {
     if (!actif) return;
-    C.actualiser(conteneur, () => [entete(), C.chargement()]);
+    C.vider(conteneur).append(entete(), C.chargement());
     try {
       const { chargerRentables } = await import('../data/clients-rentables.js');
       etat.donnees = await chargerRentables(periodeRentables(etat.periode, ctx.today()).du);

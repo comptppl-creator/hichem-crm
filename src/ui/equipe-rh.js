@@ -35,7 +35,7 @@ async function monter(conteneur, ctx, { titre, sousTitre, retour, charger, rendr
   const corps = C.el('div', { class: 'pile' });
   C.vider(conteneur).append(C.titreEcran(titre, { sousTitre, retour }), corps);
   async function lancer() {
-    C.actualiser(corps, () => [C.chargement()]);
+    C.vider(corps).append(C.chargement());
     try {
       const d = await donnees();
       const data = await charger(d);

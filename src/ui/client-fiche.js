@@ -95,8 +95,10 @@ export async function afficher(conteneur, ctx) {
   const charger = async () => {
     if (!actif) return;
     const ce = ++tour;
-    // Après une saisie, la fiche reste affichée (montants masqués, rien de cliquable) au lieu d'un écran vide.
-    C.actualiser(conteneur, () => [C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.chargement()]);
+    // Après une saisie : le titre et le nom du client restent, la hauteur aussi (la page ne saute pas) ; les anciens
+    // montants sont retirés, jamais montrés comme à jour.
+    conteneur.style.minHeight = d ? `${conteneur.offsetHeight}px` : '';
+    C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients', sousTitre: d?.client?.nom }), C.chargement());
     try {
       const [chargements, m] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
       metier = m;
@@ -132,6 +134,7 @@ export async function afficher(conteneur, ctx) {
       d = n;
       tout = null;
       monter();
+      conteneur.style.minHeight = '';
     } catch (e) {
       if (!actif || ce !== tour) return;
       C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.erreurLisible(e, { reessayer: charger }));

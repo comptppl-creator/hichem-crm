@@ -43,7 +43,7 @@ export async function afficher(conteneur, ctx) {
 
   const charger = async ({ rattraper = true } = {}) => {
     if (!actif) return;
-    C.actualiser(conteneur, () => [entete(), C.chargement()]);
+    C.vider(conteneur).append(entete(), C.chargement());
     try {
       const [ch, s, m, o] = await Promise.all([import('../data/chargements.js'), import('../data/sponsors-ouverts.js'), import('../data/metier.js'),
         import('../data/observations-pub.js')]);

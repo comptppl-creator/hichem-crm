@@ -38,7 +38,7 @@ export async function afficher(conteneur, ctx) {
 
   const charger = async () => {
     if (!actif) return;
-    C.actualiser(conteneur, () => [entete(), C.chargement()]);
+    C.vider(conteneur).append(entete(), C.chargement());
     try {
       repo = (await import('../data/repo.js')).repos.offres;
       offres = (await repo.list()).sort((a, b) => String(a.nom ?? '').localeCompare(String(b.nom ?? ''), 'fr'));

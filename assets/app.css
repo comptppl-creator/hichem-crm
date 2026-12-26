@@ -970,9 +970,3 @@ html[data-notif-site] .menu-lien[data-menu="clients"]::after, html[data-notif-si
   content: var(--notif-site-n); position: absolute; top: 2px; inset-inline-end: 4px; min-width: 20px; padding: 0 5px;
   border-radius: 10px; background: var(--danger); color: #fff; font-size: .8125rem; font-weight: 700; line-height: 20px;
 }
-
-/* Rechargement après une saisie : l'écran reste, les montants et détails anciens sont masqués (C.actualiser). */
-.etat-actualisation { position: sticky; top: 0; z-index: 5; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 8px 12px; background: var(--fond); border: 1px solid var(--bord); border-radius: var(--rayon-petit); }
-.etat-actualisation p { margin: 0; }
-.en-actualisation { opacity: .6; }
-.en-actualisation :is(.chiffre-valeur, .chiffre-detail, .badge, dd, .ligne-detail, .ligne-titre) { visibility: hidden; }
