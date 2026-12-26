@@ -16,6 +16,7 @@ import {
 import { jourDe } from '../core/dates.js';
 import * as R from './site-rembourses.js';
 import * as Me from './metier.js';
+import { chargerRdv } from './studio.js';
 import { creerFournisseurFirebase } from './site-firebase.js';
 import * as L from './site-liaison.js';
 import * as M from './site-masquees.js';
@@ -33,6 +34,9 @@ let encore = false;
 // Annulations supprimées par CE compte : null tant que la liste n'est pas lue.
 let masquees = null;
 let arretMasquees = null;
+// Rendez-vous du CRM aux jours des commandes à venir (pour signaler un créneau pris deux fois).
+let rdvCrm = [];
+let reglagesCrm = null;
 // Alertes d'argent fermées par « Remboursé » (pour tout le monde).
 let rembourses = new Map();
 let arretRembourses = null;
@@ -55,7 +59,7 @@ function creerFournisseur(config) {
 
 /** Alertes automatiques du site (clés stables) à partir de l'état courant. */
 export function alertesDuSite({ now, today, estAdmin }) {
-  return alertesSite({ commandes: etat.commandes, liaisons: etat.liaisons, etat: etat.etat, now, today, estAdmin, depuis })
+  return alertesSite({ commandes: etat.commandes, liaisons: etat.liaisons, etat: etat.etat, now, today, estAdmin, depuis, rdvCrm, reglages: reglagesCrm })
     // « Supprimer l'alerte » (par compte) ne masque jamais l'argent ; « Remboursé » (pour tous) ferme l'alerte d'argent.
     .filter((a) => !(a.type === 'site_annulee' && masquees?.has(a.refId))
       && !(rembourses.has(a.refId) && remboursable(a.type, a.refId)));
@@ -72,6 +76,7 @@ export async function configurer(reglages) {
   const sig = nouveau.complete ? JSON.stringify([configFirebaseSite(nouveau), globalThis.__HICHEM_SITE__ ? 'injecte' : 'firebase']) : '';
   cfg = nouveau;
   depuis = reglages?.caisses?.depuis ?? null;
+  reglagesCrm = reglages ?? null;
   if (sig === signature) { if (sig) emettre({}); return; }
   await arreter();
   signature = sig;
@@ -125,10 +130,18 @@ export function reconcilier() {
         } catch { /* une commande en échec ne bloque pas les autres : elle sera retentée à la prochaine liste */ }
       }
       if (ecrit) liaisons = await L.lireLiaisons(etat.commandes, maintenant());
+      await lireRdvCrm(now);
       emettre({ liaisons, ecriture: '' });
     } catch { /* lecture refusée (règles non publiées) ou hors ligne : le planning reste lisible */ }
   })().finally(() => { enCours = null; if (encore) { encore = false; reconcilier(); } });
   return enCours;
+}
+
+async function lireRdvCrm(now) {
+  const today = jourDe(now);
+  const jours = etat.commandes.filter((c) => c.statut === 'confirmed')
+    .flatMap((c) => c.lignes.map((l) => l.rdv?.date)).filter((d) => d && d >= today).sort();
+  try { rdvCrm = jours.length ? await chargerRdv({ du: jours[0], au: jours[jours.length - 1] }) : []; } catch { rdvCrm = []; }
 }
 
 /** « Supprimer l'alerte » : masque une annulation pour ce compte seulement. */

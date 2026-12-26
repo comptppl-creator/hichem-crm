@@ -264,4 +264,6 @@ export default {
   'studio.filtre_sht.annules': 'الملغاة',
   'studio.statut_sht.annule': 'ملغى',
   'studio.remise.annule': 'ملغى',
+  'alertes.auto.site_conflit': 'الموقع: الموعد محجوز من قبل في النظام ({client})',
+  'alertes.auto.site_conflit.detail': '{creneau}: محجوز من قبل لـ {autre} — الطلب {reference}. غيّر أحد الموعدين.',
 };

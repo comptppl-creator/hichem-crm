@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   minutesDe, heureDeMinutes, reglagesStudio, conflitRdv, creneauxLibres, creneauxVersListe, indexApres,
   etatPaiement, payeDe, validerRdv, validerShooting, erreurVersement, transitionRdvPermise,
-  etatRemise, transitionShootingPermise, filtrerRdv, trierRdv, filtrerShootings, trierShootings, resumeRdv, resumeShootings,
+  etatRemise, transitionShootingPermise, rembourseDepuisVersement, filtrerRdv, trierRdv, filtrerShootings, trierShootings, resumeRdv, resumeShootings,
   periodeStudio, alertesStudio, tacheStudio, libelleVente, venteNecessaire, STATUTS_RDV, STATUTS_SHOOTING,
 } from '../../src/core/studio.js';
 
@@ -241,4 +241,13 @@ test('shooting annulé : hors « en cours », reste à encaisser et retards ; an
   assert.equal(transitionShootingPermise({ statut: 'livre' }, 'annule'), false);
   assert.equal(transitionShootingPermise({ statut: 'annule' }, 'a_faire'), true);
   assert.equal(transitionShootingPermise({ statut: 'annule' }, 'livre'), false);
+});
+
+test('D2 : remboursé depuis le versement → pas de réactivation ; un remboursement annulé ou antérieur ne compte pas', () => {
+  const r = { versements: [{ montantDzd: 5000, date: '2026-12-10' }] };
+  const rmb = { id: 'm1', type: 'remboursement', date: '2026-12-11' };
+  assert.equal(rembourseDepuisVersement(r, [rmb]), true);
+  assert.equal(rembourseDepuisVersement(r, [{ ...rmb, date: '2026-12-09' }]), false);
+  assert.equal(rembourseDepuisVersement(r, [rmb, { id: 'ann_m1', type: 'annulation', annuleId: 'm1', date: '2026-12-12' }]), false);
+  assert.equal(rembourseDepuisVersement({ versements: [] }, [rmb]), false);
 });

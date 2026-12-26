@@ -22,7 +22,7 @@ import { validerEncaissement, validerVente } from '../core/validation.js';
 import { nouveauSolde } from '../core/debts.js';
 import {
   reglagesStudio, minutesDe, conflitRdv, creneauxVersListe, indexApres, validerRdv, validerShooting, erreurVersement,
-  transitionRdvPermise, venteNecessaire, libelleVente, STATUTS_SHOOTING, STATUTS_SHOOTING_OUVERTS, STATUT_SHOOTING_ANNULE, transitionShootingPermise,
+  transitionRdvPermise, venteNecessaire, libelleVente, STATUTS_SHOOTING, STATUTS_SHOOTING_OUVERTS, STATUT_SHOOTING_ANNULE, transitionShootingPermise, rembourseDepuisVersement,
 } from '../core/studio.js';
 
 // >>> LOT 5 : journal des modifications
@@ -207,7 +207,11 @@ export async function modifierRdv(id, patch) {
     if (champs.prixDzd > 0 && champs.prixDzd < (r.versements ?? []).reduce((x, v) => x + (v.montantDzd ?? 0), 0)) {
       throw new ErreurMetier('positif_attendu', { champ: 'prixDzd' });
     }
-    tx.update(ref('rdvStudio', id), versFirestore({ ...champs, ...metaMaj(ctx) }));
+    // Terminé sans prix puis prix ajouté (admin) : la vente naît maintenant (D20), sinon l'acompte resterait en avance.
+    const vente = venteNecessaire({ ...champs, venteId: r.venteId }, r.statut);
+    const depuis = vente ? await lireDepuis(tx) : null;
+    const venteId = vente ? ecrireVente(tx, ctx, { client, doc: champs, genre: 'rdv', depuis }) : null;
+    tx.update(ref('rdvStudio', id), versFirestore({ ...champs, ...(venteId ? { venteId } : {}), ...metaMaj(ctx) }));
     if (r.statut !== 'annule') {
       if (s.date !== r.date) ecrireIndex(tx, ctx, r.date, indexApres(ancien, id, null));
       ecrireIndex(tx, ctx, s.date, indexApres(nouveau, id, champs));
@@ -216,9 +220,22 @@ export async function modifierRdv(id, patch) {
   });
 }
 
+/** D2 : refuse de réactiver une fiche dont le client a été remboursé (lu avant la transaction : requête par client). */
+async function refuserSiRembourse(col, id) {
+  const snap = await S.getDoc(ref(col, id));
+  if (!snap.exists()) return;
+  const r = snap.data();
+  if (r.statut !== 'annule') return;
+  const rendus = await S.getDocs(S.query(S.collection(db, 'remboursements'), S.where('clientId', '==', r.clientId)));
+  if (rembourseDepuisVersement(r, rendus.docs.map((d) => ({ id: d.id, ...d.data() })))) {
+    throw new ErreurMetier('reactivation_rembourse');
+  }
+}
+
 /** confirme → termine (vente) | annule (créneau libéré) ; annule → confirme (si le créneau est encore libre). */
 export async function changerStatutRdv(id, vers) {
   const ctx = contexte();
+  if (vers === 'confirme') await refuserSiRembourse('rdvStudio', id);
   return transaction(async (tx) => {
     const r = await lireDoc(tx, 'rdvStudio', id);
     if (!transitionRdvPermise(r.statut, vers)) throw new ErreurMetier('transition_interdite', { de: r.statut, vers });
@@ -325,6 +342,7 @@ export async function modifierShooting(id, patch) {
 export async function changerStatutShooting(id, vers) {
   const ctx = contexte();
   if (!STATUTS_SHOOTING.includes(vers) && vers !== STATUT_SHOOTING_ANNULE) throw new ErreurMetier('valeur_inconnue', { champ: 'statut' });
+  if (vers === 'a_faire') await refuserSiRembourse('shootingsStudio', id);
   return transaction(async (tx) => {
     const r = await lireDoc(tx, 'shootingsStudio', id);
     if (!transitionShootingPermise(r, vers)) throw new ErreurMetier('transition_interdite', { de: r.statut, vers });

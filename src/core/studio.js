@@ -18,6 +18,18 @@ export const STATUTS_SHOOTING_OUVERTS = ['a_faire', 'shooting_fait', 'retouche']
 export const STATUT_SHOOTING_ANNULE = 'annule';
 export const FILTRES_SHOOTING = ['en_cours', 'a_encaisser', 'livres', 'annules', 'tous'];
 
+/**
+ * D2 : de l'argent a-t-il été rendu au client depuis un versement de cette fiche ? Alors elle ne se réactive pas (le « versé »
+ * affiché serait faux) : on crée une nouvelle réservation. Un remboursement annulé ne compte pas.
+ */
+export function rembourseDepuisVersement(r, remboursements) {
+  const dates = liste(r?.versements).map((v) => String(v.date ?? '')).filter(Boolean).sort();
+  if (!dates.length) return false;
+  const l = liste(remboursements);
+  const annules = new Set(l.filter((x) => x?.type === 'annulation').map((x) => x.annuleId));
+  return l.some((x) => x?.type === 'remboursement' && !annules.has(x.id) && String(x.date ?? '') >= dates[0]);
+}
+
 /** Changement de statut permis : annuler tant que rien n'est livré ni vendu ; un annulé ne fait que reprendre « à faire ». */
 export function transitionShootingPermise(s, vers) {
   if (s?.statut === STATUT_SHOOTING_ANNULE) return vers === 'a_faire';

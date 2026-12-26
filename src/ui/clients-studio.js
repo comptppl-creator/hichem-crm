@@ -226,7 +226,7 @@ export async function afficher(conteneur, ctx) {
     const boutons = [];
     if (transitionRdvPermise(r.statut, 'termine')) boutons.push({ libelle: t('studio.terminer'), valeur: 'termine', variante: 'principal' });
     if (r.statut !== 'annule' && etatPaiement(r).etat !== 'total') boutons.push({ libelle: t('studio.verser'), valeur: 'verser' });
-    if (r.statut !== 'termine') boutons.push({ libelle: t('studio.modifier'), valeur: 'modifier' });
+    if (r.statut !== 'termine' || (ctx.estAdmin && !r.venteId)) boutons.push({ libelle: t('studio.modifier'), valeur: 'modifier' });
     if (transitionRdvPermise(r.statut, 'annule')) boutons.push({ libelle: t('studio.annuler_rdv'), valeur: 'annule', variante: 'danger' });
     if (transitionRdvPermise(r.statut, 'confirme')) boutons.push({ libelle: t('studio.reactiver'), valeur: 'confirme' });
     if (ctx.estAdmin && !(r.versements ?? []).length && !r.venteId) boutons.push({ libelle: t('studio.supprimer'), valeur: 'supprimer', variante: 'danger' });

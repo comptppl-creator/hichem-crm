@@ -73,4 +73,29 @@ describe('Studio : annuler un shooting, acompte sur devis (navigateur + émulate
     assert.equal((await adminGet('clients/cli_a')).soldeDzd, -7000);
     assert.deepEqual(p.erreurs, []); await p.contexte.close();
   });
+
+  it('après un remboursement : ni le rendez-vous ni le shooting annulés ne se réactivent', async () => {
+    const jour = ajouterJours(S.today, 2);
+    await adminSet('rdvStudio/r_d2', { clientId: 'cli_a', clientNom: 'Client Alpha', telephone: '0666000111', date: jour, heure: '10:00', dureeMin: 60, debut: 600, fin: 660,
+      type: '', prixDzd: 9000, versements: [{ encaissementId: 'enc_r', montantDzd: 2000, caisse: 'liquide', date: S.today }], statut: 'annule', venteId: null, note: '', ...S.meta, source: 'app' });
+    const sht = await adminGet('shootingsStudio/sht_a');
+    await adminSet('shootingsStudio/sht_a', { ...sht, statut: 'annule' });
+    await adminSet('remboursements/rmb_d2', { clientId: 'cli_a', clientNom: 'Client Alpha', type: 'remboursement', date: S.today, caisse: 'liquide',
+      montantDzd: 2000, motif: 'rendu', annuleId: null, ...S.meta, source: 'app' });
+    const p = await ouvrir('#/clients?vue=studio&onglet=rdv', 'douaa@test.dz');
+    await p.page.locator('#rdv-periode').selectOption('jour');
+    await p.page.locator('#rdv-jour').fill(jour);
+    await p.page.locator('#rdv-jour').dispatchEvent('change');
+    await p.page.locator('#rdv-r_d2').getByRole('button').first().click();
+    await p.page.getByRole('button', { name: 'Réactiver' }).click();
+    await p.page.getByText(/ne se réactive pas/).first().waitFor();
+    assert.equal((await adminGet('rdvStudio/r_d2')).statut, 'annule');
+    await p.page.goto(`${urlBase}/index.html?emu#/clients?vue=studio&onglet=shooting`);
+    await p.page.locator('#filtre-sht-annules').click();
+    await p.page.locator('#sht-sht_a').getByRole('button').first().click();
+    await p.page.getByRole('button', { name: 'Réactiver' }).click();
+    await p.page.getByText(/ne se réactive pas/).first().waitFor();
+    assert.equal((await adminGet('shootingsStudio/sht_a')).statut, 'annule');
+    assert.deepEqual(p.erreurs, []); await p.contexte.close();
+  });
 });
