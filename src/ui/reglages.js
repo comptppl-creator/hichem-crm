@@ -624,7 +624,7 @@ async function modifierMembre(e, employes, salaireActuel, aContrat, d, ctx, rech
 }
 
 // Lots 9, 10 et planning : leurs libellés sont dans organisation-textes.js.
-const COLLECTIONS_LOTS = ['planningSemaines', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour'];
+const COLLECTIONS_LOTS = ['planningSemaines', 'planningHoraires', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour'];
 const libelleCollection = (n) => (COLLECTIONS_LOTS.includes(n) ? tl(`coll.${n}`) : t(`import.coll.${n}`));
 
 // =============================================================================

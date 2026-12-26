@@ -7,7 +7,7 @@ import frReglages from '../../src/i18n/fr.reglages.js';
 import arReglages from '../../src/i18n/ar.reglages.js';
 import { jetonDeCle } from '../../tools/restaurer-sauvegarde.mjs';
 
-const COLLECTIONS_LOTS = ['planningSemaines', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour'];
+const COLLECTIONS_LOTS = ['planningSemaines', 'planningHoraires', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour'];
 
 test('chaque collection sauvegardée a un nom en français et en arabe', () => {
   // Lots 9, 10 et planning : leurs noms sont sous la clé `coll.<nom>` (organisation-textes.js).

@@ -2245,6 +2245,14 @@ service cloud.firestore {
       allow delete: if estAdmin();
     }
 
+    // planningHoraires/{dimanche} : horaire et repos par personne, en vigueur à partir de cette semaine (dirigeant).
+    match /planningHoraires/{du} {
+      allow read: if estEquipe() || estAssistant();
+      allow create, update: if estAdmin() && signeAdmin() && champsExacts(nouv(), ['du', 'personnes', 'majLe', 'majPar'])
+                            && estJour(du) && nouv().du == du && nouv().personnes is map && nouv().personnes.size() <= 20;
+      allow delete: if false;
+    }
+
     // problemes/{id} : registre commun. Historique en ajout seul ; « resolu » est définitif.
     function problemeNeuf(d) {
       return champsExacts(d, ['titre', 'detail', 'urgence', 'etat', 'responsableUid', 'creeParUid', 'creeLe', 'resoluLe', 'historique'])

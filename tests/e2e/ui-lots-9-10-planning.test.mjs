@@ -63,6 +63,29 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     await fin(o, 'planning-admin');
   });
 
+  it('admin : règle les repos d’une personne ; la semaine suivante est reprise sans rien saisir', async () => {
+    const o = await ouvrir('admin@test.dz', '#/planning', 'Planning');
+    const { page } = o;
+    await page.locator('summary', { hasText: 'Horaires et repos' }).click();
+    await page.locator(`#hor-horaire-${S.uids.douaa}`).selectOption('soir');
+    await page.locator(`#hor-vendredi-${S.uids.douaa}`).selectOption('non');
+    await page.locator(`#hor-samedi-${S.uids.douaa}`).selectOption('jamais');
+    assert.equal(await page.locator(`#hor-ref-${S.uids.douaa}`).isVisible(), false);
+    await page.locator('#hor-enregistrer').click();
+    await page.getByText(/Douaa : .*\(soir/).first().waitFor();
+    const h = await adminGet(`planningHoraires/${du}`);
+    assert.equal(h.personnes[S.uids.douaa].horaire, 'soir');
+    assert.equal(await page.getByText(/^Douaa : /).count(), 7, 'une seule ligne par jour');
+    await capture(page, 'planning-horaires');
+    await page.locator('#sem-apres').click();
+    await page.locator('#sem-reprise').waitFor();
+    assert.equal(await page.getByText(/^Douaa : .*\(soir/).count(), 7);
+    await page.locator('#sem-avant').click();
+    await page.locator('#sem-avant').click();
+    await page.locator('#sem-passee').waitFor();
+    await fin(o, 'planning-repos');
+  });
+
   it('équipe : la fiche suit le poste du jour, se coche et garde « qui répond »', async () => {
     const o = await ouvrir('douaa@test.dz', '#/aujourdhui', 'Aujourd’hui');
     const { page } = o;
