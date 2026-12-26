@@ -94,6 +94,7 @@ export default {
   'reglages.users.nouveau_aide': 'يدخل الشخص بعدها بهذا البريد وكلمة السر. لكلمة سر منسية، استعمل «إرسال رابط إعادة التعيين» في القائمة.',
   'reglages.users.nom': 'الاسم',
   'reglages.users.email': 'بريد الدخول',
+  'reglages.users.email_pris': 'هذا البريد له حساب من قبل. اختر «الحساب موجود: نعم» لربطه.',
   'reglages.users.mdp': 'كلمة السر',
   'reglages.users.deja': 'هل الحساب منشأ مسبقًا في Firebase؟',
   'reglages.users.deja_aide': 'اختر «نعم» إذا كان البريد موجودًا (تكرار) أو فشل إنشاء سابق: نربط الحساب بكلمة مروره الحالية دون إعادة إنشائه.',

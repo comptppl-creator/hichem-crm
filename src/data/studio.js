@@ -313,6 +313,9 @@ export async function modifierShooting(id, patch) {
     const client = await lireClient(tx, clientId);
     const s = { ...r, ...patch, clientId };
     exiger(validerShooting(s));
+    if (s.prixDzd > 0 && s.prixDzd < (r.versements ?? []).reduce((x, v) => x + (v.montantDzd ?? 0), 0)) {
+      throw new ErreurMetier('positif_attendu', { champ: 'prixDzd' });   // comme les rendez-vous : jamais sous ce qui est versé
+    }
     tx.update(ref('shootingsStudio', id), versFirestore({ ...champsShooting(s, client), ...metaMaj(ctx) }));
     journaliser(tx, 'studio.shooting.modifier', 'shootingsStudio', id, { remise: s.dateRemise });
   });

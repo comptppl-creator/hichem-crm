@@ -100,6 +100,7 @@ export default {
   'reglages.users.nouveau_aide': 'La personne se connecte ensuite avec cet e-mail et ce mot de passe. Pour un mot de passe oublié, utilisez « Envoyer un lien de réinitialisation » dans la liste.',
   'reglages.users.nom': 'Nom',
   'reglages.users.email': 'E-mail de connexion',
+  'reglages.users.email_pris': 'Cet e-mail a déjà un compte. Choisissez « Compte déjà créé : oui » pour le rattacher.',
   'reglages.users.mdp': 'Mot de passe',
   'reglages.users.deja': 'Compte déjà créé dans Firebase ?',
   'reglages.users.deja_aide': 'Choisissez « oui » si l’e-mail existe déjà (doublon) ou si une création a échoué : on rattache ce compte avec son mot de passe actuel, sans le recréer.',

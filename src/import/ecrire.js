@@ -149,6 +149,9 @@ export function categoriesCompactes(categories) {
   return Object.fromEntries(Object.entries(categories ?? {}).map(([k, c]) => [k, { ...c, conflitsIds: (c.conflitsIds ?? []).slice(0, 50) }]));
 }
 
+/** Champ daté que les règles refusent dans un mois clos, par collection. */
+const DATE_COMPTABLE = { encaissements: 'date', ventes: 'date', depenses: 'date', achatsUsd: 'date', mouvementsCaisse: 'date', remboursements: 'date', operations: 'jourExecution' };
+
 /**
  * @param {PlanImport} plan  sortie de preparerImport
  * @param {{onProgression?: (fait: number, total: number) => void, remplacerCaisses?: boolean}} [opts]
@@ -191,6 +194,15 @@ export async function ecrireImport(plan, { onProgression, remplacerCaisses } = {
   const total = 1 + noms.reduce((s, n) => s + aEcrire[n].length, 0);
   let fait = 0;
   const progression = () => { if (typeof onProgression === 'function') { try { onProgression(fait, total); } catch { /* affichage */ } } };
+
+  // Mois clos : les règles refuseraient ces écritures APRÈS les clients (dettes sans aucune ligne). On refuse avant tout.
+  const verrou = typeof d.lireReglages === 'function' ? String((await d.lireReglages())?.verrouCompta ?? '') : '';
+  if (verrou) {
+    const closes = Object.entries(DATE_COMPTABLE).reduce((n, [col, champ]) => n + (aEcrire[col] ?? []).filter((x) => typeof x[champ] === 'string' && x[champ] < verrou).length, 0);
+    if (closes) {
+      throw new ErreurMetier('refuse', { message: `Import impossible : ${closes} écriture(s) du fichier datent d'un mois déjà clôturé (avant le ${verrou.split('-').reverse().join('/')}). Rien n'a été écrit.` });
+    }
+  }
 
   const idImport = d.nouvelId('imp');
   const rapport = rapportTronque(plan.rapport);

@@ -233,8 +233,8 @@ async function ecranService(conteneur, ctx) {
       // Passation : on garde Notes et Liquide compté ; le reste (compte rendu, autres problèmes, BaridiMob, relais)
       // est replié dans « Plus de détails » (rien n'est supprimé). Le bloc s'ouvre seul s'il y a déjà du contenu
       // ou si une erreur s'y trouve.
-      const aDetails = !!(existant?.compteRendu || existant?.problemes || existant?.caisseComptee?.baridimobDzd != null || existant?.passation?.versMembre);
-      const champs = [cMembre, cNotes, cLiquide, cRendu, cProblemes, cBaridi, cVers].filter(Boolean);
+      const aDetails = !!(existant?.problemes || existant?.caisseComptee?.baridimobDzd != null || existant?.passation?.versMembre);
+      const champs = [cMembre, cRendu, cNotes, cLiquide, cProblemes, cBaridi, cVers].filter(Boolean);
       const form = C.formulaire({
         id: 'form-service', champs, libelleEnvoyer: existant ? t('equipe.service.mettre_a_jour') : t('equipe.service.envoyer'),
         valider: (v) => {
@@ -258,7 +258,7 @@ async function ecranService(conteneur, ctx) {
       });
 
       // Les 4 champs repliés sont déplacés dans « Plus de détails » (la validation et la lecture des valeurs restent celles du formulaire).
-      const blocPlus = C.blocDetails(t('equipe.service.plus'), [cRendu.el, cProblemes.el, cBaridi.el, cVers.el], { ouvert: aDetails });
+      const blocPlus = C.blocDetails(t('equipe.service.plus'), [cProblemes.el, cBaridi.el, cVers.el], { ouvert: aDetails });
       blocPlus.id = 'details-passation';
       form.el.querySelector('.form-actions').before(blocPlus);
       form.el.addEventListener('submit', () => { if (blocPlus.querySelector('.champ-invalide')) blocPlus.open = true; });
@@ -696,7 +696,7 @@ function sectionTaches(lu, mois, d, ctx, recharger) {
     valider: (v) => {
       const e = [];
       if (v.nombre !== null && !/^\d{1,4}$/.test(String(v.nombre))) e.push({ champ: 'nombre', code: 'entier_attendu' });
-      else if (v.nombre !== null && Number(v.nombre) < 1) e.push({ champ: 'nombre', code: 'positif_attendu' });
+      else if (v.nombre !== null && Number(v.nombre) < 1) e.push({ champ: 'nombre', code: 'positif_attendu', message: t('equipe.taches.au_moins_une') });
       if (v.date !== null && !estJour(v.date)) e.push({ champ: 'date', code: 'date_invalide' });
       return e;
     },
@@ -774,7 +774,10 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
   const utiliseEval = reglageEvaluation(ctx.reglages).utiliserPourPaie === true;
   const evalPaie = utiliseEval ? primesPourPaie(lu.evaluationPrimes) : null;
   if (utiliseEval) for (const e of lu.employes) primes.set(e.id, { mode: 'evaluation', primeDzd: evalPaie?.get(e.id) ?? 0 });
-  const employes = (figee ? lu.employes.filter((e) => lu.paieMois.lignes?.[e.id]) : lu.employes.filter((e) => e.actif !== false));
+  // Un employé archivé reste visible les mois où il a encore une paie, une retenue d'avance ou une absence.
+  const aDuMois = (e) => lu.depenses.some((x) => x.employeId === e.id && x.periode === mois) || lu.absences.some((a) => a.employeId === e.id && String(a.date).slice(0, 7) === mois)
+    || lu.avancesSalaire.some((a) => a.employeId === e.id && retenueAvance(a, mois) > 0);
+  const employes = (figee ? lu.employes.filter((e) => lu.paieMois.lignes?.[e.id]) : lu.employes.filter((e) => e.actif !== false || aDuMois(e)));
   if (!employes.length) {
     return [C.etatVide({ titre: t('equipe.paie.vide'), texte: t('equipe.paie.vide_aide'), icone: 'equipe', action: { libelle: t('equipe.paie.aller_membres'), lien: '#/reglages/membres' } })];
   }
@@ -793,7 +796,7 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
         : C.bouton({ libelle: t('equipe.paie.figer'), variante: 'principal', id: 'btn-figer-paie', onClick: () => figer(mois, fiches.map((x) => x.f), d, ctx, recharger) }),
       figee ? null : C.el('p', { class: 'texte-discret', text: t('equipe.paie.figer_aide') }),
       precAFiger ? C.el('p', { id: 'paie-prec-non-figee', attrs: { role: 'alert' } },
-        C.badge(t('equipe.paie.prec_non_figee', { mois: libelleMois(decalerMois(mois, -1)) }), 'alerte')) : null,
+        C.el('strong', { text: t('equipe.paie.prec_non_figee', { mois: libelleMois(decalerMois(mois, -1)) }) })) : null,
       utiliseEval && !figee ? C.el('p', { class: 'texte-discret', id: 'paie-source-eval',
         text: t(evalPaie ? 'equipe.paie.source_eval' : 'equipe.paie.source_eval_absente') }) : null,
     ],
@@ -952,6 +955,9 @@ async function absence(e, mois, d, ctx, recharger) {
     titre: t('equipe.paie.absence_titre', { nom: e.nom || C.libelleExecutant(e.id) }), champs: [cDate, cJust, cMotif], ok: t('bouton.enregistrer'),
     valider: (v) => (estJour(v.date) ? [] : [{ champ: 'date', code: 'date_invalide' }]),
     enregistrer: async (v) => {
+      if (v.date > ctx.today() && !(await ctx.confirmer(t('equipe.paie.absence_future', { date: formatDate(v.date) })))) {
+        throw Object.assign(new Error('annule'), { code: 'annule' });
+      }
       const id = `${e.id}_${v.date}`;
       // Ressaisir un jour écrasait l'absence sans le dire, donc la retenue sur salaire changeait en silence.
       if (await d.repos.absences.get(id)) {
