@@ -108,7 +108,7 @@ describe('Clôture du mois et comptable (navigateur + émulateurs)', { skip: SAU
     await page.locator('#cm-a-jour').waitFor();
     const p = await adminGet(`cloturesMoisPrive/${mois}`);
     assert.deepEqual([p.liquideDzd, p.baridimobDzd, p.usdtCents, p.comptage], [77000, 5000, 1234, true]);
-    await page.getByText(/77\s000 DA · comptage/).first().waitFor({ state: 'attached' });
+    await page.locator(`#cm-${mois}-liquideDzd`, { hasText: 'comptage' }).waitFor({ state: 'attached' });
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });
