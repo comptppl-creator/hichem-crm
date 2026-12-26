@@ -233,8 +233,8 @@ async function ecranService(conteneur, ctx) {
       // Passation : on garde Notes et Liquide compté ; le reste (compte rendu, autres problèmes, BaridiMob, relais)
       // est replié dans « Plus de détails » (rien n'est supprimé). Le bloc s'ouvre seul s'il y a déjà du contenu
       // ou si une erreur s'y trouve.
-      const aDetails = !!(existant?.problemes || existant?.caisseComptee?.baridimobDzd != null || existant?.passation?.versMembre);
-      const champs = [cMembre, cRendu, cNotes, cLiquide, cProblemes, cBaridi, cVers].filter(Boolean);
+      const aDetails = !!(existant?.compteRendu || existant?.problemes || existant?.caisseComptee?.baridimobDzd != null || existant?.passation?.versMembre);
+      const champs = [cMembre, cNotes, cLiquide, cRendu, cProblemes, cBaridi, cVers].filter(Boolean);
       const form = C.formulaire({
         id: 'form-service', champs, libelleEnvoyer: existant ? t('equipe.service.mettre_a_jour') : t('equipe.service.envoyer'),
         valider: (v) => {
@@ -258,7 +258,7 @@ async function ecranService(conteneur, ctx) {
       });
 
       // Les 4 champs repliés sont déplacés dans « Plus de détails » (la validation et la lecture des valeurs restent celles du formulaire).
-      const blocPlus = C.blocDetails(t('equipe.service.plus'), [cProblemes.el, cBaridi.el, cVers.el], { ouvert: aDetails });
+      const blocPlus = C.blocDetails(t('equipe.service.plus'), [cRendu.el, cProblemes.el, cBaridi.el, cVers.el], { ouvert: aDetails });
       blocPlus.id = 'details-passation';
       form.el.querySelector('.form-actions').before(blocPlus);
       form.el.addEventListener('submit', () => { if (blocPlus.querySelector('.champ-invalide')) blocPlus.open = true; });
