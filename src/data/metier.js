@@ -25,6 +25,7 @@
 //    ou lot), pour ne rien garder en état global.
 // =============================================================================
 import { peutProlonger, peutPauser, cumulProlongation, estProlongation, estEnPause, idProlongation, origineDe } from '../core/prolongation.js';
+import { planArret, peutArreter } from '../core/arret-sponsor.js';
 import { noterSaisie } from './activite.js';
 import { db } from './firebase.js';
 // >>> LOT 5 : journal des modifications
@@ -544,6 +545,93 @@ export async function pauserOperation(opId, enPause) {
     const suite = { ...(op.suite ?? {}), pause: enPause, pauseLe: ctx.now, pausePar: ctx.uid };
     tx.update(ref('operations', opId), versFirestore({ suite, ...metaMaj(ctx.uid, ctx.now) }));
     journaliser(tx, enPause ? 'operation.pause' : 'operation.reprendre', 'operations', opId, { client: op.clientId });
+    return true;
+  });
+}
+
+/** Lignes de prolongation d'un sponsoring (lecture hors transaction ; chacune est relue dans la transaction). */
+export async function lignesProlongation(op) {
+  const s = await S.getDocs(S.query(S.collection(db, 'operations'), S.where('clientId', '==', op.clientId)));
+  return s.docs.filter((d) => d.id.startsWith(`pro_${op.id}_`)).map((d) => ({ ...depuisFirestore(d.data()), id: d.id }));
+}
+
+/**
+ * « Arrêter et facturer le consommé » (équipe et admin) : nouveau prix au prorata, dette ajustée (trop-payé = avance), sponsoring
+ * clos, alerte au dirigeant. Une seule fois : déjà arrêté → false sans rien refaire. `alerte(plan, client)` → {titre, texte}.
+ */
+export async function arreterSponsor(opId, consommeUsdCents, alerte) {
+  const ctx = contexte();
+  const lu = await S.getDoc(ref('operations', opId));
+  if (!lu.exists()) throw new ErreurMetier('transition_interdite', { champ: 'statut' });
+  const connues = await lignesProlongation({ ...depuisFirestore(lu.data()), id: opId });
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    if (op.arret) return false;
+    if (!peutArreter({ ...op, id: opId })) throw new ErreurMetier('transition_interdite', { champ: 'statut', statut: op.statut });
+    const lignes = [];
+    for (const l of connues) lignes.push({ ...(await lireOperation(tx, l.id)), id: l.id });
+    // Une prolongation ajoutée entre-temps : le cumul ne concorde plus, on recommence.
+    const derniere = op.suite?.derniere;
+    if (derniere && !lignes.some((l) => l.id === derniere) && (await tx.get(ref('operations', derniere))).exists()) throw new ErreurMetier('conflit', { champ: '_' });
+    const client = await lireClient(tx, op.clientId);
+    const plan = planArret({ ...op, id: opId }, lignes, consommeUsdCents);
+    const depuisReglages = await lireReglagesTx(tx);
+    const jour = op.jourExecution;
+    if (jour && depuisReglages.verrouCompta && jour < depuisReglages.verrouCompta) throw new ErreurMetier('date_verrouillee', { champ: '_' });
+    for (const l of plan.lignes) {
+      const a = l.avant;
+      const arret = { prixAvantDzd: a.prixDzd, budgetAvantUsdCents: a.budgetUsdCents, statutAvant: a.statut, le: ctx.now, par: ctx.uid };
+      const suite = l.id === opId && op.suite?.jours ? { suite: { ...op.suite, ...plan.suite } } : {};
+      tx.update(ref('operations', l.id), versFirestore({
+        statut: 'termine', prixDzd: l.prix, budgetUsdCents: l.consomme, termineLe: ctx.now, arret, ...suite, ...metaMaj(ctx.uid, ctx.now),
+      }));
+    }
+    const { titre, texte } = alerte(plan, client);
+    tx.set(ref('alertes', `arret_${opId}_${ctx.now}`), versFirestore({
+      ...metaCreation(ctx.uid, ctx.now),
+      titre: titre.slice(0, 120), texte: texte.slice(0, 2000), source: 'equipe', niveau: 'urgent', categorie: 'paiement',
+      lien: { type: 'client', id: op.clientId, nom: String(client.nom ?? '').slice(0, 120) }, cle: null, statut: 'nouvelle',
+      visibilite: 'admin', date: ctx.today, resoluPar: null, resoluLe: null,
+    }));
+    appliquerSolde(tx, client, plan.delta, ctx);
+    journaliser(tx, 'operation.arreter', 'operations', opId, {
+      client: op.clientId, ancien: plan.totalAncien, nouveau: plan.totalNouveau, consomme: consommeUsdCents, budget: plan.totalBudget,
+    });
+    return true;
+  });
+}
+
+/** Le dirigeant annule un arrêt : prix, budget et statut d'avant reviennent, la dette aussi. Pour corriger : annuler puis refaire. */
+export async function annulerArret(opId) {
+  const ctx = contexte();
+  exigerAdmin(ctx.s);
+  const lu = await S.getDoc(ref('operations', opId));
+  const connues = lu.exists() ? await lignesProlongation({ ...depuisFirestore(lu.data()), id: opId }) : [];
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    if (!op.arret) return false;
+    const lignes = [];
+    for (const l of connues) lignes.push({ ...(await lireOperation(tx, l.id)), id: l.id });
+    const arretees = [{ ...op, id: opId }, ...lignes.filter((l) => l.arret?.le === op.arret.le)];
+    const client = await lireClient(tx, op.clientId);
+    let delta = 0;
+    let dzd = 0;
+    let usd = 0;
+    for (const l of arretees) {
+      const x = l.arret;
+      delta += dansDette({ ...l, prixDzd: x.prixAvantDzd, statut: x.statutAvant }) - dansDette(l);
+      if (l.id !== opId) { dzd += x.prixAvantDzd - l.prixDzd; usd += x.budgetAvantUsdCents - l.budgetUsdCents; }
+    }
+    for (const l of arretees) {
+      const x = l.arret;
+      const suite = l.id === opId && op.suite?.jours ? { suite: { ...op.suite, dzd: op.suite.dzd + dzd, usd: op.suite.usd + usd } } : {};
+      tx.update(ref('operations', l.id), versFirestore({
+        statut: x.statutAvant, prixDzd: x.prixAvantDzd, budgetUsdCents: x.budgetAvantUsdCents, termineLe: null, arret: null, ...suite,
+        ...metaMaj(ctx.uid, ctx.now),
+      }));
+    }
+    appliquerSolde(tx, client, delta, ctx);
+    journaliser(tx, 'operation.arret_annuler', 'operations', opId, { client: op.clientId, delta });
     return true;
   });
 }
