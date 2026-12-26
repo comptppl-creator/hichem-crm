@@ -277,6 +277,33 @@ export const noteAcompte = (c) => `Acompte du site ${c.ref || code(c.id)}`.slice
 export const noteReste = (c) => `Reste du site ${c.ref || code(c.id)}`.slice(0, 300);
 
 // ---------------------------------------------------------------------------
+// « Remboursé » sur l'alerte d'argent d'une annulation : l'alerte est fermée pour tout le monde (siteRembourses/{commande})
+// ---------------------------------------------------------------------------
+/** Id de l'écriture « Rendre l'avance » d'une commande annulée : une seule par commande. */
+export const idRemboursementSite = (idCommande) => `rmb_site_${idCommande}`;
+
+/** Alerte d'argent d'une commande annulée (acompte à rembourser / à enregistrer) : celle qui porte le bouton « Remboursé ». */
+export function alerteArgentAnnulation(type, commande, liaison = null) {
+  if (!commande || commande.statut !== 'cancelled') return false;
+  if (type === 'site_rembourser' || type === 'site_rembourse_crm') return true;
+  return type === 'site_ecart' && (liaison?.acompteDzd ?? null) !== null;
+}
+
+/**
+ * Remboursement du client déjà saisi pour cette annulation (« Rendre l'avance » fait à la main) : même montant que l'acompte,
+ * daté du jour de l'annulation ou après, jamais annulé, et pas déjà rattaché à une autre commande (`pris` = ids).
+ */
+export function remboursementDejaSaisi(remboursements, commande, { pris = new Set() } = {}) {
+  const l = Array.isArray(remboursements) ? remboursements : [];
+  const annules = new Set(l.filter((r) => r?.type === 'annulation').map((r) => r.annuleId));
+  const t = commande.annuleeLe || commande.acompteLe || commande.creeLe;
+  const depuis = t > 0 ? jourDe(t) : '';
+  return l.filter((r) => r?.type === 'remboursement' && r.montantDzd === commande.acompteDzd && String(r.date) >= depuis
+    && !annules.has(r.id) && !pris.has(r.id))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
 // Alertes (calculées à l'ouverture, jamais stockées : clés stables `auto_{type}_{id}`)
 // ---------------------------------------------------------------------------
 /**

@@ -2057,6 +2057,17 @@ Unit `pont-site.test.js` (23 avec la validation et les alertes), `site-firebase.
 ### Phase 2
 ~~Import des RDV / shootings / réglages studio depuis la sauvegarde de l'ancien CRM~~ → **fait au §41 (D48)**. Reste à faire : écriture facultative du site (S4, `days/{date}`) ; relance WhatsApp « réservation au studio » ; fusion de doublons client ; correction automatique par différence après la vente.
 
+### « Remboursé » sur l'alerte d'argent d'une annulation
+
+Dans « Alertes », `site_rembourser`, `site_rembourse_crm` et l'écart « annulée après acompte » portent un bouton **Remboursé** (équipe et admin). La fermeture vaut pour TOUS les comptes : `siteRembourses/{commande}` = `{commandeId, mode, montantDzd, caisse, clientId, remboursementId, par, le}`, création seule (règles : ni modification ni suppression), plus une ligne de journal `site.rembourse`.
+
+- `mode: remboursement` : « Rendre l'avance » (`remboursements/rmb_site_{commande}`, plafond = min(avance, acompte)) et fermeture dans la même transaction (`metier.enregistrerRemboursement`, champ `siteCommande`). Id unique : deux clics ou deux appareils n'écrivent qu'une fois.
+- `mode: deja` : un remboursement du même montant, daté de l'annulation ou après, non annulé et non rattaché ailleurs est proposé ; la fermeture n'écrit rien en caisse.
+- `mode: sans_ecriture` : aucune avance à rendre, acompte annulé à la main, ou acompte antérieur au départ des caisses.
+- Acompte pas encore dans le CRM : client retrouvé par téléphone (ou choisi / créé), acompte enregistré (`encaissements/site_{commande}`, premier jour ouvert si le mois est clos), puis rendu.
+- Annuler ensuite le remboursement (admin) rétablit la caisse mais ne rouvre pas l'alerte.
+- `siteRembourses` n'est pas dans la sauvegarde ; la remise à zéro la vide.
+
 ## 40. Suite du suivi par page : filtre Page partout, clé plateforme + pageId, archivage, recherche sans plafond (décision D47)
 *(Numérotation : le §39 / D46 est le pont du site de réservation du studio, écrit en parallèle ; ce lot prend §40 / D47.)*
 

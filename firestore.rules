@@ -2478,6 +2478,27 @@ service cloud.firestore {
       return d.keys().hasAll(['commandes', 'majLe']) && d.keys().hasOnly(['commandes', 'majLe'])
              && d.commandes is map && d.commandes.size() <= 500 && d.majLe == request.time;
     }
+    // §39 : siteRembourses/{commande} — alerte d'argent d'une annulation fermée par « Remboursé », pour tout le monde.
+    // Création seule (jamais modifiée ni supprimée) : une commande ne se ferme qu'une fois. La trace doit dire vrai :
+    // le montant et la caisse sont ceux du remboursement cité (écrit dans la même transaction, ou déjà là).
+    function rembourseCite(d) { return getAfter(/databases/$(database)/documents/remboursements/$(d.remboursementId)).data; }
+    match /siteRembourses/{commande} {
+      allow read: if estEquipe() || estAssistant();
+      allow create: if estEquipe()
+                    && nouv().keys().hasAll(['commandeId', 'mode', 'montantDzd', 'caisse', 'clientId', 'remboursementId', 'par', 'le'])
+                    && nouv().keys().hasOnly(['commandeId', 'mode', 'montantDzd', 'caisse', 'clientId', 'remboursementId', 'par', 'le'])
+                    && nouv().commandeId == commande && commande.size() <= 90
+                    && nouv().par == request.auth.uid && ms(nouv().le) && idOuNull(nouv().clientId)
+                    && ((nouv().mode == 'sans_ecriture' && nouv().montantDzd == 0 && nouv().caisse == null && nouv().remboursementId == null)
+                        || (nouv().mode in ['remboursement', 'deja'] && nouv().remboursementId is string
+                            && (nouv().mode == 'deja' || nouv().remboursementId == 'rmb_site_' + commande)
+                            && rembourseCite(nouv()).type == 'remboursement'
+                            && rembourseCite(nouv()).montantDzd == nouv().montantDzd
+                            && rembourseCite(nouv()).caisse == nouv().caisse
+                            && rembourseCite(nouv()).clientId == nouv().clientId));
+      allow update, delete: if false;
+    }
+
     match /siteMasquees/{uid} {
       allow get: if estEquipe() && request.auth.uid == uid;
       allow create, update: if estEquipe() && request.auth.uid == uid && siteMasqueesDoc(nouv());

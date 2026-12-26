@@ -823,8 +823,11 @@ export async function enregistrerRemboursement(saisie) {
   if (sourcesIds.length) return enregistrerRemboursementFusion(ctx, id, saisie, sourcesIds);
   // Le solde en cache n'est pas une preuve : l'avance à rendre est recalculée à partir des écritures du client.
   const avance = saisie?.clientId ? await avanceCalculee(saisie.clientId) : 0;
+  // §39 : remboursement d'une annulation du site → la fermeture de l'alerte est écrite dans la MÊME transaction.
+  const siteCommande = saisie?.siteCommande ?? null;
   return transaction(async (tx) => {
     if ((await tx.get(ref('remboursements', id))).exists()) return id;
+    if (siteCommande && (await tx.get(ref('siteRembourses', siteCommande))).exists()) return id;   // déjà fermée ailleurs
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie?.date ?? ctx.today };
@@ -834,8 +837,41 @@ export async function enregistrerRemboursement(saisie) {
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);
     journaliser(tx, 'remboursement.creer', 'remboursements', id, { client: client.id, montant: doc.montantDzd, caisse: doc.caisse });
+    if (siteCommande) {
+      noterAlerteFermee(tx, ctx, { commande: siteCommande, mode: 'remboursement', montantDzd: doc.montantDzd, caisse: doc.caisse, clientId: client.id, remboursementId: id });
+    }
     return id;
   });
+}
+
+/** §39 : trace « qui / quand / montant / caisse » d'une alerte d'argent fermée (jamais modifiée). */
+function noterAlerteFermee(tx, ctx, { commande, mode, montantDzd = 0, caisse = null, clientId = null, remboursementId = null }) {
+  tx.set(ref('siteRembourses', commande), { commandeId: commande, mode, montantDzd, caisse, clientId, remboursementId, par: ctx.uid, le: ctx.now });
+  journaliser(tx, 'site.rembourse', 'siteRembourses', commande, { montant: montantDzd, caisse: caisse ?? '', mode });
+}
+
+/** Ferme l'alerte d'argent d'une annulation du site SANS écriture de caisse (déjà remboursé, ou rien à écrire). */
+export async function fermerAlerteSite(saisie) {
+  const ctx = contexte();
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('siteRembourses', saisie.commande))).exists()) return false;
+    noterAlerteFermee(tx, ctx, saisie);
+    return true;
+  });
+}
+
+/** Solde SIGNÉ d'un client, recalculé à partir de ses écritures (négatif = avance). */
+export async function soldeRecalcule(clientId) {
+  const filtre = { where: [['clientId', '==', clientId]] };
+  try {
+    const [client, operations, ventes, encaissements, { lignesOuvertes }, remboursements] = await Promise.all([
+      repos.clients.get(clientId), repos.operations.list(filtre), repos.ventes.list(filtre), repos.encaissements.list(filtre),
+      chargerLignesOuvertes(clientId), repos.remboursements.list(filtre),
+    ]);
+    return client ? { client, solde: soldeClient(client, operations, ventes, encaissements, lignesOuvertes, remboursements), remboursements } : null;
+  } catch (e) {
+    throw traduireErreur(e);
+  }
 }
 
 /**

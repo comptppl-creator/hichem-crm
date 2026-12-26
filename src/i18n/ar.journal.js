@@ -11,7 +11,7 @@ export default {
   'journal.lus': 'عدد التعديلات المعروضة: {n}', 'journal.fleche': '←', 'journal.oui': 'نعم', 'journal.non': 'لا', 'journal.inconnu': 'حساب غير معروف', 'journal.recu': 'وصل إلى الخادم في {quand}',
   'journal.col.clients': 'زبون', 'journal.col.operations': 'سبونسورينغ', 'journal.col.encaissements': 'مبلغ مقبوض',
   'journal.col.ventes': 'بيع', 'journal.col.depenses': 'مصروف', 'journal.col.achatsUsd': 'شراء دولار',
-  'journal.col.mouvementsCaisse': 'حركة صندوق', 'journal.col.remboursements': 'استرجاع',
+  'journal.col.mouvementsCaisse': 'حركة صندوق', 'journal.col.remboursements': 'استرجاع', 'journal.col.siteRembourses': 'تنبيه إلغاء (الموقع)',
   'journal.col.sponsorsOuverts': 'سبونسور مفتوح', 'journal.col.lignesSponsorOuvert': 'سطر سبونسور مفتوح',
   'journal.col.settings': 'الإعدادات', 'journal.col.chargesFixes': 'مصروف ثابت', 'journal.col.comptesPub': 'حساب إعلاني',
   'journal.col.pubPaiements': 'دفع الإعلانات', 'journal.col.contratsPaie': 'الراتب', 'journal.col.avancesSalaire': 'تسبيق على الراتب',
