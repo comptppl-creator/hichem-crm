@@ -99,7 +99,7 @@ export async function afficher(conteneur, ctx) {
 
   async function charger() {
     if (!actif) return;
-    C.vider(conteneur).append(entete(), navOnglets(), C.chargement());
+    C.actualiser(conteneur, () => [entete(), navOnglets(), C.chargement()]);
     try {
       if (!etat.M) {
         const [M, { chargerClients }] = await Promise.all([import('../data/studio.js'), import('../data/chargements.js')]);

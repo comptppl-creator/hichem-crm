@@ -53,7 +53,7 @@ export async function afficher(conteneur, ctx) {
   const memoiresTableau = {}; // pages de « Mon tableau du jour », gardées quand l’accueil se recharge après une action
   const charger = async () => {
     if (!actif) return;
-    C.vider(conteneur).append(entete(ctx, charger), boutonNouveau(), C.chargement());
+    C.actualiser(conteneur, () => [entete(ctx, charger), boutonNouveau(), C.chargement()]);
     try {
       const [{ chargerAccueil }, m] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
       metier = m;

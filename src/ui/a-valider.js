@@ -310,7 +310,7 @@ export async function afficher(conteneur, ctx) {
 
   async function charger() {
     if (!actif) return;
-    C.vider(conteneur).append(entete(), C.chargement());
+    C.actualiser(conteneur, () => [entete(), C.chargement()]);
     try {
       api = await import('../data/propositions.js');
       const d = await api.chargerPropositions();

@@ -663,6 +663,30 @@ export function chargement(texte = t('commun.chargement')) {
     el('p', { class: 'etat-texte', text: texte }));
 }
 
+/**
+ * Rechargement d'un écran après une saisie. S'il est déjà affiché, on le GARDE (plus d'écran vide à attendre), mais les
+ * montants et détails sont masqués et rien n'est cliquable : jamais un ancien solde montré comme à jour. Au premier
+ * chargement, affiche `sinon()`. Si c'est long, on le dit et on propose de recharger la page.
+ */
+export function actualiser(zone, sinon, { delai = 10_000 } = {}) {
+  const contenu = [...zone.children].filter((x) => !x.matches('.etat-actualisation'));
+  if (!contenu.length || contenu.some((x) => x.matches('.etat-chargement, .etat-erreur'))) {
+    vider(zone).append(...[sinon()].flat().filter(Boolean));
+    return false;
+  }
+  zone.querySelector(':scope > .etat-actualisation')?.remove();
+  for (const x of contenu) { x.inert = true; x.classList.add('en-actualisation'); }
+  const texte = el('p', { text: t('commun.actualisation') });
+  const bandeau = el('div', { class: 'etat-actualisation', attrs: { role: 'status' } }, texte);
+  zone.prepend(bandeau);
+  setTimeout(() => {
+    if (!bandeau.isConnected) return;
+    texte.textContent = t('commun.actualisation_longue');
+    bandeau.append(bouton({ libelle: t('commun.recharger_page'), variante: 'secondaire', onClick: () => location.reload() }));
+  }, delai);
+  return true;
+}
+
 export function messageErreur(e) {
   const code = e?.code;
   if (typeof code === 'string') {

@@ -141,7 +141,7 @@ export async function afficher(conteneur, ctx) {
         action: { libelle: t('bouton.retour'), lien: '#/argent/recus' } }));
       return;
     }
-    C.vider(conteneur).append(entete(charger), navOnglets(onglets, sous), C.chargement());
+    C.actualiser(conteneur, () => [entete(charger), navOnglets(onglets, sous), C.chargement()]);
     try {
       if (!modules) {
         const [chargements, metier, repo, pc] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js'), import('../data/repo.js'),

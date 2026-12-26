@@ -25,7 +25,7 @@ export async function afficher(conteneur, ctx) {
 
   async function charger() {
     if (!actif) return;
-    C.vider(conteneur).append(entete(), C.chargement());
+    C.actualiser(conteneur, () => [entete(), C.chargement()]);
     try {
       const [ch, metier] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
       etat.metier = metier;

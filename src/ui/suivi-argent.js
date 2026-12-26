@@ -70,7 +70,7 @@ export async function afficher(conteneur, ctx) {
         action: { libelle: t('bouton.retour'), lien: '#/argent/recus' } }));
       return;
     }
-    C.vider(conteneur).append(entete(charger), navParties(partie, admin), C.chargement());
+    C.actualiser(conteneur, () => [entete(charger), navParties(partie, admin), C.chargement()]);
     try {
       const [{ repos }, ch] = await Promise.all([import('../data/repo.js'), import('../data/chargements.js')]);
       const p = periodeSuivi(periode, ctx.today());
