@@ -838,7 +838,7 @@ async function rouvrir(mois, d, ctx, recharger) {
 
 function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
   const absences = lu.absences.filter((a) => a.employeId === e.id && String(a.date).slice(0, 7) === mois).sort((a, b) => a.date.localeCompare(b.date));
-  const avances = lu.avancesSalaire.filter((a) => a.employeId === e.id && a.actif === true);
+  const avances = lu.avancesSalaire.filter((a) => a.employeId === e.id && a.actif === true && !a.arretMois);
   const lignes = [
     kv(t('equipe.paie.base'), dzd(f.baseDzd)),
     kv(t('equipe.paie.prime_equipe'), dzd(f.primeEquipeDzd)),
@@ -984,7 +984,7 @@ async function gererAbsence(a, d, ctx, recharger) {
 
 async function arreterAvance(a, d, ctx, recharger) {
   if (!(await ctx.confirmer(t('equipe.paie.avance_arreter_confirmer'), { danger: true, ok: t('equipe.paie.avance_arreter') }))) return;
-  try { await d.repos.avancesSalaire.update(a.id, { actif: false }); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+  try { await d.repos.avancesSalaire.update(a.id, { arretMois: moisDe(ctx.today()) }); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
 }
 
 // =============================================================================
