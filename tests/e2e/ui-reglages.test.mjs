@@ -468,7 +468,7 @@ describe('Réglages (navigateur + émulateurs)', { skip: SAUTER, timeout: 900_00
     await f.locator('[name="motDePasse"]').fill('motdepasse-test-2');
     await f.locator('[name="role"]').selectOption('admin');
     await f.getByRole('button', { name: 'Créer le compte' }).click();
-    await f.getByText('Cela ressemble à une saisie en double.').waitFor();
+    await f.getByText('Cet e-mail a déjà un compte', { exact: false }).waitFor();
     assert.equal((await adminList('users')).length, 3);
     // son propre compte : ni rôle ni état modifiables
     await page.locator(`#user-${UIDS.admin} .ligne-principal`).click();

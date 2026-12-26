@@ -69,7 +69,8 @@ export function dzdVersUsdCents(dzd, taux) {
 }
 
 function nettoyer(texte) {
-  return texte.replace(/[\s\u00A0\u202F\u2009]+/g, '');
+  // Un clavier arabe saisit ٠-٩ ou ۰-۹ : ce sont les mêmes chiffres.
+  return texte.replace(/[\s\u00A0\u202F\u2009]+/g, '').replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 0xF));
 }
 
 /** Saisie d'un montant en dinars -> entier, ou null si illisible. */

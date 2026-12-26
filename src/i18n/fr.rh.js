@@ -81,6 +81,7 @@ export default {
   'rh.conge.vide': 'Aucun congé.',
   'rh.conge.annuler': 'Annuler',
   'rh.conge.annuler_confirme': 'Annuler le congé du {du} au {au} ?',
+  'rh.conge.annuler_ok': 'Annuler ce congé',
   'rh.conge.annule': 'Congé annulé.',
 
   'rh.absences.titre': 'Absences de l’année',
