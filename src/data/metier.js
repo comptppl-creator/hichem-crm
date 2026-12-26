@@ -35,7 +35,7 @@ import * as S from './sdk.js';
 import { sessionRequise } from './session.js';
 import { repos } from './repo.js';
 import { chargerLignesOuvertes } from './chargements.js';
-import { lireReglages } from './reglages.js';
+import { lireReglages, noterEcritureReglages } from './reglages.js';
 import { depuisFirestore, traduireErreur, versDoc, versFirestore } from './outils.js';
 import { CATEGORIES_PAIE, fusionnerReglages } from '../core/constants.js';
 import { ErreurMetier } from '../core/erreurs.js';
@@ -1036,13 +1036,15 @@ export async function nouveauDepartCaisses({ depuis, liquideDzd, baridimobDzd, u
   for (const [champ, v] of [['liquideDzd', liquideDzd], ['baridimobDzd', baridimobDzd], ['usdtCents', usdtCents]]) {
     if (!Number.isSafeInteger(v)) throw new ErreurMetier('montant_invalide', { champ });
   }
-  return transaction(async (tx) => {
+  const res = await transaction(async (tx) => {
     const snap = await tx.get(ref('settings', 'general'));
     const courant = snap.exists() ? depuisFirestore(snap.data()) : null;
     const complet = fusionnerReglages({ ...(courant ?? {}), caisses: { depuis, liquideDzd, baridimobDzd, usdtCents } });
     tx.set(ref('settings', 'general'), versFirestore({ ...complet, ...metaMaj(ctx.uid, ctx.now) }));
     journaliser(tx, 'caisse.depart', 'settings', 'general', { depuis, liquideDzd, baridimobDzd, usdtCents });
   });
+  noterEcritureReglages(ctx.now);
+  return res;
 }
 
 // ---------------------------------------------------------------------------

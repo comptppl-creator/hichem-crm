@@ -16,10 +16,22 @@ function exiger(res) {
   if (!res.ok) throw new ErreurMetier(res.erreurs[0].code, { champ: res.erreurs[0].champ, erreurs: res.erreurs });
 }
 
+// Dernière écriture faite par CET écran. Une relecture lancée juste après peut recevoir la réponse d'une lecture déjà en
+// route (Firestore les mutualise), partie avant l'écriture : on insiste tant que la version lue est plus ancienne.
+let ecrit = { version: 0, le: 0 };
+const ATTENTE_FRAIS_MS = 5000;
+export function noterEcritureReglages(updatedAt) { ecrit = { version: updatedAt, le: Date.now() }; }
+const perime = (snap) => snap.exists() && Date.now() - ecrit.le < ATTENTE_FRAIS_MS
+  && (depuisFirestore(snap.data()).updatedAt ?? 0) < ecrit.version;
+
 /** Réglages fusionnés avec les défauts ; `null` si le document n'existe pas. */
 export async function lireReglages() {
   try {
-    const snap = await S.getDoc(ref());
+    let snap = await S.getDoc(ref());
+    while (perime(snap)) {
+      await new Promise((r) => setTimeout(r, 100));
+      snap = await S.getDoc(ref());
+    }
     return snap.exists() ? fusionnerReglages(depuisFirestore(snap.data())) : null;
   } catch (e) { throw traduireErreur(e); }
 }
@@ -37,6 +49,7 @@ export async function ecrireReglages(patch) {
       exiger(validerReglages(fusion));
       tx.set(ref(), versFirestore({ ...fusion, updatedAt: now, updatedBy: s.uid }));
     });
+    noterEcritureReglages(now);
   } catch (e) { throw traduireErreur(e); }
 }
 
