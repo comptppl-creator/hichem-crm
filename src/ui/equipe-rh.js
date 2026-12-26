@@ -7,6 +7,7 @@
 import * as C from './composants.js';
 import { listePaginee } from './pagination.js';
 import { t, formatDate } from '../i18n/index.js';
+import { ajouterJours } from '../core/dates.js';
 
 import {
   CONTRATS, TYPES_CONGE, alertesEquipe, alertesEmploye, absencesDuMois, filtrerEmployes, soldeConges, verifierSolde,
@@ -63,12 +64,13 @@ export async function ecranRh(conteneur, ctx) {
 
 const chargerBase = (ctx) => async (d) => {
   const today = ctx.today();
-  const debutAnnee = `${today.slice(0, 4)}-01-01`;
+  // Un congé à cheval sur le Nouvel An commence l'année d'avant : on remonte de 90 jours (les calculs par année filtrent).
+  const debutConges = ajouterJours(`${today.slice(0, 4)}-01-01`, -90);
   const debutMois = `${today.slice(0, 7)}-01`;
   const [employes, dossiers, conges, absences] = await Promise.all([
     d.repos.employes.list({ limit: 200 }),
     d.rh.chargerDossiers(),
-    d.rh.chargerConges({ depuis: debutAnnee }),
+    d.rh.chargerConges({ depuis: debutConges }),
     d.repos.absences.list({ where: [['date', '>=', debutMois]], limit: 500 }).catch(() => []),
   ]);
   return { employes, dossiers, conges, absences, today };
@@ -216,7 +218,7 @@ async function ecranFiche(conteneur, ctx, empId) {
         id: `rh-conge-${c.id}`, titre: t(`rh.type.${c.type}`) + ` · ${t('rh.jours', { n: c.jours })}`,
         detail: `${formatDate(c.du)} → ${formatDate(c.au)}${c.note ? ` · ${c.note}` : ''}`,
         action: { libelle: t('rh.conge.annuler'), variante: 'discret', onClick: async () => {
-          if (!(await C.confirmer(t('rh.conge.annuler_confirme', { du: formatDate(c.du), au: formatDate(c.au) }), { danger: true, ok: t('rh.conge.annuler') }))) return;
+          if (!(await C.confirmer(t('rh.conge.annuler_confirme', { du: formatDate(c.du), au: formatDate(c.au) }), { danger: true, ok: t('rh.conge.annuler_ok') }))) return;
           try { await d.rh.annulerConge(c.id); C.toast(t('rh.conge.annule'), 'succes'); await recharger(); } catch (e) { C.toast(C.messageErreur(e), 'erreur'); }
         } },
       });

@@ -113,7 +113,7 @@ describe('Équipe › RH (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
 
     // Annulation
     await page.locator(`#rh-conge-${conges[0].id}`).getByRole('button', { name: 'Annuler' }).click();
-    await page.locator('dialog.modale').getByRole('button', { name: 'Annuler' }).first().click();
+    await page.locator('dialog.modale').getByRole('button', { name: 'Annuler ce congé' }).click();
     await page.getByText('Congé annulé.').waitFor();
     assert.equal((await adminList('conges')).length, 0);
     assert.deepEqual(erreurs, []);

@@ -164,6 +164,13 @@ describe('fichePaie', () => {
   });
 });
 
+describe('avance arrêtée', () => {
+  test('les mois passés gardent leur retenue, plus rien à partir du mois d\'arrêt', () => {
+    const a = { actif: true, debut: '2026-10', mois: 3, montantDzd: 9000, arretMois: '2026-12' };
+    assert.deepEqual(['2026-10', '2026-11', '2026-12'].map((m) => retenueAvance(a, m)), [3000, 3000, 0]);
+  });
+});
+
 describe('ficheFigee', () => {
   const figee = {
     employeId: 'douaa', mois: '2026-12', baseDzd: 40000, primeEquipeDzd: 5000, primesManuellesDzd: 0, joursAbsence: 2,
@@ -176,6 +183,13 @@ describe('ficheFigee', () => {
   test('soldé puis trop payé', () => {
     assert.equal(ficheFigee(figee, [dep('salaire', 32333)]).statut, 'solde');
     assert.equal(ficheFigee(figee, [dep('salaire', 32334)]).statut, 'trop_paye');
+  });
+  test('une prime versée après le gel s\'ajoute au net, elle ne diminue pas le salaire dû', () => {
+    const r = ficheFigee(figee, [dep('prime', 5000)]);
+    assert.equal(r.netDzd, 37333);
+    assert.equal(r.brutDzd, 50000);
+    assert.equal(r.primesManuellesDzd, 5000);
+    assert.equal(r.resteDzd, 32333);
   });
   test('les absences ajoutées après le gel ne changent rien', () => {
     const r = ficheFigee(figee, []);

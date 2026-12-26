@@ -81,6 +81,7 @@ export default {
   'rh.conge.vide': 'لا توجد عطل.',
   'rh.conge.annuler': 'إلغاء',
   'rh.conge.annuler_confirme': 'إلغاء العطلة من {du} إلى {au}؟',
+  'rh.conge.annuler_ok': 'إلغاء هذه العطلة',
   'rh.conge.annule': 'تم إلغاء العطلة.',
 
   'rh.absences.titre': 'غيابات السنة',
