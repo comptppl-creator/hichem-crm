@@ -270,4 +270,5 @@ export default {
   'studio.remise.annule': 'Annulé',
   'alertes.auto.site_conflit': 'Site : créneau déjà pris dans le CRM ({client})',
   'alertes.auto.site_conflit.detail': '{creneau} : déjà réservé pour {autre} — demande {reference}. Déplacez l’un des deux.',
+  'studio.reactivation_rembourse': 'Ce client a été remboursé : cette réservation ne se réactive pas. Créez-en une nouvelle.',
 };

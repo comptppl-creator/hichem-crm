@@ -228,7 +228,7 @@ async function refuserSiRembourse(col, id) {
   if (r.statut !== 'annule') return;
   const rendus = await S.getDocs(S.query(S.collection(db, 'remboursements'), S.where('clientId', '==', r.clientId)));
   if (rembourseDepuisVersement(r, rendus.docs.map((d) => ({ id: d.id, ...d.data() })))) {
-    throw new ErreurMetier('reactivation_rembourse');
+    throw new ErreurMetier('refuse', { raison: 'reactivation_rembourse' });
   }
 }
 

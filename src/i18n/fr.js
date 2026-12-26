@@ -160,7 +160,6 @@ export default {
   'erreur.verificateur_requis': 'Choisissez qui a vérifié.',
   'erreur.motif_requis': 'Expliquez le problème en quelques mots.',
   'erreur.transition_interdite': 'Ce changement n’est pas possible maintenant.',
-  'erreur.reactivation_rembourse': 'Ce client a été remboursé : cette réservation ne se réactive pas. Créez-en une nouvelle.',
   'erreur.date_execution_requise': 'Indiquez la date et l’heure du lancement.',
   'erreur.date_future': 'Cette date est dans le futur.',
   'erreur.date_verrouillee': 'Date verrouillée : elle est avant le dernier comptage des caisses, ou dans un mois clôturé.',

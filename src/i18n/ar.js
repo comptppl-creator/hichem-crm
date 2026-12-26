@@ -237,7 +237,6 @@ export default {
   'erreur.verificateur_requis': 'اختر من قام بالتحقق.',
   'erreur.motif_requis': 'اشرح المشكلة بكلمات قليلة.',
   'erreur.transition_interdite': 'هذا التغيير غير ممكن الآن.',
-  'erreur.reactivation_rembourse': 'تم رد المال لهذا الزبون: لا يعاد تفعيل هذا الحجز. أنشئ حجزا جديدا.',
   'erreur.date_execution_requise': 'حدد تاريخ وساعة الإطلاق.',
   'erreur.date_future': 'هذا التاريخ في المستقبل.',
   'erreur.date_verrouillee': 'تاريخ مقفل: إما قبل آخر جرد للصناديق، أو داخل شهر مغلق.',

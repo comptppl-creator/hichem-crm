@@ -126,7 +126,9 @@ export async function afficher(conteneur, ctx) {
       await lireDonnees();
       if (!actif) return;
       if (onglet === 'rdv') rendreRdv(); else rendreShooting();
-    } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+    } catch (e) {
+      ctx.toast(e?.details?.raison === 'reactivation_rembourse' ? t('studio.reactivation_rembourse') : C.messageErreur(e), 'erreur');
+    }
   }
 
   const optionsClients = () => [{ valeur: '', libelle: t('studio.tous_clients') }, ...etat.clients.map((c) => ({ valeur: c.id, libelle: c.nom }))];
