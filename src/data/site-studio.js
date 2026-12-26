@@ -12,6 +12,8 @@
 import { reglagesSite, configFirebaseSite, commandeDepuis, alertesSite, resteSite } from '../core/pont-site.js';
 import { creerFournisseurFirebase } from './site-firebase.js';
 import * as L from './site-liaison.js';
+import * as M from './site-masquees.js';
+import { sessionCourante } from './session.js';
 
 const abonnes = new Set();
 let fournisseur = null;
@@ -22,6 +24,9 @@ let depuis = null;
 let etat = { etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map(), ecriture: '' };
 let enCours = null;
 let encore = false;
+// Annulations supprimées par CE compte : null tant que la liste n'est pas lue.
+let masquees = null;
+let arretMasquees = null;
 
 const maintenant = () => Date.now();
 const emettre = (patch = {}) => {
@@ -30,7 +35,7 @@ const emettre = (patch = {}) => {
 };
 
 /** Copie de l'état courant (lecture synchrone pour les écrans). */
-export function instantane() { return { ...etat, config: { ...cfg } }; }
+export function instantane() { return { ...etat, masquees, config: { ...cfg } }; }
 export function surChangement(cb) { abonnes.add(cb); return () => abonnes.delete(cb); }
 export const estConfigure = () => cfg.complete;
 
@@ -41,7 +46,8 @@ function creerFournisseur(config) {
 
 /** Alertes automatiques du site (clés stables) à partir de l'état courant. */
 export function alertesDuSite({ now, today, estAdmin }) {
-  return alertesSite({ commandes: etat.commandes, liaisons: etat.liaisons, etat: etat.etat, now, today, estAdmin, depuis });
+  return alertesSite({ commandes: etat.commandes, liaisons: etat.liaisons, etat: etat.etat, now, today, estAdmin, depuis })
+    .filter((a) => !(a.type === 'site_annulee' && masquees?.has(a.refId)));   // les alertes d'argent restent toujours
 }
 
 /** Démarre, redémarre ou arrête le pont selon les réglages (idempotent : même configuration = rien ne change). */
@@ -55,6 +61,8 @@ export async function configurer(reglages) {
   signature = sig;
   if (!sig) { emettre({ etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map() }); return; }
   emettre({ etat: 'chargement', email: '', erreur: '', commandes: [], liaisons: new Map() });
+  const uid = sessionCourante()?.uid;
+  if (uid) arretMasquees = M.ecouter(uid, (ids) => { masquees = ids; emettre({}); });
   fournisseur = creerFournisseur(configFirebaseSite(nouveau));
   arret = fournisseur.ecouter((s) => surFournisseur(s));
 }
@@ -62,6 +70,7 @@ export async function configurer(reglages) {
 export async function arreter() {
   const f = fournisseur; const a = arret;
   fournisseur = null; arret = null; signature = '';
+  arretMasquees?.(); arretMasquees = null; masquees = null;
   if (typeof a === 'function') { try { a(); } catch { /* ignoré */ } }
   if (f && typeof f.arreter === 'function') { try { await f.arreter(); } catch { /* ignoré */ } }
   emettre({ etat: 'inactif', email: '', erreur: '', commandes: [], liaisons: new Map() });
@@ -102,6 +111,12 @@ export function reconcilier() {
     } catch { /* lecture refusée (règles non publiées) ou hors ligne : le planning reste lisible */ }
   })().finally(() => { enCours = null; if (encore) { encore = false; reconcilier(); } });
   return enCours;
+}
+
+/** « Supprimer l'alerte » : masque une annulation pour ce compte seulement. */
+export async function masquerAnnulation(orderId) {
+  const uid = sessionCourante()?.uid;
+  if (uid) await M.masquer(uid, orderId);
 }
 
 const commande = (id) => etat.commandes.find((c) => c.id === id) ?? null;

@@ -2041,6 +2041,9 @@ Le site public de réservation est un **autre projet Firebase, inchangé** (aucu
 7. **Annulation à la main respectée** : supprimer (admin) l'acompte ou la vente `site_{orderId}` note `settings/general.siteAnnules.{orderId}.{acompte|vente} = clientId` dans la même transaction ; le pont ne le refait pas pour ce client (relier un autre client, ou le même à la main, le permet). Aucune règle changée.
 8. **Dates et relecture** : l'acompte et la vente sont datés au plus tôt du premier jour encore ouvert (départ des caisses **ou clôture mensuelle**, lu à l'instant) ; « Encaisser le reste » relit la liaison juste avant d'écrire (jamais deux fois depuis deux appareils) ; réactiver un RDV annulé sur un créneau pris par le site est refusé. Étapes de configuration : `docs/pont-site-configuration.md`.
 
+### « Supprimer l'alerte » d'une annulation
+Sur la ligne « Annulée » du planning, tout compte équipe / admin peut masquer l'annulation **pour lui seul** : carte, bandeau, pastille et alerte `site_annulee`. Liste dans `siteMasquees/{uid}` (`{commandes: {orderId: ms}, majLe}`, 500 au plus, lue en direct : tous ses appareils). Affichage seulement ; les alertes d'argent (`site_rembourser`, `site_rembourse_crm`, `site_ecart`) restent. Hors sauvegarde, comme `badges`.
+
 ### Alertes (calculées, jamais écrites)
 L'équipe ne peut créer que des alertes sans clé (`firestore.rules`) : les alertes du site sont donc **automatiques** (`alertesAutomatiques({…, site})`, ids stables `auto_site_{type}_{orderId}`) : `site_attente`, `site_delai` (urgent), `site_annulee` (client, < 7 jours), `site_rembourser` (annulée avec acompte non remboursé), `site_relier`, `site_ecart`, `site_non_relie` (admin si non relié ; tous si refusé/erreur). Elles ouvrent Clients › Studio › Rendez-vous.
 

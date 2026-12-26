@@ -2473,6 +2473,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Annulations du site dont le compte a supprimé l'alerte : chacun ne lit et n'écrit que SA liste (équipe, admin).
+    function siteMasqueesDoc(d) {
+      return d.keys().hasAll(['commandes', 'majLe']) && d.keys().hasOnly(['commandes', 'majLe'])
+             && d.commandes is map && d.commandes.size() <= 500 && d.majLe == request.time;
+    }
+    match /siteMasquees/{uid} {
+      allow get: if estEquipe() && request.auth.uid == uid;
+      allow create, update: if estEquipe() && request.auth.uid == uid && siteMasqueesDoc(nouv());
+      allow delete: if false;
+    }
+
     // Tout le reste est interdit.
     match /{document=**} {
       allow read, write: if false;

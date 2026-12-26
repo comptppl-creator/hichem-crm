@@ -1,5 +1,6 @@
 // Notification des événements du site de réservation quand le CRM est ouvert et relié : bandeau, pastille, son.
 // Chaque événement sonne UNE fois par appareil ; le bandeau reste jusqu'à « Vu ». Aucune écriture, ni site ni CRM.
+// Les annulations supprimées par le compte (site-masquees.js) ne sont plus signalées.
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
@@ -32,7 +33,9 @@ function dessiner(site) {
   const zone = document.getElementById('notif-site');
   const s = site.instantane();
   if (s.etat !== 'actif') { pastille(0); if (zone) { C.vider(zone); zone.hidden = true; } return; }
-  const evenements = evenementsSite(s.commandes, Date.now());
+  // Une annulation n'est signalée qu'une fois lue la liste de celles que ce compte a supprimées.
+  const evenements = evenementsSite(s.commandes, Date.now())
+    .filter((e) => e.type !== 'annulation' || (s.masquees && !s.masquees.has(e.id)));
   const vus = lire(CLE_VUS);
   const nouveaux = evenements.filter((e) => !vus.has(e.cle));
   pastille(nouveaux.length);

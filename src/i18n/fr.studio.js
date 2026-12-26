@@ -127,6 +127,8 @@ export default {
   // Pont du site de réservation (§39) — écran Studio, alertes, réglages
   // -------------------------------------------------------------------------
   'site.etiquette': 'SITE',
+  'site.annulee.supprimer': 'Supprimer l\'alerte',
+  'site.annulee.supprimee': 'Alerte supprimée pour votre compte.',
   'site.annulee.a_rembourser': 'acompte à rembourser {montant}',
   'site.annulee.remboursee': 'acompte remboursé {montant}',
   'site.notif.titre': 'Du nouveau sur le site du studio',

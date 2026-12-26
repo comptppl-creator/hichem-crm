@@ -77,7 +77,14 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
   // Planning et conflits
   // -------------------------------------------------------------------------
   const lignes = () => lignesPlanning(snap().commandes, snap().liaisons, ctx.now());
-  const annulees = () => lignesAnnulees(snap().commandes);
+  const annulees = () => {
+    const masquees = snap().masquees;
+    return lignesAnnulees(snap().commandes).filter((l) => !masquees?.has(l.orderId));
+  };
+  async function supprimerAlerte(orderId) {
+    try { await site.masquerAnnulation(orderId); ctx.toast(t('site.annulee.supprimee'), 'succes'); }
+    catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+  }
   const conflit = (saisie, reglagesStudio) => conflitSite(saisie, lignes(), reglagesStudio);
   const nonVerifie = () => reglages().complete && snap().etat !== 'actif';
 
@@ -102,6 +109,7 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
         ton: r.acompteDzd > 0 && !r.remboursee ? 'danger' : undefined,
         badge: C.badge(t('site.statut_commande.cancelled'), 'neutre'),
         onClick: () => actionsCommande(commande(r.orderId)),
+        action: { libelle: t('site.annulee.supprimer'), onClick: () => supprimerAlerte(r.orderId) },
       });
     }
     return C.ligneCliquable({
