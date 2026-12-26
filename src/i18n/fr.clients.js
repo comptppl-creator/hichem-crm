@@ -241,6 +241,7 @@ export default {
   'sponso.apercu_marge': 'Marge : {marge} DA par dollar.',
   'sponso.paiement': 'Le client a-t-il payé ?',
   'sponso.paiement_trop': 'Le paiement ne peut pas dépasser le prix ({prix}).',
+  'sponso.duree_max': 'Durée trop longue : 365 jours au maximum.',
   'sponso.enregistre_par': 'Enregistré par',
   'sponso.enregistre_par_aide': 'Automatique : c’est votre compte.',
   'sponso.enregistrer': 'Enregistrer le sponsoring',

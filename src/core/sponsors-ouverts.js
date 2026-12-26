@@ -84,7 +84,10 @@ export function palierAu(sponsor, jour) {
 /** Budget « courant » : celui de demain s'il est déjà programmé, sinon celui d'aujourd'hui. */
 export function budgetCourant(sponsor, today) {
   if (!estJour(today)) return null;
-  return palierAu(sponsor, ajouterJours(today, 1)) ?? palierAu(sponsor, today);
+  const demain = ajouterJours(today, 1);
+  // Arrêté : un palier posé après la date de fin ne sera jamais appliqué.
+  const jour = estJour(sponsor?.fin) && sponsor.fin < demain ? sponsor.fin : demain;
+  return palierAu(sponsor, jour) ?? palierAu(sponsor, today);
 }
 
 /** Dernier jour facturable : min(fin ?? hier, hier) ; null si avant le début ou si le sponsor est figé. */

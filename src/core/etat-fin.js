@@ -70,7 +70,7 @@ export function etatSponsorOuvert(so, today) {
 
 /** 1 ou 2 initiales en majuscules ('?' si vide). */
 export function initiales(nom) {
-  const mots = String(nom ?? '').trim().split(/\s+/).filter(Boolean);
+  const mots = String(nom ?? '').trim().split(/\s+/).filter((m) => /[\p{L}\p{N}]/u.test(m));
   if (!mots.length) return '?';
   return mots.slice(0, 2).map((m) => Array.from(m)[0].toUpperCase()).join('');
 }
@@ -91,10 +91,12 @@ const positif = (x) => Math.max(0, entier(Math.round(Number(x) || 0)));
  * Total dépensé = CA des sponsorings réalisés (lancé, vérifié, terminé ; jamais « problème » ni « en attente », §6.3),
  * sponsors créés = toutes ses opérations (récapitulatifs de sponsors ouverts clôturés compris), réclamations = toutes.
  */
-export function statsClient({ operations, realises, reclamations } = {}) {
+export function statsClient({ operations, realises, reclamations, prolongations, inverses } = {}) {
+  // Mois clos : la contre-passation d'un sponsoring est une vente négative (inverseCol 'operations').
+  const annule = (inverses ?? []).reduce((s, v) => s + entier(v?.prixDzd), 0);
   return {
-    totalDzd: positif(realises?.prixDzd),
-    nbSponsors: positif(operations?.n),
+    totalDzd: positif((Number(realises?.prixDzd) || 0) + annule),
+    nbSponsors: positif(entier(operations?.n) - entier(prolongations?.n)),
     nbReclamations: positif(reclamations?.n),
   };
 }

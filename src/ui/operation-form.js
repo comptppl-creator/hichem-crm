@@ -308,7 +308,8 @@ export async function afficher(conteneur, ctx) {
     const s = saisie(v);
     const res = validerOperation(s, { today: ctx.today(), now: ctx.now(), depuis: ctx.reglages?.caisses?.depuis ?? null });
     const carte = { clientId: 'client', libelle: v.offre === 'perso' ? 'libelle' : 'offre', prixDzd: 'prix', budgetUsdCents: 'budget', tauxAchat: 'taux', dureeJours: 'duree' };
-    const erreurs = res.erreurs.filter((e) => !e.champ.startsWith('paiement.')).map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ }));
+    const erreurs = res.erreurs.filter((e) => !e.champ.startsWith('paiement.')).map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ,
+      ...(e.champ === 'dureeJours' && e.code === 'trop_grand' ? { message: t('sponso.duree_max') } : {}) }));
     erreurs.push(...g.erreurs(res, 'paiement.'));
     erreurs.push(...page.erreurs());                                     // D45 : page obligatoire dès 2 pages
     if (s.paiement && Number.isSafeInteger(s.paiement.montantDzd) && Number.isSafeInteger(s.prixDzd) && s.paiement.montantDzd > s.prixDzd

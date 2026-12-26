@@ -382,6 +382,11 @@ a.ligne-principal:hover .ligne-titre, button.ligne-principal:hover .ligne-titre 
   .ligne > .btn { margin-inline-start: 12px; flex: 1; }
 }
 
+/* Utilisateurs sur téléphone : « Comptable (lecture seule) » passe à la ligne au lieu d'écraser le nom. */
+@media (max-width: 480px) {
+  [id^="user-"] .badge { white-space: normal; text-align: center; max-width: 40%; }
+}
+
 /* Clé / valeur (blocs « Détails ») */
 .kv-liste { margin: 0; display: flex; flex-direction: column; }
 .kv { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--bord); }

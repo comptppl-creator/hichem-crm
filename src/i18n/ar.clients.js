@@ -227,6 +227,7 @@ export default {
   'sponso.apercu_marge': 'الهامش: {marge} دج لكل دولار.',
   'sponso.paiement': 'هل دفع الزبون؟',
   'sponso.paiement_trop': 'لا يمكن أن يتجاوز الدفع السعر ({prix}).',
+  'sponso.duree_max': 'المدة طويلة جدا: 365 يوما على الأكثر.',
   'sponso.enregistre_par': 'سُجِّل بواسطة',
   'sponso.enregistre_par_aide': 'تلقائي: إنه حسابك.',
   'sponso.enregistrer': 'تسجيل الإشهار',

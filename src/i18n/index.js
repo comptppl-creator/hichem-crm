@@ -115,8 +115,16 @@ export function t(cle, vars) {
   let texte = dico[cle];
   if (typeof texte !== 'string') texte = fr[cle];
   if (typeof texte !== 'string') return String(cle);
-  return remplacer(texte, vars);
+  const rendu = remplacer(texte, vars);
+  return courante === 'ar' ? joursArabes(rendu) : rendu;
 }
+
+/** Accord arabe du jour après un nombre : « أيام » de 3 à 10 seulement ; 11 à 99 « يوما » ; 100, 101, 102… « يوم ». */
+export const joursArabes = (texte) => texte.replace(/(\d+)(\u2069?) أيام/g, (tout, n, iso) => {
+  const r = Number(n) % 100;
+  if (r >= 11) return `${n}${iso} يوما`;
+  return r <= 2 && Number(n) >= 100 ? `${n}${iso} يوم` : tout;
+});
 
 export function aCle(cle) {
   return typeof (DICOS[courante] ?? fr)[cle] === 'string' || typeof fr[cle] === 'string';

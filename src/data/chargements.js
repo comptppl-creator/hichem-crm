@@ -320,11 +320,16 @@ export async function statsClientServeur(clientId, sourcesIds = []) {
   }
   const q = requetesStatsClient(clientId);
   const lire = (r) => totaux(r.collection, r.where, { sommes: r.sommes });
-  const [operations, realises, reclamations] = await Promise.all([
+  const [operations, realises, prolongations, inverses, reclamations] = await Promise.all([
     lire(q.operations), lire(q.realises),
+    // Prolongations : reconnues à leur identifiant « pro_… » (égalité + plage d'identifiants : aucun index composé).
+    S.getAggregateFromServer(S.query(S.collection(db, 'operations'), S.where('clientId', '==', clientId),
+      S.where(S.documentId(), '>=', 'pro_'), S.where(S.documentId(), '<', 'pro`')), { n: S.count() }).then((r) => ({ n: r.data().n })),
+    S.getDocs(S.query(S.collection(db, 'ventes'), S.where('clientId', '==', clientId), S.where('inverseCol', '==', 'operations')))
+      .then((r) => r.docs.map((d) => d.data()), (e) => { if (e?.code === 'permission-denied') return []; throw traduireErreur(e); }),
     lire(q.reclamations).catch((e) => { if (estErreurMetier(e) && e.code === 'refuse') return { n: 0 }; throw e; }),
   ]);
-  return statsClient({ operations, realises, reclamations });
+  return statsClient({ operations, realises, reclamations, prolongations, inverses });
 }
 
 /** Total encaissé d'un client sur une période (`sum(montantDzd)`, index (clientId, date)). */
