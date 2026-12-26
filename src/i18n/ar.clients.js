@@ -301,7 +301,7 @@ export default {
   'doc.merci': 'شكرا لثقتكم.',
   'doc.type_recu': 'الوصل',
   'doc.type_facture': 'الفاتورة',
-  'doc.wa_message': 'مرحبا {client}، هذه {genre} {numero} بتاريخ {date}: {montant}. {reste} {entreprise}',
+  'doc.wa_message': 'مرحبا {client}، إليكم {genre} {numero} بتاريخ {date}: {montant}. {reste} {entreprise}',
   'doc.periode': 'الفترة: من {du} إلى {au}',
   'doc.periode_tout': 'الفترة: كل السجل',
   'doc.debut': 'البداية',

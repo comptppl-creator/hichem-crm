@@ -316,7 +316,7 @@ export default {
   'doc.type_recu': 'reçu',
   'doc.type_facture': 'facture',
   'doc.wa_message': 'Bonjour {client}, voici votre {genre} {numero} du {date} : {montant}. {reste} {entreprise}',
-  'doc.periode': 'Période : du {du} au {au}',
+  'doc.periode': 'Période : {du} → {au}',
   'doc.periode_tout': 'Période : tout l’historique',
   'doc.debut': 'le début',
   'doc.aujourdhui': 'aujourd’hui',

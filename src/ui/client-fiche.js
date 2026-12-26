@@ -556,8 +556,8 @@ export async function afficher(conteneur, ctx) {
       boutons: [
         op.statut !== 'probleme' ? { libelle: t('res.bouton'), variante: 'secondaire', valeur: 'resultats', desactive: !peutResultats, id: 'btn-envoyer-resultats' } : null,
         op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
-        peutProlonger(op) ? { libelle: t('prolonger.bouton'), variante: 'principal', valeur: 'prolonger', id: 'btn-prolonger' } : null,
-        peutPauser(op) ? { libelle: t(estEnPause(op) ? 'pause.reprendre' : 'pause.bouton'), variante: 'secondaire', valeur: 'pause', id: 'btn-pause' } : null,
+        peutProlonger(op) && !estRecapSponsorOuvert(op) ? { libelle: t('prolonger.bouton'), variante: 'principal', valeur: 'prolonger', id: 'btn-prolonger' } : null,
+        peutPauser(op) && !estRecapSponsorOuvert(op) ? { libelle: t(estEnPause(op) ? 'pause.reprendre' : 'pause.bouton'), variante: 'secondaire', valeur: 'pause', id: 'btn-pause' } : null,
         pres ? { libelle: pres.libelleBouton, variante: 'principal', valeur: 'verification', id: 'btn-verification', desactive: !pres.peutDemander } : null,
         { libelle: t('ciblage.modifier'), variante: 'secondaire', valeur: 'ciblage', id: 'btn-ciblage-sponsor' },
         { libelle: t('cnom.modifier'), variante: 'secondaire', valeur: 'nomCampagne', id: 'btn-nom-campagne' },

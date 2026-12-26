@@ -105,9 +105,9 @@ export default {
   'alertes.auto.observation.detail': "Constaté par la dernière observation de l'assistant · à vérifier",
 
   'alertes.assistant.titre': 'Compte assistant',
-  'alertes.assistant.texte': 'Ce compte sert seulement à l’assistant pour écrire les alertes et les observations pub. Il n’ouvre pas le CRM.',
+  'alertes.assistant.texte': 'Ce compte sert seulement à l’assistant : alertes, propositions à valider, observations pub et réponses aux questions. Il n’ouvre pas le CRM.',
   'reglages.role.assistant': 'Assistant (alertes et observations pub)',
-  'reglages.users.role_aide_assistant': 'Assistant : un agent externe qui écrit seulement des alertes et des observations pub. Jamais lié à un membre.',
+  'reglages.users.role_aide_assistant': 'Assistant : un agent externe qui écrit des alertes, des propositions, des observations pub et des réponses. Jamais lié à un membre.',
 
   'controle.detail': '{regle} Saisi : {saisi}. Attendu : {attendu}. Période : {periode}.',
   'controle.periode': 'du {du} au {au}',
