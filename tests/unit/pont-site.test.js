@@ -141,7 +141,11 @@ test('etatLiaison : chaque cas de la chaîne acompte → vente', () => {
   assert.equal(etatLiaison(c({ status: 'pending' }), null, { depuis: dep, now: apres }).etat, 'sans_effet');
   assert.equal(etatLiaison(c({ status: 'cancelled' }), null, { depuis: dep, now: apres }).etat, 'sans_effet');
   assert.equal(etatLiaison(c({ deposit: null }), null, { depuis: dep, now: apres }).etat, 'sans_effet');
-  assert.equal(etatLiaison(c({ pricing: { total: null, lines: [] } }), null, { depuis: dep, now: apres }).etat, 'sans_effet', 'devis');
+  const devis = c({ pricing: { total: null, lines: [{ service: 'studio', price: null, booking: { date: '2026-12-31', start: '10:00', durationMinutes: 60 } }] } });
+  assert.equal(etatLiaison(devis, null, { depuis: dep, now: apres }).etat, 'client_a_relier', 'devis avec acompte payé : à relier');
+  assert.equal(etatLiaison(devis, { clientId: 'cli_x', acompteDzd: null, venteDzd: null }, { depuis: dep, now: apres }).etape, 'acompte');
+  assert.deepEqual(etatLiaison(devis, { clientId: 'cli_x', acompteDzd: 1000, venteDzd: null }, { depuis: dep, now: apres }), { etat: 'a_jour', etape: null, ecarts: [] }, 'pas de vente sans prix');
+  assert.deepEqual(etatLiaison(devis, { clientId: 'cli_x', acompteDzd: 1000, venteDzd: 9000 }, { depuis: dep, now: apres }).ecarts, [], 'prix saisi à la main : pas un écart');
   const ancien = c({ deposit: { amount: 1000, at: msDe('2026-12-20', '10:00') } });
   assert.equal(etatLiaison(ancien, null, { depuis: dep, now: apres }).etat, 'ancienne', 'avant le nouveau départ');
   assert.equal(etatLiaison(c(), null, { depuis: dep, now: apres }).etat, 'client_a_relier');

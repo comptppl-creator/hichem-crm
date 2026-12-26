@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   minutesDe, heureDeMinutes, reglagesStudio, conflitRdv, creneauxLibres, creneauxVersListe, indexApres,
   etatPaiement, payeDe, validerRdv, validerShooting, erreurVersement, transitionRdvPermise,
-  etatRemise, filtrerRdv, trierRdv, filtrerShootings, trierShootings, resumeRdv, resumeShootings,
+  etatRemise, transitionShootingPermise, filtrerRdv, trierRdv, filtrerShootings, trierShootings, resumeRdv, resumeShootings,
   periodeStudio, alertesStudio, tacheStudio, libelleVente, venteNecessaire, STATUTS_RDV, STATUTS_SHOOTING,
 } from '../../src/core/studio.js';
 
@@ -224,4 +224,21 @@ test('alertes : rendez-vous du jour / demain, solde proche, remises en retard ou
 test('alertes : données imparfaites ignorées sans erreur', () => {
   const a = alertesStudio({ today: '2026-12-18', rdvs: [null, {}, { statut: 'confirme' }], shootings: [undefined, { statut: 'a_faire' }] });
   assert.equal(tacheStudio(a), null);
+});
+
+test('shooting annulé : hors « en cours », reste à encaisser et retards ; annulable tant que rien n\'est livré ni vendu', () => {
+  const a = { id: 'a', statut: 'annule', dateRemise: '2026-12-01', prixDzd: 5000, versements: [{ montantDzd: 1000 }] };
+  const b = { id: 'b', statut: 'livre', dateRemise: '2026-12-02', prixDzd: 0, versements: [] };
+  assert.deepEqual(etatRemise(a, '2026-12-18'), { etat: 'annule', jours: null });
+  assert.deepEqual(filtrerShootings([a], { filtre: 'en_cours' }), []);
+  assert.deepEqual(filtrerShootings([a], { filtre: 'a_encaisser' }), []);
+  assert.deepEqual(filtrerShootings([a, b], { filtre: 'annules' }), [a]);
+  assert.deepEqual(trierShootings([a, b]).map((x) => x.id), ['b', 'a']);
+  const r = resumeShootings([a], '2026-12-18');
+  assert.deepEqual([r.enCours, r.enRetard, r.resteDzd], [0, 0, 0]);
+  assert.equal(transitionShootingPermise({ statut: 'retouche' }, 'annule'), true);
+  assert.equal(transitionShootingPermise({ statut: 'retouche', venteId: 'v' }, 'annule'), false);
+  assert.equal(transitionShootingPermise({ statut: 'livre' }, 'annule'), false);
+  assert.equal(transitionShootingPermise({ statut: 'annule' }, 'a_faire'), true);
+  assert.equal(transitionShootingPermise({ statut: 'annule' }, 'livre'), false);
 });

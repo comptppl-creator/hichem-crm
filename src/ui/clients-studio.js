@@ -16,7 +16,7 @@ import { ajouterJours } from '../core/dates.js';
 import {
   etatPaiement, etatRemise, filtrerRdv, trierRdv, resumeRdv, filtrerShootings, trierShootings, resumeShootings,
   periodeStudio, creneauxLibres, heureDeMinutes, conflitRdv, validerRdv, validerShooting, erreurVersement,
-  PERIODES_STUDIO, FILTRES_STATUT_RDV, FILTRES_SHOOTING, STATUTS_SHOOTING, transitionRdvPermise,
+  PERIODES_STUDIO, FILTRES_STATUT_RDV, FILTRES_SHOOTING, STATUTS_SHOOTING, transitionRdvPermise, transitionShootingPermise,
 } from '../core/studio.js';
 import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
@@ -420,6 +420,7 @@ export async function afficher(conteneur, ctx) {
 
   function texteRemise(s) {
     const e = etatRemise(s, today);
+    if (e.etat === 'annule') return { texte: t('studio.remise.annule'), ton: 'neutre' };
     if (e.etat === 'livre') return { texte: t('studio.remise.livre', { date: formatDate(s.livreLe ?? '') }), ton: 'bon' };
     const ton = { retard: 'danger', aujourdhui: 'danger', bientot: 'alerte', plus_tard: 'neutre' }[e.etat];
     return { texte: t(`studio.remise.${e.etat}`, { n: e.jours ?? 0 }), ton };
@@ -430,18 +431,20 @@ export async function afficher(conteneur, ctx) {
     return C.ligneCliquable({
       id: `sht-${s.id}`,
       titre: `${s.produit} · ${s.clientNom}`,
-      detail: [t('studio.remise_le', { date: formatDate(s.dateRemise) }), t(`studio.statut_sht.${s.statut}`), textePaiement(s)].join(' · '),
-      ton: rem.ton === 'danger' ? 'danger' : etatPaiement(s).resteDzd > 0 ? 'alerte' : undefined,
+      detail: [t('studio.remise_le', { date: formatDate(s.dateRemise) }), t(`studio.statut_sht.${s.statut}`), s.statut === 'annule' ? null : textePaiement(s)].filter(Boolean).join(' · '),
+      ton: s.statut === 'annule' ? undefined : rem.ton === 'danger' ? 'danger' : etatPaiement(s).resteDzd > 0 ? 'alerte' : undefined,
       badge: C.badge(rem.texte, rem.ton),
       onClick: () => actionsShooting(s),
     });
   }
 
   async function actionsShooting(s) {
-    const boutons = STATUTS_SHOOTING.filter((x) => x !== s.statut)
+    const annule = s.statut === 'annule';
+    const boutons = annule ? [{ libelle: t('studio.reactiver'), valeur: 'statut:a_faire' }] : STATUTS_SHOOTING.filter((x) => x !== s.statut)
       .map((x) => ({ libelle: t('studio.passer_a', { statut: t(`studio.statut_sht.${x}`) }), valeur: `statut:${x}`, variante: x === 'livre' ? 'principal' : 'secondaire' }));
-    if (etatPaiement(s).etat !== 'total') boutons.push({ libelle: t('studio.verser'), valeur: 'verser' });
+    if (!annule && etatPaiement(s).etat !== 'total') boutons.push({ libelle: t('studio.verser'), valeur: 'verser' });
     boutons.push({ libelle: t('studio.modifier'), valeur: 'modifier' });
+    if (transitionShootingPermise(s, 'annule')) boutons.push({ libelle: t('studio.annuler_sht'), valeur: 'annuler', variante: 'danger' });
     if (ctx.estAdmin && !(s.versements ?? []).length && !s.venteId) boutons.push({ libelle: t('studio.supprimer'), valeur: 'supprimer', variante: 'danger' });
     boutons.push({ libelle: t('bouton.fermer'), valeur: null, variante: 'discret' });
     const choix = await C.ouvrirModale({
@@ -458,6 +461,10 @@ export async function afficher(conteneur, ctx) {
       if (vers === 'livre' && (s.prixDzd ?? 0) > 0 && !s.venteId
         && !(await ctx.confirmer(t('studio.livrer_confirmer', { montant: formatDzd(s.prixDzd) }), { titre: t('studio.statut_sht.livre'), ok: t('studio.statut_sht.livre') }))) return;
       await agir(async () => { await M.changerStatutShooting(s.id, vers); if (vers !== 'a_faire') feter(ctx, { type: 'tache', cle: `shooting:${s.id}:${vers}` }); }, t('studio.statut_ok'));
+    } else if (choix === 'annuler') {
+      const texteConfirmer = t((s.versements ?? []).length ? 'studio.annuler_sht_argent' : 'studio.annuler_sht_confirmer');
+      if (!(await ctx.confirmer(texteConfirmer, { titre: t('studio.annuler_sht'), ok: t('studio.annuler_sht'), danger: true }))) return;
+      await agir(() => M.changerStatutShooting(s.id, 'annule'), t('studio.annule_sht_ok'));
     } else if (choix === 'verser') await verser('shooting', s);
     else if (choix === 'modifier') await formulaireShooting(s);
     else if (choix === 'supprimer') {

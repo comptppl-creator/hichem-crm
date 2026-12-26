@@ -227,7 +227,8 @@ export const jourOuvert = (jour, depuis) => (depuis && jour < depuis ? depuis : 
 
 /**
  * Où en est la commande vis-à-vis du CRM ?
- *  - 'sans_effet'    : en attente, annulée, sans acompte, ou prix sur devis → rien à écrire ;
+ *  - 'sans_effet'    : en attente, annulée ou sans acompte → rien à écrire ;
+ *    (prix sur devis : l'acompte entre en caisse comme les autres ; aucune vente automatique, faute de prix)
  *  - 'ancienne'      : acompte reçu avant le « nouveau départ » (`depuis`) → déjà dans le solde importé, rien à écrire ;
  *  - 'client_a_relier' : acompte confirmé mais client du CRM pas encore choisi ;
  *  - 'acompte' | 'vente' : prochaine écriture à faire (idempotente) ;
@@ -243,13 +244,13 @@ export function etatLiaison(c, liaison, { depuis = null, now = 0 } = {}) {
     if (l.acompteDzd !== null) ecarts.push('annulee_apres_acompte');
     return { etat: 'sans_effet', etape: null, ecarts };
   }
-  if (!['confirmed', 'done'].includes(c.statut) || c.acompteDzd <= 0 || c.totalDzd === null || c.totalDzd <= 0) return { etat: 'sans_effet', etape: null, ecarts };
+  if (!['confirmed', 'done'].includes(c.statut) || c.acompteDzd <= 0 || (c.totalDzd !== null && c.totalDzd <= 0)) return { etat: 'sans_effet', etape: null, ecarts };
   if (depuis && jourAcompte(c, now) < depuis && l.acompteDzd === null) return { etat: 'ancienne', etape: null, ecarts };
   if (l.acompteDzd !== null && l.acompteDzd !== c.acompteDzd) ecarts.push('acompte');
-  if (l.venteDzd !== null && l.venteDzd !== c.totalDzd) ecarts.push('prix');
+  if (l.venteDzd !== null && c.totalDzd !== null && l.venteDzd !== c.totalDzd) ecarts.push('prix');
   if (!l.clientId) return { etat: 'client_a_relier', etape: null, ecarts };
   if (l.acompteDzd === null) return { etat: 'acompte', etape: 'acompte', ecarts };
-  if (l.venteDzd === null && !l.venteAnnulee && prestationRendue(c, now)) return { etat: 'vente', etape: 'vente', ecarts };
+  if (c.totalDzd !== null && l.venteDzd === null && !l.venteAnnulee && prestationRendue(c, now)) return { etat: 'vente', etape: 'vente', ecarts };
   return { etat: 'a_jour', etape: null, ecarts };
 }
 

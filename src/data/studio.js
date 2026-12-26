@@ -22,7 +22,7 @@ import { validerEncaissement, validerVente } from '../core/validation.js';
 import { nouveauSolde } from '../core/debts.js';
 import {
   reglagesStudio, minutesDe, conflitRdv, creneauxVersListe, indexApres, validerRdv, validerShooting, erreurVersement,
-  transitionRdvPermise, venteNecessaire, libelleVente, STATUTS_SHOOTING, STATUTS_SHOOTING_OUVERTS,
+  transitionRdvPermise, venteNecessaire, libelleVente, STATUTS_SHOOTING, STATUTS_SHOOTING_OUVERTS, STATUT_SHOOTING_ANNULE, transitionShootingPermise,
 } from '../core/studio.js';
 
 // >>> LOT 5 : journal des modifications
@@ -265,7 +265,7 @@ export async function verserStudio(genre, id, paiement) {
   if (!col) throw new ErreurMetier('valeur_inconnue', { champ: 'genre' });
   return transaction(async (tx) => {
     const r = await lireDoc(tx, col, id);
-    if (genre === 'rdv' && r.statut === 'annule') throw new ErreurMetier('transition_interdite', { statut: r.statut });
+    if (r.statut === 'annule') throw new ErreurMetier('transition_interdite', { statut: r.statut });
     const code = erreurVersement(r, paiement?.montantDzd);
     if (code) throw new ErreurMetier(code, { champ: 'montantDzd' });
     const client = await lireClient(tx, r.clientId);
@@ -324,9 +324,10 @@ export async function modifierShooting(id, patch) {
 /** Change le statut ; « livré » crée la vente (une seule fois) et note la date de livraison. */
 export async function changerStatutShooting(id, vers) {
   const ctx = contexte();
-  if (!STATUTS_SHOOTING.includes(vers)) throw new ErreurMetier('valeur_inconnue', { champ: 'statut' });
+  if (!STATUTS_SHOOTING.includes(vers) && vers !== STATUT_SHOOTING_ANNULE) throw new ErreurMetier('valeur_inconnue', { champ: 'statut' });
   return transaction(async (tx) => {
     const r = await lireDoc(tx, 'shootingsStudio', id);
+    if (!transitionShootingPermise(r, vers)) throw new ErreurMetier('transition_interdite', { de: r.statut, vers });
     const patch = { statut: vers, livreLe: vers === 'livre' ? (r.livreLe ?? ctx.today) : null, ...metaMaj(ctx) };
     if (venteNecessaire(r, vers)) {
       const client = await lireClient(tx, r.clientId);

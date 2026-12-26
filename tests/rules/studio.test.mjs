@@ -204,3 +204,12 @@ test('shooting : livré avec vente du même prix autorisé ; versement sans enca
   await ko(supprimer(U.douaa, q));
   await ok(supprimer(U.admin, q));
 });
+
+test('shooting annulé : permis à l\'équipe sans vente ; jamais annulé avec une vente', async () => {
+  const p = `shootingsStudio/${nid('sht')}`; await seed(p, shooting(U.admin));
+  await ok(modifier(U.douaa, p, { statut: 'annule', ...maj(U.douaa) }));
+  await ok(modifier(U.douaa, p, { statut: 'a_faire', ...maj(U.douaa) }));
+  const q = `shootingsStudio/${nid('sht')}`; await seed(q, shooting(U.admin, { venteId: 'ven_x', statut: 'retouche' }));
+  await ko(modifier(U.douaa, q, { statut: 'annule', ...maj(U.douaa) }));
+  await ko(modifier(U.admin, q, { statut: 'annule', ...maj(U.admin) }));
+});

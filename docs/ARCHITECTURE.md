@@ -2068,6 +2068,11 @@ Dans « Alertes », `site_rembourser`, `site_rembourse_crm` et l'écart « annul
 - Annuler ensuite le remboursement (admin) rétablit la caisse mais ne rouvre pas l'alerte.
 - `siteRembourses` n'est pas dans la sauvegarde ; la remise à zéro la vide.
 
+### Commande « sur devis » avec acompte ; shooting annulé
+
+- `pricing.total = null` et acompte payé : l'acompte entre en caisse comme les autres (`encaissements/site_{commande}`, avance du client). Aucune vente automatique, faute de prix : elle se saisit sur la fiche.
+- Shooting : statut `annule` (hors étapes du travail). Permis tant que rien n'est livré ni vendu (règles : jamais `annule` avec un `venteId`) ; un annulé ne fait que reprendre « à faire ». Les versements restent en avance du client (« Rendre l'avance » depuis sa fiche), aucun versement sur un annulé.
+
 ## 40. Suite du suivi par page : filtre Page partout, clé plateforme + pageId, archivage, recherche sans plafond (décision D47)
 *(Numérotation : le §39 / D46 est le pont du site de réservation du studio, écrit en parallèle ; ce lot prend §40 / D47.)*
 

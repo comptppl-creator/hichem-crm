@@ -14,7 +14,16 @@ import { MAX_DZD } from './constants.js';
 export const STATUTS_RDV = ['confirme', 'termine', 'annule'];
 export const STATUTS_SHOOTING = ['a_faire', 'shooting_fait', 'retouche', 'livre'];
 export const STATUTS_SHOOTING_OUVERTS = ['a_faire', 'shooting_fait', 'retouche'];
-export const FILTRES_SHOOTING = ['en_cours', 'a_encaisser', 'livres', 'tous'];
+/** Hors des étapes du travail : un shooting annulé (l'argent versé reste en avance du client, comme un rendez-vous). */
+export const STATUT_SHOOTING_ANNULE = 'annule';
+export const FILTRES_SHOOTING = ['en_cours', 'a_encaisser', 'livres', 'annules', 'tous'];
+
+/** Changement de statut permis : annuler tant que rien n'est livré ni vendu ; un annulé ne fait que reprendre « à faire ». */
+export function transitionShootingPermise(s, vers) {
+  if (s?.statut === STATUT_SHOOTING_ANNULE) return vers === 'a_faire';
+  if (vers === STATUT_SHOOTING_ANNULE) return STATUTS_SHOOTING_OUVERTS.includes(s?.statut) && !s?.venteId;
+  return STATUTS_SHOOTING.includes(vers);
+}
 export const FILTRES_STATUT_RDV = ['tous', 'confirme', 'a_encaisser', 'termine', 'annule'];
 export const PERIODES_STUDIO = ['jour', 'semaine', 'mois'];
 export const DUREE_MIN = 15;
@@ -234,8 +243,9 @@ export function libelleVente(genre, r) {
 // ---------------------------------------------------------------------------
 // Remises (shooting)
 // ---------------------------------------------------------------------------
-/** {etat: 'livre' | 'retard' | 'aujourdhui' | 'bientot' | 'plus_tard', jours} ; jours = écart absolu. */
+/** {etat: 'annule' | 'livre' | 'retard' | 'aujourdhui' | 'bientot' | 'plus_tard', jours} ; jours = écart absolu. */
 export function etatRemise(s, today) {
+  if (s?.statut === 'annule') return { etat: 'annule', jours: null };
   if (s?.statut === 'livre') return { etat: 'livre', jours: null };
   if (!estJour(s?.dateRemise) || !estJour(today)) return { etat: 'plus_tard', jours: null };
   const d = joursEntre(today, s.dateRemise);
@@ -291,8 +301,9 @@ export function resumeRdv(l, today) {
 /** En cours d'abord (remise la plus proche en premier), puis les livrés. */
 export function trierShootings(l) {
   return [...liste(l)].sort((a, b) => {
-    const la = a.statut === 'livre' ? 1 : 0;
-    const lb = b.statut === 'livre' ? 1 : 0;
+    const rang = (x) => (x.statut === 'annule' ? 2 : x.statut === 'livre' ? 1 : 0);
+    const la = rang(a);
+    const lb = rang(b);
     if (la !== lb) return la - lb;
     const da = String(a.dateRemise ?? '');
     const db = String(b.dateRemise ?? '');
@@ -304,9 +315,10 @@ export function trierShootings(l) {
 /** Filtre : en_cours | a_encaisser | livres | tous, + période sur `dateRemise`, client, texte. */
 export function filtrerShootings(l, { filtre = 'en_cours', du = null, au = null, clientId = null, q = '' } = {}) {
   return liste(l).filter((s) => {
-    if (filtre === 'en_cours' && s.statut === 'livre') return false;
+    if (filtre === 'en_cours' && (s.statut === 'livre' || s.statut === 'annule')) return false;
+    if (filtre === 'annules' && s.statut !== 'annule') return false;
     if (filtre === 'livres' && s.statut !== 'livre') return false;
-    if (filtre === 'a_encaisser' && etatPaiement(s).resteDzd <= 0) return false;
+    if (filtre === 'a_encaisser' && (s.statut === 'annule' || etatPaiement(s).resteDzd <= 0)) return false;
     if ((du || au) && !dansPeriode(s.dateRemise, du, au)) return false;
     if (clientId && s.clientId !== clientId) return false;
     return correspondTexte(s, q, ['produit', 'clientNom', 'telephone', 'note']);
@@ -315,13 +327,14 @@ export function filtrerShootings(l, { filtre = 'en_cours', du = null, au = null,
 
 export function resumeShootings(l, today) {
   const tous = liste(l);
-  const ouverts = tous.filter((s) => s.statut !== 'livre');
+  const actifs = tous.filter((s) => s.statut !== 'annule');
+  const ouverts = actifs.filter((s) => s.statut !== 'livre');
   return {
     nb: tous.length,
     enCours: ouverts.length,
     enRetard: ouverts.filter((s) => etatRemise(s, today).etat === 'retard').length,
     bientot: ouverts.filter((s) => ['aujourdhui', 'bientot'].includes(etatRemise(s, today).etat)).length,
-    resteDzd: tous.reduce((x, s) => x + etatPaiement(s).resteDzd, 0),
+    resteDzd: actifs.reduce((x, s) => x + etatPaiement(s).resteDzd, 0),
   };
 }
 

@@ -198,7 +198,7 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
       C.el('p', { class: 'modale-texte', text: `${statutTexte} · ${resume(c)}` }),
       C.el('p', { class: 'modale-texte', id: 'site-modale-paiement', text: c.totalDzd === null ? t('site.modale.devis', { acompte: C.isoler(formatDzd(c.acompteDzd)) })
         : t('site.modale.paiement', { acompte: C.isoler(formatDzd(c.acompteDzd)), prix: C.isoler(formatDzd(c.totalDzd)), reste: C.isoler(formatDzd(reste ?? 0)) }) }),
-      C.el('p', { class: 'modale-texte', id: 'site-modale-etat', text: t(`site.liaison.${e.etat}`) }),
+      C.el('p', { class: 'modale-texte', id: 'site-modale-etat', text: t(e.etat === 'a_jour' && c.totalDzd === null ? 'site.liaison.a_jour_devis' : `site.liaison.${e.etat}`) }),
       ...e.ecarts.map((x) => C.el('p', { class: 'modale-texte texte-erreur', text: t(`site.ecart.${x}`) })),
       c.note ? C.el('p', { class: 'modale-texte', text: c.note }) : null,
       wa ? C.el('a', { class: 'btn btn-secondaire btn-plein', href: wa, attrs: { target: '_blank', rel: 'noopener' } }, C.el('span', { class: 'btn-libelle', text: t('studio.whatsapp') })) : null,

@@ -1429,7 +1429,7 @@ service cloud.firestore {
     //    « un seul rendez-vous par jour » limite l'index à une entrée.
     // =====================================================================
     function STATUTS_RDV() { return ['confirme', 'termine', 'annule']; }
-    function STATUTS_SHOOTING() { return ['a_faire', 'shooting_fait', 'retouche', 'livre']; }
+    function STATUTS_SHOOTING() { return ['a_faire', 'shooting_fait', 'retouche', 'livre', 'annule']; }
     function cheminStudioReglages() { return /databases/$(database)/documents/studioReglages/general; }
     function cheminJourStudio(j) { return /databases/$(database)/documents/rdvStudioJours/$(j); }
     function studioUnParJour() {
@@ -1544,7 +1544,9 @@ service cloud.firestore {
       return d.keys().hasAll(champs) && d.keys().hasOnly(champs) && studioCommunValide(d)
           && texteRequis(d.produit, 80) && estJour(d.dateRemise)
           && (d.dateShooting == null || (estJour(d.dateShooting) && d.dateShooting <= d.dateRemise))
-          && d.statut in STATUTS_SHOOTING() && (d.livreLe == null || estJour(d.livreLe));
+          && d.statut in STATUTS_SHOOTING() && (d.livreLe == null || estJour(d.livreLe))
+          // Annulé : jamais avec une vente (la dette resterait alors que la prestation n'aura pas lieu).
+          && (d.statut != 'annule' || d.venteId == null);
     }
     function shootingMaj(role, n, a) {
       return role in ['admin', 'equipe'] && shootingValide(n) && metaMaj() && studioMaj(role == 'admin', n, a);
