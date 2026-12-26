@@ -91,4 +91,25 @@ describe('Clôture du mois et comptable (navigateur + émulateurs)', { skip: SAU
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });
+
+  it('nouveau départ au 1er du mois suivant : la clôture reprend les montants comptés, avec la mention « comptage »', async () => {
+    const suivant = new Date(Date.UTC(Number(mois.slice(0, 4)), Number(mois.slice(5, 7)), 1)).toISOString().slice(0, 10);
+    await viderEmulateurs();
+    await semer();
+    const { id: _i, ...g } = await adminGet('settings/general');
+    await adminSet('settings/general', { ...g, caisses: { depuis: suivant, liquideDzd: 77000, baridimobDzd: 5000, usdtCents: 1234 } });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/cloture', titre: 'Clôture du mois' });
+    await page.locator('#cm-apercu-liquideDzd', { hasText: 'comptage' }).waitFor();
+    assert.equal(await page.locator('#cm-avert-depart').count(), 0);
+    assert.doesNotMatch(await page.locator('#cm-apercu-resultatDzd').innerText(), /comptage/);
+    await controlesMiseEnPage(page);
+    await page.locator('#btn-cloturer').click();
+    await dlg(page).getByRole('button', { name: 'Clôturer définitivement' }).click();
+    await page.locator('#cm-a-jour').waitFor();
+    const p = await adminGet(`cloturesMoisPrive/${mois}`);
+    assert.deepEqual([p.liquideDzd, p.baridimobDzd, p.usdtCents, p.comptage], [77000, 5000, 1234, true]);
+    await page.locator(`#cm-${mois}-liquideDzd`, { hasText: 'comptage' }).waitFor({ state: 'attached' });
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
 });
