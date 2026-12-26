@@ -148,7 +148,7 @@ describe('affectation stockée d\'une semaine', () => {
   it('construit le document d\'une semaine, contrôleur compris', () => {
     const d = documentSemaine({ jour: '2027-01-13', rotation: ['u1', 'u2', 'u3'], production: 'u4', soir: ['u5'], reaffectations: doc.reaffectations });
     assert.deepEqual(d, { ...doc, controleurUid: 'u2' });
-    assert.throws(() => documentSemaine({ jour: '2027-01-13', rotation: ['u1', 'u2', 'u3'], production: 'u4', soir: ['u1'] }), code('doublon'));
+    assert.throws(() => documentSemaine({ jour: '2027-01-13', rotation: ['u1', 'u2', 'u3'], production: 'u4', soir: ['u5', 'u5'] }), code('doublon'));
     assert.throws(() => documentSemaine({ jour: '2027-01-13', rotation: ['u1', 'u2', 'u3'], production: 'u4', reaffectations: { '2027-01-20_u1': 'repos' } }), code('valeur_inconnue'));
   });
 });

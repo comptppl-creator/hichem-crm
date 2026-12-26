@@ -52,15 +52,54 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     await page.locator('#re-qui').selectOption(S.uids.douaa);
     await page.locator('#re-poste').selectOption('controle');
     await page.locator('#re-appliquer').click();
-    await page.getByText('Douaa : Contrôle').first().waitFor();
+    await page.getByText(/^Douaa : Contrôle/).first().waitFor();
     const doc = await adminGet(`planningSemaines/${du}`);
     assert.equal(doc.reaffectations[`${S.today}_${S.uids.douaa}`], 'controle');
     await page.locator('summary', { hasText: 'Jours fériés' }).click();
     await page.locator('#ferie-date').fill('2027-01-01');
     await page.locator('#ferie-ajouter').click();
-    await page.getByText('Retirer').first().waitFor({ state: 'attached' });
+    await page.locator('#ferie-retirer-2027-01-01').waitFor({ state: 'attached' });
     assert.ok(await adminGet('planningFeries/2027-01-01'));
     await fin(o, 'planning-admin');
+  });
+
+  it('admin : règle les repos d’une personne ; la semaine suivante est reprise sans rien saisir', async () => {
+    const o = await ouvrir('admin@test.dz', '#/planning', 'Planning');
+    const { page } = o;
+    await page.locator('summary', { hasText: 'Horaires et repos' }).click();
+    await page.locator(`#hor-horaire-${S.uids.douaa}`).selectOption('soir');
+    await page.locator(`#hor-vendredi-${S.uids.douaa}`).selectOption('non');
+    await page.locator(`#hor-samedi-${S.uids.douaa}`).selectOption('jamais');
+    assert.equal(await page.locator(`#hor-ref-${S.uids.douaa}`).isVisible(), false);
+    await page.locator('#hor-enregistrer').click();
+    await page.getByText(/Douaa : .*\(soir/).first().waitFor();
+    const h = await adminGet(`planningHoraires/${du}`);
+    assert.equal(h.personnes[S.uids.douaa].horaire, 'soir');
+    assert.equal(await page.getByText(/^Douaa : /).count(), 7, 'une seule ligne par jour');
+    await capture(page, 'planning-horaires');
+    await page.locator('#sem-apres').click();
+    await page.locator('#sem-reprise').waitFor();
+    assert.equal(await page.getByText(/^Douaa : .*\(soir/).count(), 7);
+    await page.locator('#sem-avant').click();
+    await page.locator('#sem-avant').click();
+    await page.locator('#sem-passee').waitFor();
+    await fin(o, 'planning-repos');
+  });
+
+  it('admin : retire une réaffectation d’un jour', async () => {
+    const o = await ouvrir('admin@test.dz', '#/planning', 'Planning');
+    const { page } = o;
+    await page.locator('summary', { hasText: 'Réaffecter pour un jour' }).click();
+    await page.locator('#re-jour').selectOption(du);
+    await page.locator('#re-qui').selectOption(ryma);
+    await page.locator('#re-poste').selectOption('production');
+    await page.locator('#re-appliquer').click();
+    await page.getByText(/^Ryma : .*réaffecté/).waitFor();
+    await page.locator('summary', { hasText: 'Réaffecter pour un jour' }).click();
+    await page.locator(`#re-retirer-${du}-${ryma}`).click();
+    await page.getByText(/^Ryma : .*réaffecté/).waitFor({ state: 'detached' });
+    assert.equal((await adminGet(`planningSemaines/${du}`)).reaffectations[`${du}_${ryma}`], undefined);
+    await fin(o, 'planning-retrait');
   });
 
   it('équipe : la fiche suit le poste du jour, se coche et garde « qui répond »', async () => {

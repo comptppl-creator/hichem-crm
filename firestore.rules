@@ -404,7 +404,7 @@ service cloud.firestore {
                                        && d.verifieLe is int && d.verifieParUid is string))
           && (d.verifiePar != null || (d.verifieLe == null && d.verifieParUid == null))
           // Vérifié / terminé exigent une vérification (sauf historique importé)
-          && (!(d.statut in ['verifie', 'termine']) || d.verifiePar != null || d.source == 'import')
+          && (!(d.statut in ['verifie', 'termine']) || d.verifiePar != null || d.source == 'import' || d.get('arret', null) != null)
           // Problème : motif d'erreur obligatoire
           && (d.erreur == null || (d.erreur is map && texteRequis(d.erreur.motif, 200)))
           && (d.statut != 'probleme' || d.erreur != null)
@@ -417,7 +417,7 @@ service cloud.firestore {
     }
     function operationValide(d) {
       let champs = CHAMPS_OPERATION();
-      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien', 'campagne', 'pageId', 'suite']))
+      return d.keys().hasAll(champs) && d.keys().hasOnly(champs.concat(['ancien', 'campagne', 'pageId', 'suite', 'arret']))
           && texte(d.get('campagne', ''), 120)                // D44 : nom de la campagne, FACULTATIF (≤ 120)
           && texte(d.get('pageId', ''), 80)   // D45/D47 : clé de page « plateforme:pageId » (≤ 80) ou ancien pageId, FACULTATIVE
           && opChampsValides(d.keys(), d)
@@ -503,7 +503,7 @@ service cloud.firestore {
           // nbErreurs ne diminue pas ; dateExecution jamais dans le futur
           && (admin || (a.statut != 'termine'
                         && !ch.hasAny(['clientId', 'prixDzd', 'budgetUsdCents', 'tauxAchat',
-                                       'executePar', 'stockUsd', 'commandeLe', 'ancien', 'date'])
+                                       'executePar', 'stockUsd', 'commandeLe', 'ancien', 'date', 'arret'])
                         && (!ch.hasAny(['dateExecution', 'jourExecution']) || a.jourExecution == null
                             || (a.jourExecution >= depuis() && a.verifiePar == null))
                         && (!ch.hasAny(['nbErreurs']) || d.nbErreurs >= a.nbErreurs)
@@ -537,6 +537,42 @@ service cloud.firestore {
               && (!ch.hasAny(['jourExecution']) || d.jourExecution == null || moisOuvert(d.jourExecution)));
     }
     // LOT4 fin
+    // « Arrêter et facturer le consommé » : une seule fois, sur un sponsoring ouvert ; budget = dollars consommés (≤ budget), prix =
+    // prix × consommé / budget au dinar le plus proche (core/arret-sponsor.prixProrata) ; anciennes valeurs figées dans `arret`.
+    function opArret(id, d, a) {
+      let x = d.arret;
+      let pro = id.matches('^pro_.*');
+      let ecart = 2 * a.budgetUsdCents * d.prixDzd - 2 * a.prixDzd * d.budgetUsdCents;
+      return a.get('arret', null) == null
+          && a.statut in (pro ? ['en_attente', 'lance', 'verifie'] : ['lance', 'verifie'])
+          && changes().hasOnly(['arret', 'statut', 'prixDzd', 'budgetUsdCents', 'termineLe', 'suite', 'updatedAt', 'updatedBy'])
+          && d.statut == 'termine' && ms(d.termineLe)
+          && x.keys().hasOnly(['prixAvantDzd', 'budgetAvantUsdCents', 'statutAvant', 'le', 'par'])
+          && x.prixAvantDzd == a.prixDzd && x.budgetAvantUsdCents == a.budgetUsdCents && x.statutAvant == a.statut
+          && x.le == d.termineLe && x.par == request.auth.uid
+          && d.budgetUsdCents is int && d.budgetUsdCents >= (pro ? 0 : 1) && d.budgetUsdCents <= a.budgetUsdCents
+          && d.prixDzd is int && d.prixDzd >= 0 && d.prixDzd <= a.prixDzd
+          && ecart <= a.budgetUsdCents && ecart > -a.budgetUsdCents
+          && (a.jourExecution == null || moisOuvert(a.jourExecution))
+          && (!changes().hasAny(['suite']) || (!pro && opSuiteArret(d.suite, a.suite)))
+          && (pro ? opArretLigne(id, x.le) : opArretAlerte(id, x.le));
+    }
+    // Le cumul des prolongations ne peut que baisser (les jours restent).
+    function opSuiteArret(s, v) {
+      return s.diff(v).affectedKeys().hasOnly(['dzd', 'usd'])
+          && s.dzd is int && s.dzd >= 0 && s.dzd <= v.dzd && s.usd is int && s.usd >= 0 && s.usd <= v.usd;
+    }
+    // Le dirigeant est prévenu : alerte réservée à l'admin, écrite dans le même lot.
+    function opArretAlerte(id, le) {
+      let al = getAfter(/databases/$(database)/documents/alertes/$('arret_' + id + '_' + string(le))).data;
+      return al.visibilite == 'admin' && al.createdBy == request.auth.uid;
+    }
+    // Une ligne de prolongation ne s'arrête qu'avec son sponsoring d'origine, dans le même lot.
+    function opArretLigne(id, le) {
+      let p = id.split('_');
+      let origine = cheminOp(p[1:p.size() - 1].join('_'));
+      return get(origine).data.get('arret', null) == null && getAfter(origine).data.arret.le == le;
+    }
     match /operations/{id} {
       allow read: if estEquipe() || estAssistant();
       allow create: if opCreation(roleActif(), nouv(), id);
@@ -552,6 +588,9 @@ service cloud.firestore {
       // Lot « ciblage » (D56) — chemin léger « ciblage attendu » du sponsoring : `ciblageAttendu` seul (+ updatedAt/By), à tout moment.
       allow update: if changes().hasOnly(['ciblageAttendu', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
                     && (nouv().ciblageAttendu == null || ciblageValide(nouv().ciblageAttendu));
+      // « Arrêter et facturer le consommé » (équipe et admin). Avant le contrôle complet (budget d'expressions).
+      allow update: if changes().hasAny(['arret']) && estEquipe() && metaMaj() && nouv().arret != null
+                    && opArret(id, nouv(), anc());
       // Lot 11 — pause / prolongation : seul `suite` change. L'admin le corrige librement (ligne modifiée ou supprimée).
       allow update: if changes().hasOnly(['suite', 'updatedAt', 'updatedBy']) && metaMaj()
                     && (estAdmin() || (estEquipe() && opSuite(id, nouv().suite, anc())));
@@ -1260,6 +1299,8 @@ service cloud.firestore {
           && ((role == 'assistant' && d.source == 'assistant' && d.cle != null && id == 'cle_' + d.cle)
               || (role in ['admin', 'equipe'] && d.source == 'equipe' && d.cle == null && !id.matches('^cle_.*')
                   && (role == 'admin' || d.visibilite == 'equipe'))
+              // Arrêt d'un sponsor : écrite par l'équipe dans le lot de l'arrêt, lisible par l'admin seul
+              || (role == 'equipe' && d.source == 'equipe' && d.cle == null && d.visibilite == 'admin' && id.matches('^arret_.*'))
               // Contrôle interne (lot 17) : l'admin seul écrit, toujours réservé à l'admin, id 'ctl_…' stable, sans clé.
               || (role == 'admin' && d.source == 'controle' && d.cle == null && d.visibilite == 'admin'
                   && id.matches('^ctl_[A-Za-z0-9_-]{1,120}$')));
@@ -2202,6 +2243,14 @@ service cloud.firestore {
       allow create, update: if estAdmin() && signeAdmin() && champsExacts(nouv(), ['jour', 'travaille', 'majLe', 'majPar'])
                             && estJour(jour) && nouv().jour == jour && nouv().travaille is list && nouv().travaille.hasOnly(['jour', 'soir']);
       allow delete: if estAdmin();
+    }
+
+    // planningHoraires/{dimanche} : horaire et repos par personne, en vigueur à partir de cette semaine (dirigeant).
+    match /planningHoraires/{du} {
+      allow read: if estEquipe() || estAssistant();
+      allow create, update: if estAdmin() && signeAdmin() && champsExacts(nouv(), ['du', 'personnes', 'majLe', 'majPar'])
+                            && estJour(du) && nouv().du == du && nouv().personnes is map && nouv().personnes.size() <= 20;
+      allow delete: if false;
     }
 
     // problemes/{id} : registre commun. Historique en ajout seul ; « resolu » est définitif.
