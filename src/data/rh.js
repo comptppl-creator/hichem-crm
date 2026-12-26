@@ -3,6 +3,7 @@
 import { creerRepo } from './repo.js';
 import { nouvelId } from '../core/ids.js';
 import { ErreurMetier } from '../core/erreurs.js';
+import { copierConge, retirerConge } from './organisation.js';
 import { validerDossier, validerConge, joursOuvres } from '../core/rh.js';
 
 const dossiers = creerRepo('dossiersRh');
@@ -55,7 +56,10 @@ export async function enregistrerConge(saisie) {
   const r = validerConge(s);
   if (!r.ok) throw premiereErreur(r);
   const jours = joursOuvres(s.du, s.au);
-  return conges.create({ employeId: s.employeId, type: s.type, du: s.du, au: s.au, jours, note: s.note ?? '' }, { id: nouvelId('cge') });
+  const id = nouvelId('cge');
+  const cree = await conges.create({ employeId: s.employeId, type: s.type, du: s.du, au: s.au, jours, note: s.note ?? '' }, { id });
+  await copierConge({ id, employeId: s.employeId, du: s.du, au: s.au }); // visible au planning
+  return cree;
 }
 
-export const annulerConge = (id) => conges.remove(id);
+export const annulerConge = async (id) => { await conges.remove(id); await retirerConge(id); };

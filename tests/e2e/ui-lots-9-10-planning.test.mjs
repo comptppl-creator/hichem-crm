@@ -102,6 +102,20 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
     await fin(o, 'planning-retrait');
   });
 
+  it('congés : visibles au planning pour l’équipe, sans le type', async () => {
+    await adminSet('conges/cgeE2e', { employeId: 'emp_x', type: 'maladie', du: S.today, au: S.today, jours: 1, note: 'privé', ...S.meta });
+    await adminSet('employes/emp_x', { nom: 'Ryma', actif: true, ...S.meta });
+    const a = await ouvrir('admin@test.dz', '#/planning', 'Planning'); // recopie les congés déjà saisis
+    await a.page.getByText('Ryma : En congé').waitFor();
+    await fin(a, 'planning-conge-admin');
+    const copie = await adminGet('planningConges/cgeE2e');
+    assert.deepEqual([copie.employeId, copie.type, copie.note], ['emp_x', undefined, undefined]);
+    const o = await ouvrir('douaa@test.dz', '#/planning', 'Planning');
+    await o.page.getByText('Ryma : En congé').waitFor();
+    assert.equal(await o.page.getByText(/maladie|privé/i).count(), 0);
+    await fin(o, 'planning-conge-equipe');
+  });
+
   it('équipe : la fiche suit le poste du jour, se coche et garde « qui répond »', async () => {
     const o = await ouvrir('douaa@test.dz', '#/aujourdhui', 'Aujourd’hui');
     const { page } = o;
