@@ -3,7 +3,7 @@ import * as C from './composants.js';
 import { formatDate } from '../i18n/index.js';
 import { tl } from './organisation-textes.js';
 import { ajouterJours, bornesSemaine } from '../core/dates.js';
-import { posteDe, reaffectationsDe, controleurSemaine, prochainSamediRepos, POSTES, SAMEDIS } from '../core/planning.js';
+import { posteDe, reaffectationsDe, controleurSemaine, prochainSamediRepos, reaffectationsDeLEquipe, POSTES, SAMEDIS } from '../core/planning.js';
 
 // Les codes généraux (« saisie en double », « choix non reconnu ») ne disent pas quoi corriger sur cet écran.
 const PRECIS = { doublon: 'sem.erreur_double', requis: 'sem.erreur_personnes', samedi_attendu: 'hor.erreur_samedi' };
@@ -73,8 +73,9 @@ function formulaireEquipe(D, du, semaine, equipe, recharger) {
   const contenu = C.el('div', { class: 'pile' }, rot.map((c) => c.el), prod.el, soir.map((c) => c.el),
     C.bouton({ libelle: tl('sem.enregistrer'), plein: true, id: 'sem-enregistrer', onClick: async () => {
       try {
-        await D.enregistrerSemaine({ jour: du, rotation: rot.map((c) => c.lire()), production: prod.lire(),
-          soir: soir.map((c) => c.lire()).filter(Boolean), reaffectations: semaine?.reaffectations ?? {} });
+        const choix = { rotation: rot.map((c) => c.lire()), production: prod.lire(), soir: soir.map((c) => c.lire()).filter(Boolean) };
+        await D.enregistrerSemaine({ jour: du, ...choix,
+          reaffectations: reaffectationsDeLEquipe(semaine?.reaffectations, [...choix.rotation, choix.production, ...choix.soir]) });
         C.toast(tl('commun.enregistre'), 'succes');
         await recharger();
       } catch (e) { signaler(e); }
@@ -87,7 +88,14 @@ function formulaireReaffectation(D, du, semaine, nom, recharger) {
   const jour = select('re-jour', tl('sem.jour'), jours.map((j) => ({ valeur: j, libelle: formatDate(j) })));
   const qui = select('re-qui', tl('sem.personne'), personnesDe(semaine).map((u) => ({ valeur: u, libelle: nom(u) })));
   const poste = select('re-poste', tl('sem.poste'), POSTES.map((p) => ({ valeur: p, libelle: tl(`poste.${p}`) })));
-  return C.blocDetails(tl('sem.changer'), C.el('div', { class: 'pile' }, jour.el, qui.el, poste.el,
+  const enCours = reaffectationsDe(semaine).sort((a, b) => a.jour.localeCompare(b.jour)).map((r) => C.el('div', { class: 'pile' },
+    C.el('p', { text: `${formatDate(r.jour)} · ${nom(r.uid)} : ${tl(`poste.${r.poste}`)}` }),
+    C.bouton({ libelle: tl('ferie.retirer'), variante: 'discret', plein: true, id: `re-retirer-${r.jour}-${r.uid}`, onClick: async () => {
+      const reaffectations = { ...semaine.reaffectations };
+      delete reaffectations[`${r.jour}_${r.uid}`];
+      try { await D.enregistrerSemaine({ ...semaine, jour: du, reaffectations }); await recharger(); } catch (e) { signaler(e); }
+    } })));
+  return C.blocDetails(tl('sem.changer'), C.el('div', { class: 'pile' }, enCours, jour.el, qui.el, poste.el,
     C.bouton({ libelle: tl('sem.appliquer'), plein: true, id: 're-appliquer', onClick: async () => {
       if (!jour.lire() || !qui.lire() || !poste.lire()) return;
       try {

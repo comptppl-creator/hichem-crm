@@ -154,6 +154,10 @@ export function semaineEffective(docs, du) {
 /** Réglages par personne en vigueur la semaine `du`. */
 export const horairesEffectifs = (docs, du) => dernierAvant(docs, du)?.personnes ?? {};
 
+/** Les réaffectations des seules personnes encore dans l'équipe (`uids`) : retirer quelqu'un abandonne les siennes. */
+export const reaffectationsDeLEquipe = (reaffectations, uids) =>
+  Object.fromEntries(Object.entries(reaffectations ?? {}).filter(([cle]) => uids.includes(cle.slice(11))));
+
 /** {equipe, poste, repos} d'une personne un jour, ou null si elle n'est pas dans le planning de la semaine. */
 export function posteDe(doc, feries, jour, uid, horaires = {}) {
   if (!doc) return null;

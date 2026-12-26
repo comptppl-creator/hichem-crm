@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { posteDe, documentSemaine, semaineEffective, horairesEffectifs, documentHoraires } from '../../src/core/planning.js';
+import { posteDe, documentSemaine, semaineEffective, horairesEffectifs, documentHoraires, reaffectationsDeLEquipe } from '../../src/core/planning.js';
 
 const eq = { rotation: ['u1', 'u2', 'u3'], production: 'u4' };
 const doc = (o = {}) => ({ du: '2026-12-20', ...eq, soir: ['u3', 'u4'], reaffectations: { '2026-12-21_u1': 'production' }, ...o });
@@ -42,4 +42,10 @@ test('réglages enregistrés : propres, et le « prochain repos » est un samedi
   assert.deepEqual(d, { du: '2026-12-27', personnes: { u1: { horaire: 'jour', vendredi: true, samedi: 'alterne', samediRef: '2027-01-09' }, u2: { horaire: 'soir', vendredi: false, samedi: 'jamais', samediRef: '' } } });
   for (const x of [{ samedi: 'alterne', samediRef: '2027-01-08' }, { samedi: 'alterne' }]) assert.throws(() => documentHoraires('2026-12-30', { u1: { horaire: 'jour', vendredi: true, ...x } }), (e) => e.code === 'samedi_attendu');
   assert.throws(() => documentHoraires('2026-12-30', { u1: { horaire: 'nuit', vendredi: true, samedi: 'jamais' } }), (e) => e.code === 'valeur_inconnue');
+});
+
+test('retirer quelqu’un de l’équipe abandonne ses réaffectations : la semaine reste enregistrable', () => {
+  const r = { '2026-12-21_u5': 'controle', '2026-12-22_u1': 'repos' };
+  assert.deepEqual(reaffectationsDeLEquipe(r, [...eq.rotation, eq.production, '']), { '2026-12-22_u1': 'repos' });
+  assert.ok(documentSemaine({ jour: '2026-12-22', ...eq, reaffectations: reaffectationsDeLEquipe(r, [...eq.rotation, eq.production]) }));
 });
