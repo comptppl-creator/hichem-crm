@@ -2255,6 +2255,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // planningConges/{idConge} : copie des congés pour le planning, SANS type ni note (dirigeant écrit, équipe lit).
+    match /planningConges/{id} {
+      allow read: if estEquipe() || estAssistant();
+      allow create, update: if estAdmin() && signeAdmin() && champsExacts(nouv(), ['employeId', 'du', 'au', 'majLe', 'majPar'])
+                            && texteRequis(nouv().employeId, 128) && estJour(nouv().du) && estJour(nouv().au) && nouv().au >= nouv().du;
+      allow delete: if estAdmin();
+    }
+
     // problemes/{id} : registre commun. Historique en ajout seul ; « resolu » est définitif.
     function problemeNeuf(d) {
       return champsExacts(d, ['titre', 'detail', 'urgence', 'etat', 'responsableUid', 'creeParUid', 'creeLe', 'resoluLe', 'historique'])

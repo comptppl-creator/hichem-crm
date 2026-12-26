@@ -15,7 +15,7 @@ export const COLLECTIONS_SAUVEGARDE = [
   'propositionsAssistant', 'compteursAssistant', 'auditAssistant', 'paieAssistant',
   'activiteJour', 'anomalies',
   'cloturesMois', 'cloturesMoisPrive',
-  'planningSemaines', 'planningHoraires', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour',   // lots 9, 10 et planning
+  'planningSemaines', 'planningHoraires', 'planningConges', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour',   // lots 9, 10 et planning
   'discussions',
 ];
 

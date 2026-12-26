@@ -3,7 +3,7 @@ import * as C from './composants.js';
 import { formatDate } from '../i18n/index.js';
 import { tl } from './organisation-textes.js';
 import { ajouterJours, bornesSemaine } from '../core/dates.js';
-import { posteDe, reaffectationsDe, controleurSemaine, prochainSamediRepos, reaffectationsDeLEquipe, POSTES, SAMEDIS } from '../core/planning.js';
+import { posteDe, reaffectationsDe, controleurSemaine, prochainSamediRepos, reaffectationsDeLEquipe, absentsDuJour, POSTES, SAMEDIS } from '../core/planning.js';
 
 // Les codes généraux (« saisie en double », « choix non reconnu ») ne disent pas quoi corriger sur cet écran.
 const PRECIS = { doublon: 'sem.erreur_double', requis: 'sem.erreur_personnes', samedi_attendu: 'hor.erreur_samedi' };
@@ -17,19 +17,30 @@ const select = (id, libelle, options, valeur) => {
 
 const personnesDe = (semaine) => [...new Set([...semaine.rotation, semaine.production, ...semaine.soir])];
 
-function vueJours(semaine, feries, horaires, du, nom) {
-  const personnes = personnesDe(semaine);
-  const changes = new Set(reaffectationsDe(semaine).map((r) => `${r.jour}_${r.uid}`));
-  return Array.from({ length: 7 }, (_, i) => ajouterJours(du, i)).map((jour) => C.carte({ titre: formatDate(jour),
-    enfants: personnes.map((uid) => {
+/** Une carte par jour. Un congé remplace le poste ; un employé en congé hors planning est listé sous la journée. */
+function vueJours(semaine, feries, horaires, du, nom, { conges, employes, equipe }) {
+  const personnes = semaine ? personnesDe(semaine) : [];
+  const nomEmploye = (id) => employes.find((e) => e.id === id)?.nom ?? C.libelleExecutant(id) ?? id;
+  // Compte ↔ fiche employé : le membre du compte, sinon le même nom.
+  const fiche = (uid) => equipe.find((u) => u.id === uid)?.membre || employes.find((e) => e.nom?.trim().toLowerCase() === nom(uid).trim().toLowerCase())?.id;
+  if (!semaine && !conges.length) return [C.el('p', { class: 'texte-discret', id: 'sem-vide', text: tl('sem.vide') })];
+  return Array.from({ length: 7 }, (_, i) => ajouterJours(du, i)).map((jour) => {
+    const absents = absentsDuJour(conges, jour);
+    const lignes = personnes.map((uid) => {
+      if (absents.includes(fiche(uid))) return C.el('p', { text: `${nom(uid)} : ${tl('sem.conge')}` });
       const p = posteDe(semaine, feries, jour, uid, horaires);
       // Au repos, le motif (vendredi, samedi, férié) remplace « Repos ».
       const motif = p.poste === 'repos' && p.repos;
       const poste = motif ? tl(`repos.${p.repos}`) : p.poste ? tl(`poste.${p.poste}`) : '—';
       const details = [p.equipe === 'soir' ? tl('sem.soir_court') : null, !motif && p.repos ? tl(`repos.${p.repos}`) : null,
-        changes.has(`${jour}_${uid}`) ? tl('sem.reaffecte') : null].filter(Boolean).join(tl('commun.virgule'));
+        semaine.reaffectations?.[`${jour}_${uid}`] ? tl('sem.reaffecte') : null].filter(Boolean).join(tl('commun.virgule'));
       return C.el('p', { text: `${nom(uid)} : ${poste}${details ? ` (${details})` : ''}` });
-    }) }));
+    });
+    const vus = new Set(personnes.map(fiche));
+    const autres = absents.filter((id) => !vus.has(id)).map(nomEmploye);
+    if (autres.length) lignes.push(C.el('p', { text: `${tl('sem.conge')} : ${autres.join(tl('commun.virgule'))}` }));
+    return C.carte({ titre: formatDate(jour), enfants: lignes });
+  });
 }
 
 /** Réglage de départ d'une personne jamais réglée : ce que l'écran affiche déjà pour elle. */
@@ -127,7 +138,8 @@ export async function afficher(conteneur, ctx) {
     const titre = C.titreEcran(tl('planning.titre'), { sousTitre: tl('sem.titre', { du: formatDate(du), au: formatDate(ajouterJours(du, 6)) }), retour: '#/aujourdhui' });
     try {
       const D = await import('../data/organisation.js');
-      const [semaine, horaires, feries, equipe] = await Promise.all([D.lireSemaine(du), D.lireHoraires(du), D.lireFeries(), D.listerEquipe()]);
+      if (ctx.estAdmin) await D.synchroniserConges(du).catch(signaler);
+      const [semaine, horaires, feries, equipe, conges, employes] = await Promise.all([D.lireSemaine(du), D.lireHoraires(du), D.lireFeries(), D.listerEquipe(), D.lireConges(du), D.listerEmployes()]);
       const nom = (uid) => equipe.find((u) => u.id === uid)?.nom ?? '?';
       const aller = (n) => () => { du = ajouterJours(du, n); charger(); };
       const navigation = C.el('div', { class: 'fin-boutons' },
@@ -143,7 +155,7 @@ export async function afficher(conteneur, ctx) {
         controleur ? C.el('p', { id: 'sem-controleur', text: `${tl('poste.controle')} : ${nom(controleur)}` }) : null,
         semaine?.heritee ? C.el('p', { class: 'texte-discret', id: 'sem-reprise', text: tl('sem.reprise', { du: formatDate(semaine.heritee) }) }) : null,
         ...admin,
-        ...(semaine ? vueJours(semaine, feries, horaires, du, nom) : [C.el('p', { class: 'texte-discret', id: 'sem-vide', text: tl('sem.vide') })]),
+        ...vueJours(semaine, feries, horaires, du, nom, { conges, employes, equipe }),
       ].filter(Boolean));
     } catch (e) {
       C.vider(conteneur).append(titre, C.erreurLisible(e, { reessayer: charger }));

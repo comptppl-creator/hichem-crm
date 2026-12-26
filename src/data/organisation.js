@@ -6,7 +6,7 @@ import { sessionRequise } from './session.js';
 import { traduireErreur } from './outils.js';
 import { repos } from './repo.js';
 import { bornesSemaine } from '../core/dates.js';
-import { documentSemaine, documentHoraires, posteDe, semaineEffective, horairesEffectifs } from '../core/planning.js';
+import { documentSemaine, documentHoraires, posteDe, semaineEffective, horairesEffectifs, ecartsConges } from '../core/planning.js';
 import { creerProbleme, changerEtat, trierRegistre, resumeRegistre } from '../core/problemes.js';
 import { preparerRapportMidi, preparerPassationSoir, confirmerPassationSoir } from '../core/passation-soir.js';
 
@@ -52,6 +52,23 @@ export async function enregistrerFerie(jour, travaille = []) {
   await essayer(() => S.setDoc(ref('planningFeries', jour), { jour, travaille, majLe: S.serverTimestamp(), majPar: s.uid }));
 }
 export const supprimerFerie = (jour) => essayer(() => S.deleteDoc(ref('planningFeries', jour)));
+
+/** Congés (employé + dates, sans type ni note) finissant à partir du `du`. */
+export const lireConges = (du) => lireRequete(S.query(S.collection(db, 'planningConges'), S.where('au', '>=', du), S.limit(300)));
+export const listerEmployes = () => essayer(() => repos.employes.list({ limit: 200 }));
+
+export async function copierConge({ id, employeId, du, au }) {
+  const s = sessionRequise();
+  await essayer(() => S.setDoc(ref('planningConges', id), { employeId, du, au, majLe: S.serverTimestamp(), majPar: s.uid }));
+}
+export const retirerConge = (id) => essayer(() => S.deleteDoc(ref('planningConges', id)));
+
+/** Dirigeant : remet la copie d'accord avec les congés (ceux saisis avant cet affichage compris). */
+export async function synchroniserConges(du) {
+  const [conges, copies] = await Promise.all([lireRequete(S.query(S.collection(db, 'conges'), S.where('au', '>=', du), S.limit(300))), lireConges(du)]);
+  const { aEcrire, aSupprimer } = ecartsConges(conges, copies);
+  await Promise.all([...aEcrire.map(copierConge), ...aSupprimer.map(retirerConge)]);
+}
 
 /** Poste du jour du compte connecté, ou null s'il n'est pas dans le planning. */
 export async function monPoste(today) {

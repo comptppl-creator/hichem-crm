@@ -208,3 +208,18 @@ export function prochainSamediRepos(du, ref = SAMEDI_DE_REPOS) {
   const samedi = bornesSemaine(du).au;
   return joursEntre(ref, samedi) % 14 === 0 ? samedi : ajouterJours(samedi, 7);
 }
+
+// -- Congés au planning ----------------------------------------------------------------------------------------------
+/** Ids des employés en congé ce jour-là (bornes comprises). */
+export const absentsDuJour = (conges, jour) => [...new Set((conges ?? []).filter((c) => c.du <= jour && c.au >= jour).map((c) => c.employeId))];
+
+/** Copie lisible par l'équipe (planningConges) : employé et dates seulement. → ce qu'il faut écrire et retirer. */
+export function ecartsConges(conges, copies) {
+  const actuelles = new Map(copies.map((c) => [c.id, c]));
+  const ids = new Set(conges.map((c) => c.id));
+  return {
+    aEcrire: conges.filter((c) => { const x = actuelles.get(c.id); return !x || x.employeId !== c.employeId || x.du !== c.du || x.au !== c.au; })
+      .map(({ id, employeId, du, au }) => ({ id, employeId, du, au })),
+    aSupprimer: copies.filter((c) => !ids.has(c.id)).map((c) => c.id),
+  };
+}
