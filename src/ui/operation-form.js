@@ -254,6 +254,7 @@ export async function afficher(conteneur, ctx) {
     majApercu(); majPaiement();
   }
 
+  client.input.addEventListener('change', () => phraseEcrits.delete('client'));
   client.input.addEventListener('change', () => page.maj(clientDe(client.lire())));
   client.input.addEventListener('change', reprendreSurClient);
   client.input.addEventListener('change', () => ciblage.maj(clientDe(client.lire())));
@@ -273,7 +274,11 @@ export async function afficher(conteneur, ctx) {
     for (const c of [prix, budget, duree]) c.erreur(null);
     if (idClient2) {
       const actuel = client.lire();
-      if (!actuel) { client.ecrire(idClient2); await reprendreSurClient(); } else if (actuel !== idClient2) ignores.push('client');
+      // Un client posé par une phrase précédente reste réécrivable ; `ecrire` n'émet pas « change » : page et ciblage à la main.
+      if (!actuel || phraseEcrits.has('client')) {
+        if (actuel !== idClient2) { client.ecrire(idClient2); page.maj(clientDe(idClient2)); ciblage.maj(clientDe(idClient2)); await reprendreSurClient(); }
+        phraseEcrits.add('client');
+      } else if (actuel !== idClient2) ignores.push('client');
     }
     majApercu(); majPaiement();
     return ignores;

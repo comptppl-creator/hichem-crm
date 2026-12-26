@@ -6,6 +6,7 @@ export default {
   'cm.lien': "Clôture du mois",
   'cm.a_cloturer': "À clôturer : {mois}",
   'cm.apercu': "Aperçu, calculé maintenant. Vérifiez avant de clôturer.",
+  'cm.avert_depart': 'Attention : les caisses ont pris un nouveau départ après ce mois. Les montants des caisses ci-dessous ne sont pas ceux de la fin du mois.',
   'cm.a_jour': "Tous les mois terminés sont clôturés.",
   'cm.cloturer': "Clôturer {mois}",
   'cm.confirmer_titre': "Clôture définitive",

@@ -512,10 +512,15 @@ async function ecranUtilisateurs(conteneur, ctx) {
         id: 'form-utilisateur', champs: [cNom, cEmail, cMdp, cRole, cMembre, cLangue, cDeja], libelleEnvoyer: t('reglages.users.creer'),
         valider: (v) => validerUtilisateur({ ...v, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr' }, { creation: true }).erreurs
           // « Choix non reconnu » ne dit rien d'un mot de passe trop court : on donne la règle.
-          .map((e) => (e.champ === 'motDePasse' && e.code === 'valeur_inconnue' ? { ...e, message: t('reglages.users.mdp_aide') } : e)),
+          .map((e) => (e.champ === 'motDePasse' && e.code === 'valeur_inconnue' ? { ...e, message: t('reglages.users.mdp_aide') } : e))
+          .map((e) => (e.champ === 'email' && e.code === 'valeur_inconnue' ? { ...e, message: t('reglages.users.email_invalide') } : e)),
         onEnvoyer: async (v) => {
           // Compte assistant (« Alertes et suivi ») : jamais lié à un membre
-          await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr', rattacher: v.deja === 'oui' });
+          try { await d.utilisateurs.creerUtilisateur({ email: v.email, motDePasse: v.motDePasse, nom: v.nom, role: v.role, membre: ROLES_SANS_MEMBRE.includes(v.role) ? null : (v.membre ?? null), langue: v.langue ?? 'fr', rattacher: v.deja === 'oui' }); } catch (e) {
+            if (e?.code !== 'doublon' || e.details?.champ !== 'email') throw e;
+            form.afficherErreurs([{ champ: 'email', code: 'doublon', message: t('reglages.users.email_pris') }]);
+            return;
+          }
           ctx.toast(t('reglages.users.cree', { nom: v.nom }), 'succes');
           await recharger();
         },
@@ -1023,6 +1028,7 @@ async function ecranImport(conteneur, ctx) {
     } catch (e) {
       dernier = { ok: false, erreur: e, remplacerCaisses };
     }
+    try { ctx.reglages = (await ctx.rafraichirReglages()) ?? ctx.reglages; } catch { /* l'écran suivant relira */ }
     vueRapport();
   }
 

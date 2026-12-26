@@ -230,6 +230,7 @@ describe('Équipe (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 
     await page.locator('#form-service').getByRole('button', { name: 'Envoyer le rapport' }).click();
     await page.getByText('Montant illisible').waitFor();
     await page.locator('#form-service [name="caisseLiquide"]').fill('49000');
+    await page.locator('#details-passation summary').click();
     await page.locator('#form-service [name="problemes"]').fill('Un compte pub bloqué.');
     await page.locator('#form-service .champ[data-champ="versMembre"] .choix', { hasText: 'Ryma' }).click();
     await page.locator('#form-service [name="notesPassation"]').fill('Relancer le client Test demain.');

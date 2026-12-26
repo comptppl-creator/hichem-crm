@@ -265,3 +265,9 @@ test('relance studio : un rendez-vous supprimé dans le CRM ne revient ni dans l
   assert.equal(store.has(rdv), false);
   assert.equal(id in store.get(jour).creneaux, false);
 });
+
+test('mois clos : refus AVANT toute écriture (sinon des dettes sans aucune ligne)', async () => {
+  const { appels, deps } = fauxDepot({ reglages: { verrouCompta: '2099-01-01', caisses: {} } });
+  await assert.rejects(ecrireImport(plan(), {}, deps), (e) => e.code === 'refuse' && /clôturé/.test(e.details.message) && /Rien n'a été écrit/.test(e.details.message));
+  assert.deepEqual(appels, []);
+});

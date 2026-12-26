@@ -174,6 +174,7 @@ export default {
   'equipe.taches.note': 'Note',
   'equipe.taches.n': '{n} tâche(s)',
   'equipe.taches.ajoutee': 'Tâches ajoutées.',
+  'equipe.taches.au_moins_une': 'Saisissez au moins 1 tâche.',
   'equipe.taches.supprimer': 'Supprimer',
   'equipe.taches.supprimer_confirmer': 'Supprimer ces tâches ?',
 
@@ -240,6 +241,7 @@ export default {
   'equipe.paie.absence_motif': 'Motif',
   'equipe.paie.absence_ok': 'Absence enregistrée.',
   'equipe.paie.absence_existe': 'Une absence est déjà saisie ce jour-là. Touchez-la dans la liste pour la corriger.',
+  'equipe.paie.absence_future': 'Le {date} est à venir. Enregistrer quand même cette absence ?',
   'equipe.paie.absences_liste': 'Absences du mois ({n})',
   'equipe.paie.justifiee': 'Justifiée',
   'equipe.paie.non_justifiee': 'Non justifiée (retenue)',

@@ -46,8 +46,10 @@ export function afficherDocument(feuille, { titre, boutonsExtra = [] } = {}) {
   document.getElementById(ID)?.remove();
   const avant = document.activeElement;
   let ferme = false;
+  setTimeout(() => { if (!ferme) window.addEventListener('hashchange', fermer); }, 0);
   const fermer = () => {
     if (ferme) return;
+    window.removeEventListener('hashchange', fermer);
     ferme = true;
     document.removeEventListener('keydown', surTouche);
     ecran.remove();

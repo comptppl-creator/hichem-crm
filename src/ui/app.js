@@ -462,7 +462,7 @@ async function afficherRoute() {
   } catch (e) {
     if (ma !== generation) return;
     console.error(e);
-    C.vider(conteneur).append(C.erreurLisible(e, { reessayer: () => afficherRoute() }));
+    C.vider(conteneur).append(C.erreurLisible(navigator.onLine === false ? { code: 'hors_ligne' } : e, { reessayer: () => afficherRoute() }));
   }
 }
 

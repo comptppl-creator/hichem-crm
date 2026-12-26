@@ -31,7 +31,7 @@ import {
   lignesCaisse, ouvertureDepuisReglages, soldes as calculerSoldes, livre, ecartComptage, alertesCaisses, valeurTotaleDzd,
 } from '../core/ledger.js';
 import { totalParCategorie, valeurDepenseUsdt, budgetsCategories } from '../core/expenses.js';
-import { doublonEncaissement } from '../core/debts.js';
+import { doublonEncaissement, controleEncaissement } from '../core/debts.js';
 import { resultatPeriode, rentabiliteParGroupe, beneficesEncaisseEtAvecDettes, creancesFinPeriode } from '../core/resultat.js';
 import { tauxActuel, tauxMoyen, controleTaux, avertissementsAchat, totalDzdAchat } from '../core/usd-purchases.js';
 import { moisDe, bornesMois, decalerMois, estJour, jourDe, ajouterJours } from '../core/dates.js';
@@ -400,6 +400,15 @@ function formulaireRecu(R) {
       const dbl = doublonEncaissement({ clientId: v.clientId, montantDzd: lu.dzd, caisse: v.caisse }, recents,
         { now: ctx.now(), doublonMinutes: R.reglages?.doublonMinutes });
       if (dbl && !(await ctx.confirmer(t('avert.doublon_encaissement', { minutes: dbl.minutes }), { titre: t('argent.dollars.avert_titre'), ok: t('bouton.confirmer') }))) return;
+      // Même garde que sur la fiche client : avance ou trop-perçu à confirmer.
+      const { clients } = await (await import('../data/chargements.js')).chargerClients();
+      const c = clients.find((x) => x.id === v.clientId);
+      const ctrl = c ? controleEncaissement(c, lu.dzd) : null;
+      if (ctrl?.confirmations.includes('avance')) {
+        if (!(await ctx.confirmer(t('fiche.enc_confirm_avance', { montant: iso(formatDzd(lu.dzd)) }), { titre: t('fiche.enc_titre_confirm'), ok: t('bouton.confirmer') }))) return;
+      } else if (ctrl?.confirmations.includes('depasse_dette')) {
+        if (!(await ctx.confirmer(t('fiche.enc_confirm_depasse', { dette: iso(formatDzd(Math.max(0, c.soldeDzd))), avance: iso(formatDzd(ctrl.avanceDzd)) }), { titre: t('fiche.enc_titre_confirm'), ok: t('bouton.confirmer') }))) return;
+      }
       await m.enregistrerEncaissement({ id: idDoc, clientId: v.clientId, date: lu.date, caisse: v.caisse, montantDzd: lu.dzd,
         montantUsdCents: lu.usd, note: v.note ?? '' });
       ctx.toast(t('argent.recus.ok'), 'succes');

@@ -105,9 +105,9 @@ export default {
   'alertes.auto.observation.detail': 'حسب آخر ملاحظة للمساعد · يجب التحقق',
 
   'alertes.assistant.titre': 'حساب المساعد',
-  'alertes.assistant.texte': 'هذا الحساب مخصص للمساعد لكتابة التنبيهات وملاحظات الإعلانات فقط. لا يفتح البرنامج.',
+  'alertes.assistant.texte': 'هذا الحساب مخصص للمساعد: التنبيهات والاقتراحات وملاحظات الإعلانات والإجابة عن الأسئلة. لا يفتح البرنامج.',
   'reglages.role.assistant': 'مساعد (تنبيهات وملاحظات إعلانات)',
-  'reglages.users.role_aide_assistant': 'المساعد: برنامج خارجي يكتب التنبيهات وملاحظات الإعلانات فقط. لا يرتبط بأي عضو.',
+  'reglages.users.role_aide_assistant': 'المساعد: برنامج خارجي يكتب التنبيهات والاقتراحات وملاحظات الإعلانات والأجوبة. لا يرتبط بأي عضو.',
 
   'controle.detail': '{regle} المُدخل: {saisi}. المتوقع: {attendu}. الفترة: {periode}.',
   'controle.periode': 'من {du} إلى {au}',

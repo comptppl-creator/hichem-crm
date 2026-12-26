@@ -311,7 +311,8 @@ export async function afficher(conteneur, ctx) {
     });
     const versement = () => {
       const v = g?.lire();
-      return v && v.montantDzd ? v : null;
+      // NaN = montant illisible : il doit être refusé à la validation, jamais pris pour « rien versé ».
+      return v && v.montantDzd !== null && v.montantDzd !== 0 ? v : null;
     };
     const champs = [client, tel, type, date, heure, duree, prix, ...(g ? g.champs : []), note];
     const ok = await modaleSaisie({
@@ -482,7 +483,7 @@ export async function afficher(conteneur, ctx) {
       telephone: tel.lire() ?? (etat.clients.find((c) => c.id === client.lire())?.telephone ?? ''),
       dateShooting: dateShooting.lire(), dateRemise: dateRemise.lire(), prixDzd: saisieDzd(prix.lire()) ?? 0, note: note.lire() ?? '',
     });
-    const versement = () => { const v = g?.lire(); return v && v.montantDzd ? v : null; };
+    const versement = () => { const v = g?.lire(); return v && v.montantDzd !== null && v.montantDzd !== 0 ? v : null; };
     const ok = await modaleSaisie({
       titre: s ? t('studio.shooting_modifier') : t('studio.shooting_nouveau'),
       champs: [produit, client, tel, dateShooting, dateRemise, prix, ...(g ? g.champs : []), note],
