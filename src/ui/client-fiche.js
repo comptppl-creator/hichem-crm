@@ -25,11 +25,13 @@ import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { entier, formatDzd, formatUsd, formatVariationDzd, lireDzd } from '../core/money.js';
 import { estVivant, estRecapSponsorOuvert } from '../core/sponsors-ouverts.js';
-import { estJour } from '../core/dates.js';
 import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE, STATUTS } from '../core/constants.js';
 import { etatOperation } from '../core/etat-fin.js';
 import { campagne } from '../core/operations.js';
 import { estProlongation, estEnPause, peutProlonger, peutPauser } from '../core/prolongation.js';
+import { peutArreter } from '../core/arret-sponsor.js';
+import { demanderArret } from './arret-sponsor.js';
+import { estJour, jourDe } from '../core/dates.js';
 import { PERIODES_HISTORIQUE, debutPeriode } from '../core/historique.js';
 import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
@@ -543,6 +545,7 @@ export async function afficher(conteneur, ctx) {
         kv(t('fsec.budget'), C.isoler(formatUsd(entier(op.budgetUsdCents)))),
         kv(t('fsec.duree'), t('fsec.jours_n', { n: entier(op.dureeJours) })),
         op.suite?.jours ? kv(t('prolonger.jours_ajoutes'), `+ ${t('fsec.jours_n', { n: op.suite.jours })} · ${formatDzd(op.suite.dzd)}`) : null,
+        op.arret ? kv(t('arret.label'), `${t('arret.bandeau', { date: formatDate(jourDe(op.arret.le)) })} · ${t('arret.detail', { consomme: C.isoler(formatUsd(entier(op.budgetUsdCents))), prix: montant(entier(op.arret.prixAvantDzd)), budget: C.isoler(formatUsd(entier(op.arret.budgetAvantUsdCents))) })}`) : null,
         kv(t('fsec.d_execute'), op.executePar ? C.libelleExecutant(op.executePar) : ''),
         kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
         kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
@@ -644,18 +647,34 @@ export async function afficher(conteneur, ctx) {
 
   /** Actions d'un sponsoring (menu ⋮ et détail) : admin « Gérer », équipe « Annuler » tant que possible. */
   function actionsOperation(op) {
-    if (ctx.estAdmin) return [{ libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }];
+    const arreter = peutArreter(op) ? [{ libelle: t('arret.bouton'), variante: 'danger', onClick: () => arreterSponsor(op) }] : [];
+    if (ctx.estAdmin) return [{ libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }, ...arreter,
+      ...(op.arret && !estProlongation(op) ? [{ libelle: t('arret.annuler'), onClick: () => annulerArretSponsor(op) }] : [])];
     // Lot 11 : ni une prolongation ni un sponsor prolongé ne s'annulent par l'équipe (jours et prix seraient désaccordés).
-    if (estProlongation(op) || op.suite?.jours > 0) return [];
-    if (op.statut !== 'probleme' && op.statut !== 'termine') return [{ libelle: t('fiche.annuler'), variante: 'danger', onClick: () => annulerOperation(op) }];
+    if (estProlongation(op) || op.suite?.jours > 0) return arreter;
+    if (op.statut !== 'probleme' && op.statut !== 'termine') return [...arreter, { libelle: t('fiche.annuler'), variante: 'danger', onClick: () => annulerOperation(op) }];
     return [];
+  }
+
+  async function arreterSponsor(op) {
+    try {
+      if ((await demanderArret(ctx, { op, metier })) !== true) return;
+      await republierSuivi(op.clientId);
+      await apres(t('arret.ok'));
+    } catch (e) { erreur(e); }
+  }
+
+  async function annulerArretSponsor(op) {
+    if (!(await ctx.confirmer(t('arret.annuler_confirmer', { libelle: titreOperation(op) }), { titre: t('arret.annuler'), ok: t('arret.annuler') }))) return;
+    try { await metier.annulerArret(op.id); await republierSuivi(op.clientId); await apres(t('arret.annuler_ok')); } catch (e) { erreur(e); }
   }
 
   function carteOperation(op) {
     const today = ctx.today();
     const etat = etatOperation(op, today);
     let bandeau = null;
-    if (op.statut === 'probleme') bandeau = { texte: op.erreur?.motif || t('statut.probleme'), ton: 'danger' };
+    if (op.arret) bandeau = { texte: t('arret.bandeau', { date: formatDate(jourDe(op.arret.le)) }), ton: 'alerte' };
+    else if (op.statut === 'probleme') bandeau = { texte: op.erreur?.motif || t('statut.probleme'), ton: 'danger' };
     else if (etat.clef === 'retard') bandeau = { texte: t('fsec.bandeau_cloturer'), ton: 'danger' };
     else if (op.statut === 'en_attente') bandeau = { texte: t('fsec.bandeau_lancer'), ton: 'alerte' };
     else if (op.executePar) bandeau = { texte: t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }), ton: 'neutre' };

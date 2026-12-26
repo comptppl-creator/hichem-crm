@@ -131,6 +131,7 @@ export function messageWhatsApp(telephone, texte) {
 // Sélection des sponsors actifs
 // ---------------------------------------------------------------------------
 function statutOperation(o, today) {
+  if (o.arret) return 'arrete';
   if (o.statut === 'en_attente') return 'a_lancer';
   const c = campagne(o, today);
   if (c && c.etat === 'finie') return 'termine';
@@ -152,7 +153,7 @@ const RANG = { en_cours: 0, pause: 0, a_lancer: 1, arrete: 2, termine: 3 };
 export function sponsorsSuivis({ operations = [], sponsorsOuverts = [], today } = {}) {
   const r = [];
   for (const o of liste(operations)) {
-    if (!o || typeof o.id !== 'string' || !STATUTS_OP_SUIVIS.includes(o.statut) || estProlongation(o) || estRecapSponsorOuvert(o)) continue;
+    if (!o || typeof o.id !== 'string' || !(STATUTS_OP_SUIVIS.includes(o.statut) || o.arret) || estProlongation(o) || estRecapSponsorOuvert(o)) continue;
     const c = o.statut === 'en_attente' ? null : campagne(o, today);
     if (c && finieDepuis(c.dernierJour, today) > JOURS_APRES_FIN) continue;
     r.push({ type: 'operation', doc: o, statut: statutOperation(o, today), debut: c?.debut ?? null });
