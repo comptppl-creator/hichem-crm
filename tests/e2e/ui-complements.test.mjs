@@ -178,7 +178,7 @@ describe('Compléments : reçus, relevés, CSV, renouvellements, budgets (naviga
     assert.match(net(await page.locator('#releve-solde-debut').textContent()), /Solde au début 30[\s\u00A0]000 DA/);
     assert.equal(await page.locator('.document-table tbody tr').count(), 1);
     assert.match(net(await page.locator('#releve-solde-fin').textContent()), /20[\s\u00A0]000 DA/);
-    assert.match(net(await page.locator('#document-periode').textContent()), /^Période : du \d\d\/\d\d\/\d{4} au \d\d\/\d\d\/\d{4}$/);
+    assert.match(net(await page.locator('#document-periode').textContent()), /^Période : \d\d\/\d\d\/\d{4} → \d\d\/\d\d\/\d{4}$/);
     await page.locator('#btn-doc-fermer').click();
     // Début après la fin : refusé
     await page.locator('#btn-releve').click();
