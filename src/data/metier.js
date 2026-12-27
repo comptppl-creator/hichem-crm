@@ -38,6 +38,7 @@ import { chargerLignesOuvertes } from './chargements.js';
 import { lireReglages, noterEcritureReglages } from './reglages.js';
 import { depuisFirestore, traduireErreur, versDoc, versFirestore } from './outils.js';
 import { CATEGORIES_PAIE, fusionnerReglages } from '../core/constants.js';
+import { tauxActuel } from '../core/usd-purchases.js';
 import { ErreurMetier } from '../core/erreurs.js';
 import { nouvelId, idSur } from '../core/ids.js';
 import { jourDe, estJour, estMois, ajouterJours } from '../core/dates.js';
@@ -788,6 +789,41 @@ export async function enregistrerDepense(saisie) {
     tx.set(ref('depenses', id), versFirestore(documentDepense(d, ctx)));
     journaliser(tx, 'depense.creer', 'depenses', id, { categorie: d.categorie, montant: d.montantDzd, caisse: d.caisse });
     return id;
+  });
+}
+
+/** « Nos comptes à sponsoriser » : liste (réglages, écrite par l'admin), dépenses pub et taux d'achat. */
+export async function chargerNosComptes() {
+  const [reglages, depenses, achats] = await Promise.all([
+    lireReglages(),
+    repos.depenses.list({ where: [['categorie', '==', 'pub_interne']] }),
+    repos.achatsUsd.list({ orderBy: [['date', 'desc']], limit: 20 }),
+  ]);
+  return { reglages, comptes: reglages?.nosComptes ?? [], depenses, taux: tauxActuel(achats, reglages?.tauxAchat) };
+}
+
+/** Ajoute ou modifie UN compte (admin) ; les autres ne sont pas réécrits à partir d'une liste périmée. */
+export async function enregistrerNotreCompte(compte) {
+  const ctx = contexte();
+  const id = idChoisi(compte.id, 'nc');
+  await transaction(async (tx) => {
+    const liste = (await lireReglagesTx(tx))?.nosComptes ?? [];
+    const neuf = { id, nom: compte.nom, instagram: compte.instagram ?? '', facebook: compte.facebook ?? '', archive: compte.archive === true };
+    tx.update(ref('settings', 'general'), { nosComptes: [...liste.filter((c) => c.id !== id), neuf], ...metaMaj(ctx.uid, ctx.now) });
+  });
+  noterEcritureReglages();
+  return id;
+}
+
+/** Annulation SANS effacement : écriture inverse `inv_<id>` (admin), motif obligatoire. */
+export async function annulerDepenseCompte(id, motif) {
+  const ctx = contexte();
+  return transaction(async (tx) => {
+    const inv = ref('depenses', `inv_${id}`);
+    const o = await lireDoc(tx, 'depenses', id);
+    if ((await tx.get(inv)).exists()) return;
+    tx.set(inv, versFirestore({ ...documentDepense({ ...o, note: motif, montantDzd: -o.montantDzd, montantUsdCents: -o.montantUsdCents }, ctx), inverseDe: id }));
+    journaliser(tx, 'depense.creer', 'depenses', `inv_${id}`, { categorie: o.categorie, montant: -o.montantDzd, caisse: o.caisse });
   });
 }
 

@@ -689,7 +689,9 @@ service cloud.firestore {
                                        && nouv().avanceId == null && nouv().chargeFixeId == null));
       allow update: if estAdmin() && depenseValide(nouv()) && metaMaj() && dateMajOuverte('date')
                     && figeable(anc()) && sansInverse(nouv());
-      allow delete: if estAdmin() && figeable(anc());
+      // Une dépense annulée (écriture inverse présente) ne s'efface plus : sinon l'inverse resterait seul.
+      allow delete: if estAdmin() && figeable(anc()) && !exists(/databases/$(database)/documents/depenses/$('inv_' + id));
+      allow create: if estAdmin() && annulationPubInterne(id, nouv());
       // LOT4 début — le comptable ne voit jamais la paie (requêtes filtrées par catégorie).
       allow get, list: if estComptable() && resource.data.categorie in CATEGORIES_HORS_PAIE();
       allow create: if estAdmin() && inverseDepense(id, nouv());
@@ -2401,6 +2403,17 @@ service cloud.firestore {
           && inverseCommun(id, d, 'inv_') && origineClose(o)
           && d.categorie == o.categorie && d.caisse == o.caisse && d.employeId == o.employeId && d.periode == o.periode
           && d.chargeFixeId == o.chargeFixeId && d.avanceId == o.avanceId && texte(d.libelle, 80)
+          && d.montantDzd == -o.montantDzd && d.montantUsdCents == -o.montantUsdCents;
+    }
+    // « Nos comptes à sponsoriser » : annulation SANS clôture d'une pub pour nous (écriture inverse, admin, motif en note).
+    function annulationPubInterne(id, d) {
+      let o = get(/databases/$(database)/documents/depenses/$(d.inverseDe)).data;
+      return champsInverse(d, ['date', 'categorie', 'libelle', 'caisse', 'montantDzd', 'montantUsdCents', 'employeId', 'periode',
+                               'chargeFixeId', 'avanceId', 'note'])
+          && inverseCommun(id, d, 'inv_') && o.get('inverseDe', null) == null
+          && o.categorie == 'pub_interne' && o.caisse == 'usdt' && o.note.matches('^compte:.+')
+          && d.date == o.date && d.categorie == o.categorie && d.caisse == o.caisse && d.libelle == o.libelle
+          && d.employeId == o.employeId && d.periode == o.periode && d.chargeFixeId == o.chargeFixeId && d.avanceId == o.avanceId
           && d.montantDzd == -o.montantDzd && d.montantUsdCents == -o.montantUsdCents;
     }
     function inverseAchat(id, d) {

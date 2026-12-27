@@ -21,6 +21,7 @@
 // repos.chargesFixes faute de fonction dédiée dans metier.js.
 // Textes : src/i18n/fr.argent.js / ar.argent.js (clés « argent. »).
 // =============================================================================
+import { estDepenseCompte } from '../core/nos-comptes.js';
 import * as C from './composants.js';
 import { noteAffichable } from '../core/text.js';
 import { champClient } from './recherche-client.js';
@@ -441,9 +442,10 @@ function ongletDepenses(R) {
   const { d, today, admin } = R;
   // Équipe : d.periode.depenses ne contient déjà que SES dépenses (lireDonnees) ; jamais la paie.
   const visibles = (d.periode?.depenses ?? []).filter((x) => admin || !CATEGORIES_PAIE.includes(x.categorie)).sort(parDateDesc);
-  const somme = (liste) => liste.reduce((s, x) => s + (Number.isSafeInteger(x.montantDzd) ? x.montantDzd : 0), 0);
+  const enDollars = (x) => !admin && estDepenseCompte(x);
+  const somme = (liste) => liste.reduce((s, x) => s + (Number.isSafeInteger(x.montantDzd) && !enDollars(x) ? x.montantDzd : 0), 0);
   const bm = bornesMois(R.moisCourant);
-  const categories = totalParCategorie(visibles, bm.du, bm.au);
+  const categories = totalParCategorie(visibles.filter((x) => !enDollars(x)), bm.du, bm.au);
   const paie = visibles.filter((x) => CATEGORIES_PAIE.includes(x.categorie));
   const formulaire = formulaireDepense(R);
 
@@ -452,7 +454,7 @@ function ongletDepenses(R) {
     titre: x.libelle || libCategorie(x.categorie),
     detail: [formatDate(x.date), libCategorie(x.categorie), libCaisse(x.caisse), x.caisse === 'usdt' ? iso(formatUsd(x.montantUsdCents)) : null,
       x.chargeFixeId ? t('argent.depenses.charge_fixe') : null].filter(Boolean).join(' · '),
-    badge: C.badge(formatDzd(x.montantDzd), CATEGORIES_PAIE.includes(x.categorie) ? 'info' : 'alerte'),
+    badge: C.badge(enDollars(x) ? iso(formatUsd(x.montantUsdCents)) : formatDzd(x.montantDzd), CATEGORIES_PAIE.includes(x.categorie) ? 'info' : 'alerte'),
     action: admin ? { libelle: t('argent.annuler'), variante: 'discret', onClick: () => annulerDepense(R, x) } : null,
   });
 
