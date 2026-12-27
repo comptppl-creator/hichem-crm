@@ -12,6 +12,10 @@ export function traduireErreur(e) {
   if (code.endsWith('unavailable') || code === 'auth/network-request-failed' || /client is offline/i.test(msg)) {
     return new ErreurMetier('hors_ligne', { cause: code || msg });
   }
+  // Quota gratuit du jour atteint (Spark) : message dédié, jamais « erreur inattendue ».
+  if (code.endsWith('resource-exhausted') || /quota|resource.?exhausted/i.test(msg)) {
+    return new ErreurMetier('quota', { cause: code || msg });
+  }
   return new ErreurMetier('inconnue', { cause: code || msg });
 }
 

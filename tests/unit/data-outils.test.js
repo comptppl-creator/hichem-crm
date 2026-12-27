@@ -26,3 +26,13 @@ test('lireAvecRepli : succès → pas de repli ; autre erreur (refus) → remont
   const refus = traduireErreur(Object.assign(new Error('x'), { code: 'permission-denied' }));
   await assert.rejects(lireAvecRepli(async () => { throw refus; }, async () => [], (l) => l), (e) => e.code === 'refuse');
 });
+
+test('quota gratuit du jour atteint (resource-exhausted) : code « quota », jamais « inconnue » ; permission et réseau inchangés', () => {
+  const q = traduireErreur(Object.assign(new Error('Quota exceeded.'), { code: 'resource-exhausted' }));
+  assert.equal(q.code, 'quota');
+  assert.equal(traduireErreur(Object.assign(new Error('x'), { code: 'firestore/resource-exhausted' })).code, 'quota');
+  assert.equal(traduireErreur(new Error('Quota exceeded for quota metric')).code, 'quota');
+  assert.equal(traduireErreur(Object.assign(new Error('x'), { code: 'permission-denied' })).code, 'refuse');
+  assert.equal(traduireErreur(Object.assign(new Error('x'), { code: 'unavailable' })).code, 'hors_ligne');
+  assert.equal(traduireErreur(new Error('autre chose')).code, 'inconnue');
+});

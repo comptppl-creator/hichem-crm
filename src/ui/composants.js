@@ -190,6 +190,9 @@ function classesBouton(variante = 'principal', taille = 'normal', plein = false)
   return ['btn', `btn-${variante}`, taille === 'geant' ? 'btn-geant' : null, plein ? 'btn-plein' : null];
 }
 
+/** Un enregistrement qui ne répond pas depuis ce délai déclenche l'avertissement « pas de réponse ». */
+export const DELAI_SANS_REPONSE_MS = 20000;
+
 export function occuper(b, oui, texte) {
   if (!b) return;
   if (oui) {
@@ -223,7 +226,9 @@ export function bouton({ libelle, onClick, variante = 'principal', taille = 'nor
       const r = onClick(ev);
       if (r && typeof r.then === 'function') {
         occuper(b, true);
-        try { await r; } finally { if (b.isConnected) occuper(b, false); }
+        // Sans réponse après 20 s (quota du jour atteint, connexion coupée) : on le dit, sans rien annuler ni rejouer.
+        const veille = setTimeout(() => { if (b.dataset.occupe && b.isConnected) toast(t('erreur.sans_reponse'), 'erreur', { duree: 15000 }); }, DELAI_SANS_REPONSE_MS);
+        try { await r; } finally { clearTimeout(veille); if (b.isConnected) occuper(b, false); }
       }
     });
   }

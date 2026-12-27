@@ -184,6 +184,8 @@ export default {
   'erreur.doublon': 'Cela ressemble à une saisie en double.',
   'erreur.profil_non_cree': 'Le compte de connexion existe déjà, mais sa fiche n’a pas pu être créée. Choisissez « Compte déjà créé : oui » et réessayez avec le même e-mail et mot de passe.',
   'erreur.refuse': 'Vous n’avez pas le droit de faire cela.',
+  'erreur.quota': 'Le quota gratuit du jour est atteint. Réessayez après 9 h (heure d’Alger). Ne ressaisissez rien sans avoir vérifié que l’opération n’est pas déjà enregistrée.',
+  'erreur.sans_reponse': 'Pas de réponse du serveur (quota du jour ou connexion). Ne ressaisissez pas sans vérifier si c’est déjà enregistré ; réessayez après 9 h.',
   'erreur.hors_ligne': 'Pas de connexion internet. Réessayez dans un instant.',
   'erreur.profil_absent': 'Ce compte n’a pas encore d’accès. Demandez au responsable.',
   'erreur.compte_inactif': 'Ce compte est désactivé. Demandez au responsable.',
