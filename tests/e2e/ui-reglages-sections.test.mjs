@@ -215,4 +215,27 @@ describe('Réglages complétés (navigateur + émulateurs)', { skip: SAUTER, tim
     assert.equal(await page.locator('#form-paiements').count(), 0);
     await contexte.close();
   });
+
+  it('réglages : relus juste après un enregistrement, même quand une autre lecture est en route', async () => {
+    const { page, contexte, aller } = await nouvellePage(navigateur, base, { width: 390, height: 844 });
+    await aller('#/reglages/taux');
+    await seConnecter(page, 'admin@test.dz');
+    await page.getByRole('heading', { level: 1, name: /Taux/ }).waitFor();
+    const perimes = await page.evaluate(async () => {
+      const d = await import('/src/data/reglages.js');
+      let n = 0;
+      let fini = false;
+      const fond = (async () => { while (!fini) { d.lireReglages().catch(() => {}); await new Promise((r) => setTimeout(r, Math.random() * 4)); } })();
+      for (let i = 0; i < 60; i++) {
+        await d.ecrireReglages({ nomEntreprise: `Essai ${i}` });
+        if ((await d.lireReglages()).nomEntreprise !== `Essai ${i}`) n++;
+      }
+      await d.ecrireReglages({ nomEntreprise: 'Hichem Sponsor' });
+      fini = true;
+      await fond;
+      return n;
+    });
+    assert.equal(perimes, 0);
+    await contexte.close();
+  });
 });

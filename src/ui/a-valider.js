@@ -16,6 +16,7 @@ import {
   planifierLotAchats,
 } from '../core/propositions.js';
 import { planifierLotPages } from '../core/client-pages.js';
+import { feter } from './fete.js';
 
 const TON_STATUT = { a_valider: 'alerte', validee: 'bon', refusee: 'neutre' };
 const dateHeure = (ms) => (ms ? `${formatDate(jourDe(ms))} ${formatHeure(ms)}` : '—');
@@ -200,6 +201,7 @@ export async function afficher(conteneur, ctx) {
       }
     }
     if (ok) ctx.toast(t(ok > 1 ? 'avalider.achat.ok_n' : 'avalider.validee_ok', { n: ok }), 'succes');
+    if (ok) feter(ctx, { type: 'tache', cle: `valider:${plan.aValider[0].id}` });
     if (echecs.length) {
       await C.ouvrirModale({ titre: t('avalider.achat.echecs_titre'), contenu: C.el('div', { class: 'formulaire', id: 'avalider-achat-echecs' },
         C.el('p', { text: t('avalider.achat.echecs', { n: echecs.length }) }),
@@ -241,6 +243,7 @@ export async function afficher(conteneur, ctx) {
       }
     }
     if (ok) ctx.toast(t(ok > 1 ? 'avalider.pages.ok_n' : 'avalider.validee_ok', { n: ok }), 'succes');
+    if (ok) feter(ctx, { type: 'tache', cle: `valider-pages:${Date.now()}` });
     if (echecs.length) {
       await C.ouvrirModale({ titre: t('avalider.pages.echecs_titre'), contenu: C.el('div', { class: 'formulaire', id: 'avalider-pages-echecs' },
         C.el('p', { text: t('avalider.pages.echecs', { n: echecs.length }) }),
@@ -286,6 +289,7 @@ export async function afficher(conteneur, ctx) {
       if (!(await ctx.confirmer(texte, { titre: t('avalider.valider'), ok: t('avalider.valider') }))) return;
       await api.validerPropositionAssistant(p, { clientId });
       ctx.toast(t('avalider.validee_ok'), 'succes');
+      feter(ctx, { type: 'tache', cle: `valider:${p.id}` });
       await charger();
     } catch (e) { console.error(e); ctx.toast(C.messageErreur(e), 'erreur'); }
   }

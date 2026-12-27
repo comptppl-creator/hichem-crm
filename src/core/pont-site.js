@@ -227,7 +227,8 @@ export const jourOuvert = (jour, depuis) => (depuis && jour < depuis ? depuis : 
 
 /**
  * Où en est la commande vis-à-vis du CRM ?
- *  - 'sans_effet'    : en attente, annulée, sans acompte, ou prix sur devis → rien à écrire ;
+ *  - 'sans_effet'    : en attente, annulée ou sans acompte → rien à écrire ;
+ *    (prix sur devis : l'acompte entre en caisse comme les autres ; aucune vente automatique, faute de prix)
  *  - 'ancienne'      : acompte reçu avant le « nouveau départ » (`depuis`) → déjà dans le solde importé, rien à écrire ;
  *  - 'client_a_relier' : acompte confirmé mais client du CRM pas encore choisi ;
  *  - 'acompte' | 'vente' : prochaine écriture à faire (idempotente) ;
@@ -243,13 +244,13 @@ export function etatLiaison(c, liaison, { depuis = null, now = 0 } = {}) {
     if (l.acompteDzd !== null) ecarts.push('annulee_apres_acompte');
     return { etat: 'sans_effet', etape: null, ecarts };
   }
-  if (!['confirmed', 'done'].includes(c.statut) || c.acompteDzd <= 0 || c.totalDzd === null || c.totalDzd <= 0) return { etat: 'sans_effet', etape: null, ecarts };
+  if (!['confirmed', 'done'].includes(c.statut) || c.acompteDzd <= 0 || (c.totalDzd !== null && c.totalDzd <= 0)) return { etat: 'sans_effet', etape: null, ecarts };
   if (depuis && jourAcompte(c, now) < depuis && l.acompteDzd === null) return { etat: 'ancienne', etape: null, ecarts };
   if (l.acompteDzd !== null && l.acompteDzd !== c.acompteDzd) ecarts.push('acompte');
-  if (l.venteDzd !== null && l.venteDzd !== c.totalDzd) ecarts.push('prix');
+  if (l.venteDzd !== null && c.totalDzd !== null && l.venteDzd !== c.totalDzd) ecarts.push('prix');
   if (!l.clientId) return { etat: 'client_a_relier', etape: null, ecarts };
   if (l.acompteDzd === null) return { etat: 'acompte', etape: 'acompte', ecarts };
-  if (l.venteDzd === null && !l.venteAnnulee && prestationRendue(c, now)) return { etat: 'vente', etape: 'vente', ecarts };
+  if (c.totalDzd !== null && l.venteDzd === null && !l.venteAnnulee && prestationRendue(c, now)) return { etat: 'vente', etape: 'vente', ecarts };
   return { etat: 'a_jour', etape: null, ecarts };
 }
 
@@ -277,6 +278,33 @@ export const noteAcompte = (c) => `Acompte du site ${c.ref || code(c.id)}`.slice
 export const noteReste = (c) => `Reste du site ${c.ref || code(c.id)}`.slice(0, 300);
 
 // ---------------------------------------------------------------------------
+// « Remboursé » sur l'alerte d'argent d'une annulation : l'alerte est fermée pour tout le monde (siteRembourses/{commande})
+// ---------------------------------------------------------------------------
+/** Id de l'écriture « Rendre l'avance » d'une commande annulée : une seule par commande. */
+export const idRemboursementSite = (idCommande) => `rmb_site_${idCommande}`;
+
+/** Alerte d'argent d'une commande annulée (acompte à rembourser / à enregistrer) : celle qui porte le bouton « Remboursé ». */
+export function alerteArgentAnnulation(type, commande, liaison = null) {
+  if (!commande || commande.statut !== 'cancelled') return false;
+  if (type === 'site_rembourser' || type === 'site_rembourse_crm') return true;
+  return type === 'site_ecart' && (liaison?.acompteDzd ?? null) !== null;
+}
+
+/**
+ * Remboursement du client déjà saisi pour cette annulation (« Rendre l'avance » fait à la main) : même montant que l'acompte,
+ * daté du jour de l'annulation ou après, jamais annulé, et pas déjà rattaché à une autre commande (`pris` = ids).
+ */
+export function remboursementDejaSaisi(remboursements, commande, { pris = new Set() } = {}) {
+  const l = Array.isArray(remboursements) ? remboursements : [];
+  const annules = new Set(l.filter((r) => r?.type === 'annulation').map((r) => r.annuleId));
+  const t = commande.annuleeLe || commande.acompteLe || commande.creeLe;
+  const depuis = t > 0 ? jourDe(t) : '';
+  return l.filter((r) => r?.type === 'remboursement' && r.montantDzd === commande.acompteDzd && String(r.date) >= depuis
+    && !annules.has(r.id) && !pris.has(r.id))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
 // Alertes (calculées à l'ouverture, jamais stockées : clés stables `auto_{type}_{id}`)
 // ---------------------------------------------------------------------------
 /**
@@ -285,7 +313,7 @@ export const noteReste = (c) => `Reste du site ${c.ref || code(c.id)}`.slice(0, 
  * `{type, refId, niveau, categorie, lien, vars, date, ts}` ; `core/alertes.js` en fait des alertes automatiques.
  * `etat` : 'inactif' | 'non_relie' | 'chargement' | 'actif' | 'refuse' | 'erreur'.
  */
-export function alertesSite({ commandes, liaisons = new Map(), etat = 'inactif', now, today, estAdmin = false, depuis = null } = {}) {
+export function alertesSite({ commandes, liaisons = new Map(), etat = 'inactif', now, today, estAdmin = false, depuis = null, rdvCrm = [], reglages = null } = {}) {
   const r = [];
   if (!estJour(today)) return r;
   if (['non_relie', 'refuse', 'erreur'].includes(etat)) {
@@ -305,9 +333,23 @@ export function alertesSite({ commandes, liaisons = new Map(), etat = 'inactif',
     }
     if (c.statut === 'cancelled' && c.annuleePar === 'client') {
       const aRembourser = c.acompteDzd > 0 && !c.remboursee;
-      if (aRembourser) r.push({ type: 'site_rembourser', refId: c.id, niveau: 'urgent', categorie: 'paiement', lien: lienDe(c), vars: { ...vars, acompteDzd: c.acompteDzd }, date: jourDeC(c), ts: c.annuleeLe });
+      // Remboursé sur le site mais l'acompte est enregistré ici : la caisse du CRM reste gonflée tant que le remboursement
+      // n'y est pas saisi. Alerte sans limite de 7 jours, à marquer « résolue » une fois fait.
+      const aSaisir = c.remboursee && (liaisons.get(c.id)?.acompteDzd ?? null) !== null;
+      if (aSaisir) r.push({ type: 'site_rembourse_crm', refId: c.id, niveau: 'urgent', categorie: 'paiement', lien: lienDe(c), vars: { ...vars, acompteDzd: liaisons.get(c.id).acompteDzd }, date: jourDeC(c), ts: c.annuleeLe });
+      else if (aRembourser) r.push({ type: 'site_rembourser', refId: c.id, niveau: 'urgent', categorie: 'paiement', lien: lienDe(c), vars: { ...vars, acompteDzd: c.acompteDzd }, date: jourDeC(c), ts: c.annuleeLe });
       else if (c.annuleeLe > semaine) r.push({ type: 'site_annulee', refId: c.id, niveau: 'urgent', categorie: 'suivi', lien: lienDe(c), vars, date: jourDeC(c), ts: c.annuleeLe });
       continue;
+    }
+    // Créneau confirmé sur le site alors qu'un rendez-vous du CRM l'occupe déjà (le site ne voit pas le planning du CRM).
+    if (c.statut === 'confirmed') {
+      for (const l of c.lignes) {
+        if (!l.rdv || l.rdv.date < today) continue;
+        const b = conflitRdv({ date: l.rdv.date, heure: l.rdv.heure, dureeMin: l.rdv.dureeMin }, rdvCrm, reglagesStudio(reglages));
+        if (!b) continue;
+        r.push({ type: 'site_conflit', refId: c.id, niveau: 'urgent', categorie: 'suivi', lien: lienDe(c), vars: { ...vars, autre: b.clientNom ?? '', creneau: `${l.rdv.date} ${l.rdv.heure}` }, date: l.rdv.date, ts: c.acompteLe });
+        break;
+      }
     }
     const e = etatLiaison(c, liaisons.get(c.id) ?? null, { depuis, now });
     if (e.etat === 'client_a_relier') r.push({ type: 'site_relier', refId: c.id, niveau: 'attention', categorie: 'suivi', lien: lienDe(c), vars, date: jourDeC(c), ts: c.acompteLe });

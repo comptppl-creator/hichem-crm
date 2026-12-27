@@ -165,6 +165,10 @@ describe('Compléments : reçus, relevés, CSV, renouvellements, budgets (naviga
     assert.ok(dim.opW >= 120, `colonne Opération lisible (${dim.opW}px)`);
     assert.ok(dim.ecranW <= dim.vw, 'la page ne déborde pas : seul le tableau défile');
     await capture(page, 'cp-04-releve');
+    // À l'impression aussi la date reste entière (elle se coupait en « 202 / 6 » sur les relevés A4)
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await page.locator('.document-table tbody td').first().evaluate((n) => getComputedStyle(n).whiteSpace), 'nowrap');
+    await page.emulateMedia({ media: 'screen' });
     await page.locator('#btn-doc-fermer').click();
     // Depuis avant-hier : le sponsoring (il y a 9 j) devient le solde de début
     await page.locator('#btn-releve').click();
@@ -174,7 +178,7 @@ describe('Compléments : reçus, relevés, CSV, renouvellements, budgets (naviga
     assert.match(net(await page.locator('#releve-solde-debut').textContent()), /Solde au début 30[\s\u00A0]000 DA/);
     assert.equal(await page.locator('.document-table tbody tr').count(), 1);
     assert.match(net(await page.locator('#releve-solde-fin').textContent()), /20[\s\u00A0]000 DA/);
-    assert.match(net(await page.locator('#document-periode').textContent()), /^Période : du \d\d\/\d\d\/\d{4} au \d\d\/\d\d\/\d{4}$/);
+    assert.match(net(await page.locator('#document-periode').textContent()), /^Période : \d\d\/\d\d\/\d{4} → \d\d\/\d\d\/\d{4}$/);
     await page.locator('#btn-doc-fermer').click();
     // Début après la fin : refusé
     await page.locator('#btn-releve').click();

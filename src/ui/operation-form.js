@@ -37,6 +37,7 @@ import { reprendreDernier, reprisesAEcrire } from '../core/saisie-rapide.js';
 import { blocSaisiePhrase } from './saisie-phrase.js';
 import { blocAntiFautes } from './anti-fautes.js';
 import { groupePaiement, saisieDzd, saisieUsd, saisieTaux, saisieEntier, lienFiche } from './clients-commun.js';
+import { feter } from './fete.js';
 
 export async function afficher(conteneur, ctx) {
   // « Ouvert (budget / jour) » : module séparé (sponsor-ouvert-form.js), ce formulaire n'est pas modifié (D20).
@@ -253,10 +254,23 @@ export async function afficher(conteneur, ctx) {
     majApercu(); majPaiement();
   }
 
+  client.input.addEventListener('change', () => phraseEcrits.delete('client'));
+  // Compte à nous : jamais facturé — pas de prix à saisir.
+  const majCompteNous = () => {
+    const c = clientDe(client.lire());
+    const nous = c?.compteNous === true;
+    prix.el.hidden = nous;
+    offre.el.hidden = nous;
+    mode.el.hidden = nous;
+    if (!nous) return;
+    prix.ecrire('0'); mode.ecrire('aucun'); offre.ecrire('perso');
+    libelle.ecrire(c.nom); libelle.el.hidden = true;
+  };
+  client.input.addEventListener('change', majCompteNous);
   client.input.addEventListener('change', () => page.maj(clientDe(client.lire())));
   client.input.addEventListener('change', reprendreSurClient);
   client.input.addEventListener('change', () => ciblage.maj(clientDe(client.lire())));
-  if (client.lire()) reprendreSurClient();
+  if (client.lire()) { reprendreSurClient().then(majCompteNous); majCompteNous(); }
 
   // -- Saisie rapide par phrase (lot 30, D32) : pré-remplit, n'enregistre jamais, ne touche pas à ce que l'employé a saisi ----
   async function appliquerPhrase(v) {
@@ -272,7 +286,11 @@ export async function afficher(conteneur, ctx) {
     for (const c of [prix, budget, duree]) c.erreur(null);
     if (idClient2) {
       const actuel = client.lire();
-      if (!actuel) { client.ecrire(idClient2); await reprendreSurClient(); } else if (actuel !== idClient2) ignores.push('client');
+      // Un client posé par une phrase précédente reste réécrivable ; `ecrire` n'émet pas « change » : page et ciblage à la main.
+      if (!actuel || phraseEcrits.has('client')) {
+        if (actuel !== idClient2) { client.ecrire(idClient2); page.maj(clientDe(idClient2)); ciblage.maj(clientDe(idClient2)); await reprendreSurClient(); }
+        phraseEcrits.add('client');
+      } else if (actuel !== idClient2) ignores.push('client');
     }
     majApercu(); majPaiement();
     return ignores;
@@ -302,7 +320,8 @@ export async function afficher(conteneur, ctx) {
     const s = saisie(v);
     const res = validerOperation(s, { today: ctx.today(), now: ctx.now(), depuis: ctx.reglages?.caisses?.depuis ?? null });
     const carte = { clientId: 'client', libelle: v.offre === 'perso' ? 'libelle' : 'offre', prixDzd: 'prix', budgetUsdCents: 'budget', tauxAchat: 'taux', dureeJours: 'duree' };
-    const erreurs = res.erreurs.filter((e) => !e.champ.startsWith('paiement.')).map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ }));
+    const erreurs = res.erreurs.filter((e) => !e.champ.startsWith('paiement.')).map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ,
+      ...(e.champ === 'dureeJours' && e.code === 'trop_grand' ? { message: t('sponso.duree_max') } : {}) }));
     erreurs.push(...g.erreurs(res, 'paiement.'));
     erreurs.push(...page.erreurs());                                     // D45 : page obligatoire dès 2 pages
     if (s.paiement && Number.isSafeInteger(s.paiement.montantDzd) && Number.isSafeInteger(s.prixDzd) && s.paiement.montantDzd > s.prixDzd
@@ -358,10 +377,11 @@ export async function afficher(conteneur, ctx) {
       const s = saisie(v, fiche.client.nom);
       const avert = avertissementsOperation(s, { operations: fiche.operations, client: fiche.client, reglages: ctx.reglages, now: ctx.now() });
       if (controleTaux(s.tauxAchat) === 'inhabituel') avert.push({ code: 'taux_inhabituel', vars: { taux: s.tauxAchat } });
-      if (avert.length && !(await confirmerAvertissements(textesAvertissements(avert), s))) return;
+      if (avert.length && clientDe(s.clientId)?.compteNous !== true && !(await confirmerAvertissements(textesAvertissements(avert), s))) return;
       const { paiement, lanceMaintenant, ...op } = s;
       const id = await metier.enregistrerOperation({ ...op, lanceMaintenant: !!prolonge }, { paiement: paiement ?? null });
       ctx.toast(t(prolonge ? 'prolonger.ok' : 'sponso.ok', { client: fiche.client.nom }), 'succes');
+      feter(ctx, { type: 'tache', cle: `sponsor:${id}`, genre: prolonge ? 'lancer' : undefined });
       if (!prolonge && ciblage.valeur()) {
         // Même principe que le lien : posé APRÈS la création (chemin léger des règles) ; un échec n'annule jamais le sponsoring.
         try { await metier.ciblerOperation(id, ciblage.valeur()); } catch { ctx.toast(t('ciblage.echec'), 'alerte'); }

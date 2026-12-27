@@ -18,6 +18,7 @@ import { MODELES_WA, gabaritsModeles, messageModele, preparerWhatsApp } from '..
 import { ancienneteJours, tranche, messageRelance } from '../core/debts.js';
 import { gabaritsRelance } from '../core/reglages-sections.js';
 import { tracerSansBloquer } from './relances-trace.js';
+import { feter } from './fete.js';
 
 export const lienFiche = (id) => `#/clients/${encodeURIComponent(id)}`;
 export const lienSponsoring = (id) => `#/nouveau-sponsoring?client=${encodeURIComponent(id)}`;
@@ -204,6 +205,11 @@ export async function relancerClient(ctx, client, metier, { modele = 'rappel' } 
     ],
     boutons,
   });
-  if (r === 'wa' || r === 'noter') { ctx.toast(r === 'wa' && choix.input.value !== 'rappel' ? t('wa.ouvert') : t('clients.relance_ok'), 'succes'); return r === 'noter' || choix.input.value === 'rappel'; }
+  if (r === 'wa' || r === 'noter') {
+    ctx.toast(r === 'wa' && choix.input.value !== 'rappel' ? t('wa.ouvert') : t('clients.relance_ok'), 'succes');
+    const notee = r === 'noter' || choix.input.value === 'rappel';
+    if (notee) feter(ctx, { type: 'tache', cle: `relances:${client.id}`, genre: 'relance' });
+    return notee;
+  }
   return false;
 }

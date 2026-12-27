@@ -37,6 +37,7 @@ import { listePaginee } from './pagination.js';
 import { TAILLE_PAGE } from '../core/pagination.js';
 import { lireAvecRepli } from '../data/outils.js';
 import { primesPourPaie, reglageEvaluation } from '../core/evaluation-primes.js';
+import { feter } from './fete.js';
 
 const SOUS_ADMIN = new Set(['paie', 'primes', 'evaluation', 'rh']);
 
@@ -251,6 +252,7 @@ async function ecranService(conteneur, ctx) {
             passation: { versMembre: v.versMembre ?? null, notes: v.notesPassation ?? '' },
           });
           ctx.toast(t('equipe.service.envoye'), 'succes');
+          feter(ctx, { type: 'tache', cle: `service:${ctx.today()}` });
           await recharger();
         },
       });
@@ -510,7 +512,7 @@ async function ecranVerifier(conteneur, ctx) {
             if (o.executePar && o.executePar === verifiePar) { ignores++; continue; }
             try { await d.metier.changerStatut(o.id, 'verifie', { verifiePar }); ok++; } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
           }
-          if (ok) ctx.toast(t('equipe.verif.lot_ok', { n: ok }), 'succes');
+          if (ok) { ctx.toast(t('equipe.verif.lot_ok', { n: ok }), 'succes'); feter(ctx, { type: 'tache', cle: `verifier-lot:${ops[0].id}`, genre: 'verifier' }); }
           if (ignores) ctx.toast(t('equipe.verif.lot_ignores', { n: ignores }), 'alerte');
           await recharger();
         } });
@@ -535,7 +537,7 @@ async function ecranVerifier(conteneur, ctx) {
             onClick: async () => {
               const verifiePar = await choisirVerificateur(ctx, o);
               if (!verifiePar) return;
-              try { await d.metier.changerStatut(o.id, 'verifie', { verifiePar }); ctx.toast(t('equipe.verif.ok'), 'succes'); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+              try { await d.metier.changerStatut(o.id, 'verifie', { verifiePar }); ctx.toast(t('equipe.verif.ok'), 'succes'); feter(ctx, { type: 'tache', cle: `verifier:${o.id}`, genre: 'verifier' }); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
             } },
         });
         if (sonPropre) return ligne;
@@ -627,7 +629,7 @@ async function ecranReclamations(conteneur, ctx) {
               const cRes = C.champ({ nom: 'resolution', libelle: t('equipe.recl.resolution'), type: 'textarea', lignes: 3, requis: true, longueurMax: 500 });
               const ok = await modaleFormulaire({ titre: t('equipe.recl.resoudre'), champs: [cRes], ok: t('equipe.recl.resoudre'), intro: `${titreSignalement(r, noms)} — ${r.motif}`,
                 enregistrer: (v) => d.metier.resoudreReclamation(r.id, v.resolution) });
-              if (ok) { ctx.toast(t('equipe.recl.resolue'), 'succes'); await recharger(); }
+              if (ok) { ctx.toast(t('equipe.recl.resolue'), 'succes'); feter(ctx, { type: 'tache', cle: `reclamation:${r.id}` }); await recharger(); }
             } }));
         }), { vide: C.etatVide({ titre: t('equipe.recl.vide'), icone: 'check' }), etiquette: t('equipe.recl.titre') }));
       };
@@ -694,7 +696,7 @@ function sectionTaches(lu, mois, d, ctx, recharger) {
     valider: (v) => {
       const e = [];
       if (v.nombre !== null && !/^\d{1,4}$/.test(String(v.nombre))) e.push({ champ: 'nombre', code: 'entier_attendu' });
-      else if (v.nombre !== null && Number(v.nombre) < 1) e.push({ champ: 'nombre', code: 'positif_attendu' });
+      else if (v.nombre !== null && Number(v.nombre) < 1) e.push({ champ: 'nombre', code: 'positif_attendu', message: t('equipe.taches.au_moins_une') });
       if (v.date !== null && !estJour(v.date)) e.push({ champ: 'date', code: 'date_invalide' });
       return e;
     },
@@ -772,7 +774,10 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
   const utiliseEval = reglageEvaluation(ctx.reglages).utiliserPourPaie === true;
   const evalPaie = utiliseEval ? primesPourPaie(lu.evaluationPrimes) : null;
   if (utiliseEval) for (const e of lu.employes) primes.set(e.id, { mode: 'evaluation', primeDzd: evalPaie?.get(e.id) ?? 0 });
-  const employes = (figee ? lu.employes.filter((e) => lu.paieMois.lignes?.[e.id]) : lu.employes.filter((e) => e.actif !== false));
+  // Un employé archivé reste visible les mois où il a encore une paie, une retenue d'avance ou une absence.
+  const aDuMois = (e) => lu.depenses.some((x) => x.employeId === e.id && x.periode === mois) || lu.absences.some((a) => a.employeId === e.id && String(a.date).slice(0, 7) === mois)
+    || lu.avancesSalaire.some((a) => a.employeId === e.id && retenueAvance(a, mois) > 0);
+  const employes = (figee ? lu.employes.filter((e) => lu.paieMois.lignes?.[e.id]) : lu.employes.filter((e) => e.actif !== false || aDuMois(e)));
   if (!employes.length) {
     return [C.etatVide({ titre: t('equipe.paie.vide'), texte: t('equipe.paie.vide_aide'), icone: 'equipe', action: { libelle: t('equipe.paie.aller_membres'), lien: '#/reglages/membres' } })];
   }
@@ -791,7 +796,7 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
         : C.bouton({ libelle: t('equipe.paie.figer'), variante: 'principal', id: 'btn-figer-paie', onClick: () => figer(mois, fiches.map((x) => x.f), d, ctx, recharger) }),
       figee ? null : C.el('p', { class: 'texte-discret', text: t('equipe.paie.figer_aide') }),
       precAFiger ? C.el('p', { id: 'paie-prec-non-figee', attrs: { role: 'alert' } },
-        C.badge(t('equipe.paie.prec_non_figee', { mois: libelleMois(decalerMois(mois, -1)) }), 'alerte')) : null,
+        C.el('strong', { text: t('equipe.paie.prec_non_figee', { mois: libelleMois(decalerMois(mois, -1)) }) })) : null,
       utiliseEval && !figee ? C.el('p', { class: 'texte-discret', id: 'paie-source-eval',
         text: t(evalPaie ? 'equipe.paie.source_eval' : 'equipe.paie.source_eval_absente') }) : null,
     ],
@@ -836,7 +841,7 @@ async function rouvrir(mois, d, ctx, recharger) {
 
 function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
   const absences = lu.absences.filter((a) => a.employeId === e.id && String(a.date).slice(0, 7) === mois).sort((a, b) => a.date.localeCompare(b.date));
-  const avances = lu.avancesSalaire.filter((a) => a.employeId === e.id && a.actif === true);
+  const avances = lu.avancesSalaire.filter((a) => a.employeId === e.id && a.actif === true && !a.arretMois);
   const lignes = [
     kv(t('equipe.paie.base'), dzd(f.baseDzd)),
     kv(t('equipe.paie.prime_equipe'), dzd(f.primeEquipeDzd)),
@@ -949,7 +954,18 @@ async function absence(e, mois, d, ctx, recharger) {
   const ok = await modaleFormulaire({
     titre: t('equipe.paie.absence_titre', { nom: e.nom || C.libelleExecutant(e.id) }), champs: [cDate, cJust, cMotif], ok: t('bouton.enregistrer'),
     valider: (v) => (estJour(v.date) ? [] : [{ champ: 'date', code: 'date_invalide' }]),
-    enregistrer: async (v) => { await d.repos.absences.create({ employeId: e.id, date: v.date, justifiee: v.justifiee === 'oui', motif: v.motif ?? '' }, { id: `${e.id}_${v.date}` }); },
+    enregistrer: async (v) => {
+      if (v.date > ctx.today() && !(await ctx.confirmer(t('equipe.paie.absence_future', { date: formatDate(v.date) })))) {
+        throw Object.assign(new Error('annule'), { code: 'annule' });
+      }
+      const id = `${e.id}_${v.date}`;
+      // Ressaisir un jour écrasait l'absence sans le dire, donc la retenue sur salaire changeait en silence.
+      if (await d.repos.absences.get(id)) {
+        cDate.erreur(t('equipe.paie.absence_existe'));
+        throw Object.assign(new Error('absence_existe'), { code: 'annule' }); // la fenêtre reste ouverte, message déjà affiché
+      }
+      await d.repos.absences.create({ employeId: e.id, date: v.date, justifiee: v.justifiee === 'oui', motif: v.motif ?? '' }, { id });
+    },
   });
   if (ok) { ctx.toast(t('equipe.paie.absence_ok'), 'succes'); await recharger(); }
 }
@@ -974,7 +990,7 @@ async function gererAbsence(a, d, ctx, recharger) {
 
 async function arreterAvance(a, d, ctx, recharger) {
   if (!(await ctx.confirmer(t('equipe.paie.avance_arreter_confirmer'), { danger: true, ok: t('equipe.paie.avance_arreter') }))) return;
-  try { await d.repos.avancesSalaire.update(a.id, { actif: false }); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+  try { await d.repos.avancesSalaire.update(a.id, { arretMois: moisDe(ctx.today()) }); await recharger(); } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
 }
 
 // =============================================================================
@@ -1010,14 +1026,19 @@ async function ecranPrimes(conteneur, ctx) {
           : t('equipe.primes.detail_classique', { own: p?.own ?? 0, gain: dzd(p?.gainDzd ?? 0), perf: dzd(p?.primePerfDzd ?? 0), encadrement: dzd(p?.encadrementDzd ?? 0) });
         return C.ligneCliquable({ id: `prime-${e.id}`, titre: `${e.nom || C.libelleExecutant(e.id)} — ${dzd(p?.primeDzd ?? 0)}`, detail, ton: (p?.primeDzd ?? 0) > 0 ? 'bon' : 'neutre' });
       });
-      C.vider(zone).append(
+      // Si la paie utilise les primes ÉVALUÉES, les montants de cet écran ne sont pas ceux qui seront payés : on le dit.
+      const autreSource = reglageEvaluation(ctx.reglages).utiliserPourPaie === true;
+      C.vider(zone).append(...[
+        autreSource ? C.carte({ id: 'primes-non-payees', ton: 'alerte', enfants: [C.el('p', { attrs: { role: 'alert' }, text: t('equipe.primes.non_payees') }),
+          C.lienBouton({ libelle: t('equipe.primes.voir_evaluation'), lien: '#/equipe/evaluation', variante: 'secondaire' })] }) : null,
+        C.el('div', { class: 'col-pc' },
         C.carte({ id: 'primes-mode', titre: t('equipe.primes.mode'),
           enfants: [C.el('p', {}, C.badge(t(`equipe.primes.mode.${mode}`), 'info')), C.el('p', { class: 'texte-discret', text: t(`equipe.primes.mode_aide.${mode}`) }),
             C.lienBouton({ libelle: t('equipe.primes.changer'), lien: '#/reglages/primes', variante: 'discret' }),
             C.lienBouton({ libelle: t('equipe.primes.voir_evaluation'), lien: '#/equipe/evaluation', variante: 'secondaire', id: 'lien-evaluation' })] }),
         C.carte({ id: 'primes-liste', titre: libelleMois(mois),
-          enfants: [C.liste(lignes, { vide: t('equipe.paie.vide'), etiquette: t('equipe.primes.titre') }), liste_kv(kv(t('equipe.primes.total'), dzd(total), 'primes-total'))] }),
-        simulateur(primesReglage, mode, lu.employes.filter((e) => e.actif !== false).length));
+          enfants: [C.liste(lignes, { vide: t('equipe.paie.vide'), etiquette: t('equipe.primes.titre') }), liste_kv(kv(t('equipe.primes.total'), dzd(total), 'primes-total'))] })),
+      C.el('div', { class: 'col-pc' }, simulateur(primesReglage, mode, lu.employes.filter((e) => e.actif !== false).length))].filter(Boolean));
     } catch (e) {
       if (!vie.actif) return;
       console.error(e);

@@ -50,11 +50,12 @@ export async function afficher(conteneur, ctx) {
     C.titreEcran(t('ecran.assistante'), { retour: '#/aujourdhui' }),
     C.el('p', { text: t('discu.intro') }),
     C.el('p', { class: 'texte-discret', text: [t('discu.limite'), ctx.estAdmin ? null : t('discu.visible_dirigeant')].filter(Boolean).join(' ') }),
-    C.carte({ enfants: [formulaire] }),
-    C.el('h2', { class: 'carte-titre', text: t('discu.echanges') }),
-    filtres,
-    zone,
-    C.el('p', { class: 'texte-discret', text: t('discu.verifier') }),
+    C.el('div', { class: 'col-pc' }, C.carte({ enfants: [formulaire] })),
+    C.el('div', { class: 'col-pc' },
+      C.el('h2', { class: 'carte-titre', text: t('discu.echanges') }),
+      filtres,
+      zone,
+      C.el('p', { class: 'texte-discret', text: t('discu.verifier') })),
   ].filter(Boolean));
 
   // ---- liste ----

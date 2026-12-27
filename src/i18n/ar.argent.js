@@ -142,6 +142,7 @@ export default {
   'argent.transfert.meme_caisse': 'اختر صندوقين مختلفين.',
   'argent.transfert.enregistrer': 'تسجيل التحويل',
   'argent.transfert.ok': 'تم تسجيل التحويل.',
+  'argent.transfert.depasse': 'هذا الصندوق فيه {solde} فقط: بعد هذا التحويل يصبح سالبا. تأكيد؟',
 
   'argent.verrou.titre': 'قفل التاريخ',
   'argent.verrou.actuel': 'لا يمكن تسجيل أي مبلغ قبل {date}.',

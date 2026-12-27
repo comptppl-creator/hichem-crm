@@ -3,9 +3,9 @@
 import { ErreurMetier } from './erreurs.js';
 
 export const COLLECTIONS_RESTAURABLES = Object.freeze([
-  'planningSemaines', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour',
+  'planningSemaines', 'planningHoraires', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour',
 ]);
-const SIGNEES = { planningSemaines: { heure: true, auteur: true }, planningFeries: { heure: true, auteur: true }, fichesJour: { heure: true, auteur: false } };
+const SIGNEES = { planningSemaines: { heure: true, auteur: true }, planningHoraires: { heure: true, auteur: true }, planningFeries: { heure: true, auteur: true }, fichesJour: { heure: true, auteur: false } };
 
 export function ecrituresRestauration(sauvegarde) {
   if (sauvegarde?.format !== 'hichem-crm') throw new ErreurMetier('valeur_inconnue', { champ: 'format' });

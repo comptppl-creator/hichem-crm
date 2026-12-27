@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { noter, prenom, toutFait, etatDuJour } from '../../src/core/fete.js';
+import { noter, prenom, toutFait, etatDuJour, fusionnerBadges } from '../../src/core/fete.js';
 
 const J = '2026-12-24';
 const tache = (cle, genre) => ({ type: 'tache', cle, genre });
@@ -84,4 +84,10 @@ describe('gamification : cohérence', () => {
     assert.deepEqual(Object.keys(ar).sort(), Object.keys(fr).sort());
     for (const id of BADGES) for (const k of [`fete.badge.${id}`, `fete.badge.${id}.comment`]) assert.ok(fr[k] && ar[k], k);
   });
+});
+
+it('badges du compte : union avec l’appareil, le jour du compte l’emporte, écriture seulement s’il en manque', () => {
+  assert.deepEqual(fusionnerBadges({ lanceur: '2027-01-01' }, { lanceur: '2027-02-01' }), { badges: { lanceur: '2027-01-01' }, aEcrire: false });
+  assert.deepEqual(fusionnerBadges({}, { relanceur: '2027-01-02', inconnu: '2027-01-02', lanceur: 'hier' }), { badges: { relanceur: '2027-01-02' }, aEcrire: true });
+  assert.deepEqual(fusionnerBadges(undefined, undefined), { badges: {}, aEcrire: false });
 });

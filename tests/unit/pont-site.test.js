@@ -141,7 +141,11 @@ test('etatLiaison : chaque cas de la chaîne acompte → vente', () => {
   assert.equal(etatLiaison(c({ status: 'pending' }), null, { depuis: dep, now: apres }).etat, 'sans_effet');
   assert.equal(etatLiaison(c({ status: 'cancelled' }), null, { depuis: dep, now: apres }).etat, 'sans_effet');
   assert.equal(etatLiaison(c({ deposit: null }), null, { depuis: dep, now: apres }).etat, 'sans_effet');
-  assert.equal(etatLiaison(c({ pricing: { total: null, lines: [] } }), null, { depuis: dep, now: apres }).etat, 'sans_effet', 'devis');
+  const devis = c({ pricing: { total: null, lines: [{ service: 'studio', price: null, booking: { date: '2026-12-31', start: '10:00', durationMinutes: 60 } }] } });
+  assert.equal(etatLiaison(devis, null, { depuis: dep, now: apres }).etat, 'client_a_relier', 'devis avec acompte payé : à relier');
+  assert.equal(etatLiaison(devis, { clientId: 'cli_x', acompteDzd: null, venteDzd: null }, { depuis: dep, now: apres }).etape, 'acompte');
+  assert.deepEqual(etatLiaison(devis, { clientId: 'cli_x', acompteDzd: 1000, venteDzd: null }, { depuis: dep, now: apres }), { etat: 'a_jour', etape: null, ecarts: [] }, 'pas de vente sans prix');
+  assert.deepEqual(etatLiaison(devis, { clientId: 'cli_x', acompteDzd: 1000, venteDzd: 9000 }, { depuis: dep, now: apres }).ecarts, [], 'prix saisi à la main : pas un écart');
   const ancien = c({ deposit: { amount: 1000, at: msDe('2026-12-20', '10:00') } });
   assert.equal(etatLiaison(ancien, null, { depuis: dep, now: apres }).etat, 'ancienne', 'avant le nouveau départ');
   assert.equal(etatLiaison(c(), null, { depuis: dep, now: apres }).etat, 'client_a_relier');
@@ -201,6 +205,10 @@ test('alertesSite : attente, délai dépassé, annulée par le client (7 j ou ac
   assert.equal(a.find((x) => x.type === 'site_delai').niveau, 'urgent');
   assert.equal(a.find((x) => x.type === 'site_attente').niveau, 'attention');
   assert.equal(a.find((x) => x.type === 'site_rembourser').vars.acompteDzd, 1000);
+  // Remboursée sur le site mais acompte encore enregistré dans le CRM : à saisir, même après 7 jours
+  const liaisons = new Map([[annRembOk.id, { clientId: 'x', acompteDzd: 1000, venteDzd: null, restesDzd: 0, nbRestes: 0 }]]);
+  const b = alertesSite({ commandes: [annRembOk], liaisons, etat: 'actif', now: now + 30 * 86_400_000, today: '2027-01-29' });
+  assert.deepEqual(b.map((x) => [x.type, x.vars.acompteDzd]), [['site_rembourse_crm', 1000]]);
   // même entrée → mêmes clés (stabilité)
   assert.deepEqual(alertesSite({ commandes: [attente, delai], etat: 'actif', now, today: '2026-12-30' }).map((x) => x.refId),
     alertesSite({ commandes: [attente, delai], etat: 'actif', now: now + 60000, today: '2026-12-30' }).map((x) => x.refId));
@@ -296,4 +304,15 @@ test('commandeRecente : une commande ancienne avec un créneau à venir est enco
   const vieux = { createdAt: msDe('2026-01-05', '10:00'), deposit: { amount: 1000, at: msDe('2026-01-05', '10:00') } };
   assert.equal(commandeRecente(cmd('vieux1', vieux), T0), true);       // créneau du 31/12 à venir
   assert.equal(commandeRecente(cmd('vieux2', { ...vieux, pricing: { total: 100, lines: [] } }), T0), false);
+});
+
+test('alertesSite : créneau confirmé sur le site déjà pris par un rendez-vous du CRM', () => {
+  const c = commandeDepuis('cfl1', brute({ status: 'confirmed', pricing: { total: 10000, lines: [{ service: 'studio', label: 'Studio', price: 10000, booking: { date: '2027-01-05', start: '11:00', durationMinutes: 60 } }] } }));
+  const rdv = { id: 'r1', date: '2027-01-05', heure: '10:00', dureeMin: 120, debut: 600, fin: 720, statut: 'confirme', clientNom: 'Client CRM' };
+  const conflits = (rdvCrm, today = '2026-12-30') => alertesSite({ commandes: [c], etat: 'actif', now: T0, today, rdvCrm }).filter((a) => a.type === 'site_conflit');
+  assert.equal(conflits([rdv]).length, 1);
+  assert.equal(conflits([rdv])[0].vars.autre, 'Client CRM');
+  assert.equal(conflits([{ ...rdv, statut: 'annule' }]).length, 0);
+  assert.equal(conflits([{ ...rdv, heure: '09:00', debut: 540, fin: 660 }]).length, 0);   // bout à bout : permis
+  assert.equal(conflits([rdv], '2027-01-06').length, 0);                                 // passé : plus rien à déplacer
 });

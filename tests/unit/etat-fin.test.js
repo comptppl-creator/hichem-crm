@@ -83,3 +83,10 @@ test('libelleEtat (carte résultat) : textes du badge en français et en arabe',
   assert.equal(libelleEtat({ clef: 'retard', jours: 2 }), 'متأخر بـ 2 يوم');
   definirLangue('fr');
 });
+
+test('etatOperation : en pause, une campagne finie reste « à clôturer »', () => {
+  const suite = { pause: true };
+  const op = (o) => ({ statut: 'lance', jourExecution: '2026-12-12', dureeJours: 7, date: '2026-12-12', ...o });
+  assert.equal(etatOperation(op({ dureeJours: 10, suite }), J).clef, 'pause');
+  assert.equal(etatOperation(op({ statut: 'verifie', dureeJours: 3, suite }), J).clef, 'retard');
+});

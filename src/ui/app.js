@@ -31,9 +31,10 @@
 // Firebase (src/data) est chargé dynamiquement : une panne réseau au démarrage
 // donne un écran d'erreur lisible avec « Réessayer », jamais une page blanche.
 // =============================================================================
-import { t, definirLangue, langue, langueMemorisee } from '../i18n/index.js';
+import { t, definirLangue, langue, langueMemorisee, formatDate } from '../i18n/index.js';
 import * as C from './composants.js';
 import { jourDe } from '../core/dates.js';
+import { surveillerNouveauJour } from './nouveau-jour.js';
 
 /** Les 6 entrées du menu, dans l'ordre. Ni plus, ni moins. */
 export const MENU = [
@@ -69,6 +70,8 @@ export const ROUTES = {
   'reglages': { module: () => import('./reglages.js'), menu: 'reglages', titre: 'menu.reglages', sousRoutes: true },
   // « Demander à l'assistante » : admin et équipe ; bouton sur l'accueil, pas de 7e entrée de menu.
   'assistante': { module: () => import('./discussion.js'), menu: 'aujourdhui', titre: 'ecran.assistante', roles: ['admin', 'equipe'] },
+  // « Tester les sons » : ouvert depuis « Mes badges » ; aucune donnée.
+  'sons': { module: () => import('./sons.js'), menu: 'aujourdhui', titre: 'fete.sons.titre' },
   'cloture': { module: () => import('./cloture-mois.js'), menu: 'argent', titre: 'cm.titre', admin: true },   // LOT4
 };
 
@@ -146,6 +149,8 @@ function ctxDeBase() {
     set reglages(v) { etat.reglages = v; },
     rafraichirReglages: async () => {
       etat.reglages = await etat.data.reglages.lireReglages();
+      const marque = document.querySelector('.marque-nom');
+      if (marque) marque.textContent = etat.reglages?.nomEntreprise || t('app.nom');
       return etat.reglages;
     },
   };
@@ -176,6 +181,12 @@ async function demarrer() {
   window.addEventListener('hashchange', () => { if (etat.vue === 'app') afficherRoute(); });
   window.addEventListener('online', majHorsLigne);
   window.addEventListener('offline', majHorsLigne);
+  surveillerNouveauJour({
+    jour: today,
+    actif: () => etat.vue === 'app',
+    rafraichir: () => { lancerSponsorsOuverts(); afficherRoute(); },
+    prevenir: (j) => C.toast(t('app.nouveau_jour', { date: formatDate(j) }), 'alerte', { duree: 10000 }),
+  });
 }
 
 function afficherErreurDemarrage(e) {
@@ -453,7 +464,7 @@ async function afficherRoute() {
   } catch (e) {
     if (ma !== generation) return;
     console.error(e);
-    C.vider(conteneur).append(C.erreurLisible(e, { reessayer: () => afficherRoute() }));
+    C.vider(conteneur).append(C.erreurLisible(navigator.onLine === false ? { code: 'hors_ligne' } : e, { reessayer: () => afficherRoute() }));
   }
 }
 

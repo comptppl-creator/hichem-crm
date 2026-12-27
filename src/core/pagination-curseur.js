@@ -42,6 +42,8 @@ export function creerFlux(lirePage, { lot = null, filtre = null } = {}) {
   return {
     async tete() { await remplir(); return tampon.length ? tampon[0] : null; },
     prendre() { return tampon.shift(); },
+    /** Représente depuis le début les documents déjà lus (aucune nouvelle lecture) ; le curseur serveur reste où il est. */
+    rembobiner() { tampon.length = 0; tampon.push(...(filtre ? lus.filter(filtre) : lus)); },
     get fini() { return fini && tampon.length === 0; },
     get lus() { return lus; },
   };

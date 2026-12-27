@@ -22,6 +22,7 @@ import { sourcesDe } from '../core/fusion-clients.js';
 import { joursEntre } from '../core/dates.js';
 import { champPageSponsor } from './par-page.js';
 import { saisieUsd, saisieTaux, lienFiche, lienSponsoring, lienSponsorOuvert } from './clients-commun.js';
+import { feter } from './fete.js';
 
 /** Les deux gros boutons « Date fixe » | « Ouvert (budget / jour) » en haut de « Nouveau sponsoring ». */
 export function choixType(type, idClient) {
@@ -120,6 +121,10 @@ export async function afficher(conteneur, ctx) {
   const note = C.champ({ nom: 'note', libelle: t('fiche.note'), type: 'textarea', lignes: 2, longueurMax: 500 });
   const ciblage = blocCiblageForm({ client: clientDe(client.lire()), precedent });   // D56 : suggestion modifiable, posée après la création
   client.input.addEventListener('change', () => ciblage.maj(clientDe(client.lire())));
+  const estNous = () => clientDe(client.lire())?.compteNous === true;   // compte à nous : jamais facturé, pas de taux client
+  const majNous = () => { taux.el.hidden = estNous(); apercu.hidden = estNous(); };
+  client.input.addEventListener('change', majNous);
+  majNous();
   client.input.addEventListener('change', () => proposerTaux(client.lire()));
   proposerTaux(client.lire());
   const champs = [client, page, debut, plateforme, comptePub, campagne, ciblage.champ, budget, taux,
@@ -150,7 +155,8 @@ export async function afficher(conteneur, ctx) {
 
   const valider = (v) => {
     const s = saisie(v);
-    const res = validerSponsorOuvert(s, { today: ctx.today(), depuis: ctx.reglages?.caisses?.depuis ?? null, rattrapageMaxJours: prm.rattrapageMaxJours });
+    if (estNous()) s.tauxVente = 0;
+    const res = validerSponsorOuvert(s, { nous: estNous(), today: ctx.today(), depuis: ctx.reglages?.caisses?.depuis ?? null, rattrapageMaxJours: prm.rattrapageMaxJours });
     const carte = { clientId: 'client', budgetUsdCents: 'budget', tauxVente: 'taux', comptePubId: 'comptePub' };
     return [...res.erreurs.map((e) => ({ ...e, champ: carte[e.champ] ?? e.champ })), ...page.erreurs()];     // D45 : page obligatoire dès 2 pages
   };
@@ -172,10 +178,11 @@ export async function afficher(conteneur, ctx) {
     annuler: () => ctx.aller(retour),
     onEnvoyer: async (v) => {
       const s = saisie(v);
+      if (estNous()) { s.tauxVente = 0; delete s.tauxPropose; }
       const [fiche, vivants] = await Promise.all([chargerFicheClient(s.clientId), chargerSponsorsOuverts().catch(() => ({ sponsorsOuverts: [] }))]);
       const tauxAchat = ctx.reglages?.tauxAchat ?? 255;
       const avert = avertissementsSponsorOuvert({ ...s, tauxAchat }, { sponsors: vivants.sponsorsOuverts, client: fiche.client, reglages: ctx.reglages, today: ctx.today() });
-      if (avert.length) {
+      if (avert.length && !estNous()) {
         const r = await C.ouvrirModale({
           titre: t('so.confirmer_titre'),
           contenu: [
@@ -189,6 +196,7 @@ export async function afficher(conteneur, ctx) {
       const id = await sod.creerSponsorOuvert(s);
       if (ciblage.valeur()) { try { await sod.cibler(id, ciblage.valeur()); } catch { ctx.toast(t('ciblage.echec'), 'alerte'); } }
       ctx.toast(t('so.cree_ok', { client: fiche.client?.nom ?? '' }), 'succes');
+      feter(ctx, { type: 'tache', cle: `so:${id}` });
       ctx.aller(lienSponsorOuvert(id));
       return id;
     },

@@ -12,8 +12,11 @@ const argent = (cle, v) => C.isoler(cle.endsWith('Cents') ? formatUsd(v) : forma
 
 /** Totaux d'un mois ; `prive` (dirigeant seulement) ajoute la paie, le résultat et les soldes de fin de mois. */
 export function blocTotaux(totaux, prive, id) {
-  const ligne = (cle, v) => C.ligneCliquable({ id: `cm-${id}-${cle}`, titre: t(`cm.total.${cle}`), detail: argent(cle, v) });
-  const lignes = [...MONTANTS.map((k) => ligne(k, totaux[k])), ...(prive ? PRIVES.map((k) => ligne(k, prive[k])) : [])];
+  const ligne = (cle, v, mention = null) => C.ligneCliquable({ id: `cm-${id}-${cle}`, titre: t(`cm.total.${cle}`), detail: [argent(cle, v), mention].filter(Boolean).join(' · ') });
+  // Caisses reprises du comptage saisi au nouveau départ (et non calculées) : dit sur chaque ligne de caisse.
+  const caisse = (k) => prive.comptage === true && ['liquideDzd', 'baridimobDzd', 'usdtCents'].includes(k);
+  const lignes = [...MONTANTS.map((k) => ligne(k, totaux[k])),
+    ...(prive ? PRIVES.map((k) => ligne(k, prive[k], caisse(k) ? t('cm.comptage') : null)) : [])];
   return C.liste(lignes, { etiquette: t('cm.totaux') });
 }
 

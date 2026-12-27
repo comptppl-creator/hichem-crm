@@ -58,6 +58,18 @@ export function filtrerHistorique(operations, clients, { recherche = '', statut 
   return l;
 }
 
+/**
+ * Sponsors OUVERTS à montrer dans l'historique (lecture seule) : vivants seulement (un clôturé y figure déjà par son
+ * opération récapitulative). Période : encore en cours à un moment de la période, même lancé avant. Mêmes filtres que les
+ * sponsorings ; statut : en cours = « lancé », arrêté = « terminé ». Ils n'entrent jamais dans les totaux.
+ */
+export function lignesOuvertes(sponsors, clients, filtres = {}) {
+  const lignes = (sponsors ?? []).filter((s) => s && (s.statut === 'actif' || s.statut === 'arrete'))
+    .filter((s) => !filtres.du || !s.fin || String(s.fin) >= filtres.du)
+    .map((s) => ({ ...s, type: 'ouvert', so: s, date: s.debut, statut: s.statut === 'actif' ? 'lance' : 'termine' }));
+  return filtrerHistorique(lignes, clients, { ...filtres, du: null, au: null });
+}
+
 /** Totaux de l'ensemble filtré (pas seulement des lignes visibles). Les sponsorings en problème ne comptent pas dans le CA. */
 export function totauxHistorique(operations, encaissements = []) {
   const ops = (operations ?? []).filter(Boolean);

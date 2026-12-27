@@ -22,6 +22,7 @@ import { MAX_USD_CENTS } from '../core/constants.js';
 import { etatCompte, ratioSeuil, pourcentAffiche, comptesEnAlerte, lirePixels } from '../core/ad-accounts.js';
 import { estJour, jourDe } from '../core/dates.js';
 import { nouvelId } from '../core/ids.js';
+import { feter } from './fete.js';
 
 const iso = C.isoler;
 const vide = (v) => v === null || v === undefined || String(v).trim() === '';
@@ -221,6 +222,7 @@ function formulairePaiement(R, c) {
       }
       await m.payerComptePub(c.id, { id: idDoc, date: v.date, usdCents: lu.usd, note: v.note ?? '' });
       ctx.toast(t('pub.payer.ok', { nom: c.nom }), 'succes');
+      feter(ctx, { type: 'tache', cle: `pub:${idDoc}` });
       await R.recharger();
     },
   });

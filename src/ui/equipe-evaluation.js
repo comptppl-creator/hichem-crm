@@ -121,7 +121,11 @@ function rendre(lu, mois, d, ctx, recharger) {
   const sansEvalues = ev0.lignes.length === 0
     ? C.etatVide({ titre: t('equipe.eval.aucun'), texte: t('equipe.eval.aucun_aide'), icone: 'equipe' }) : null;
   return [
-    etat, zBudget, zRecap, sansEvalues, ...cartesEmployes,
+    // PC : état + budget à côté du récapitulatif, fiches des employés en grille.
+    C.el('div', { class: 'col-pc' }, etat, zBudget),
+    C.el('div', { class: 'col-pc' }, zRecap),
+    sansEvalues,
+    cartesEmployes.length ? C.el('div', { class: 'eval-grille' }, cartesEmployes) : null,
     carteHistorique(lu.evaluations ?? [], employes),
     carteMethode(pe),
     carteReglages(pe, employes, d, ctx, recharger),

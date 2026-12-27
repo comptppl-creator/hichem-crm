@@ -11,7 +11,7 @@ export default {
   'journal.lus': '{n} modification(s) affichée(s)', 'journal.fleche': '→', 'journal.oui': 'oui', 'journal.non': 'non', 'journal.inconnu': 'Compte inconnu', 'journal.recu': 'reçu par le serveur le {quand}',
   'journal.col.clients': 'Client', 'journal.col.operations': 'Sponsoring', 'journal.col.encaissements': 'Encaissement',
   'journal.col.ventes': 'Vente', 'journal.col.depenses': 'Dépense', 'journal.col.achatsUsd': 'Achat de dollars',
-  'journal.col.mouvementsCaisse': 'Mouvement de caisse', 'journal.col.remboursements': 'Remboursement',
+  'journal.col.mouvementsCaisse': 'Mouvement de caisse', 'journal.col.remboursements': 'Remboursement', 'journal.col.siteRembourses': 'Alerte d’annulation (site)',
   'journal.col.sponsorsOuverts': 'Sponsor ouvert', 'journal.col.lignesSponsorOuvert': 'Ligne de sponsor ouvert',
   'journal.col.settings': 'Réglages', 'journal.col.chargesFixes': 'Charge fixe', 'journal.col.comptesPub': 'Compte pub',
   'journal.col.pubPaiements': 'Paiement pub', 'journal.col.contratsPaie': 'Salaire', 'journal.col.avancesSalaire': 'Avance sur salaire',

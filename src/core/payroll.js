@@ -29,6 +29,8 @@ export function retenueAvance(avance, mois) {
   if (montant <= 0 || n < 1) return 0;
   const k = indexMois(mois) - indexMois(avance.debut);
   if (k < 0 || k >= n) return 0;
+  // Avance arrêtée : plus de retenue à partir de ce mois ; les mois d'avant gardent ce qui a été retenu.
+  if (estMois(avance.arretMois) && mois >= avance.arretMois) return 0;
   const b = Math.floor(montant / n);
   const r = montant - b * n;
   return b + (k < r ? 1 : 0);
@@ -95,12 +97,22 @@ export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, dep
   };
 }
 
-/** Paie figée : base, primes et retenues gardées ; payé, reste et statut recalculés depuis les dépenses. */
+/**
+ * Paie figée : base, prime d'équipe et retenues gardées ; payé, reste et statut recalculés depuis les dépenses. Une prime
+ * manuelle versée APRÈS le gel s'ajoute au net : sinon elle serait comptée comme une avance sur le salaire figé.
+ */
 export function ficheFigee(ligne, depenses) {
-  const net = entier(ligne?.netDzd);
+  const primes = depensesDe(depenses, ligne?.employeId, ligne?.mois)
+    .filter((d) => d.categorie === 'prime')
+    .reduce((t, d) => t + entier(d.montantDzd), 0);
+  const ajout = Math.max(0, primes - entier(ligne?.primesManuellesDzd));
+  const net = entier(ligne?.netDzd) + ajout;
   const paye = totalPaye(depenses, ligne?.employeId, ligne?.mois);
   const reste = net - paye;
-  return { ...ligne, payeDzd: paye, resteDzd: reste, statut: statutPaie(net, paye, reste) };
+  const primesApres = ajout
+    ? { primesManuellesDzd: entier(ligne?.primesManuellesDzd) + ajout, brutDzd: entier(ligne?.brutDzd) + ajout, netDzd: net }
+    : {};
+  return { ...ligne, ...primesApres, payeDzd: paye, resteDzd: reste, statut: statutPaie(net, paye, reste) };
 }
 
 /** 'depassement' si un salaire/acompte ferait payer plus que le net. */

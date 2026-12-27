@@ -112,9 +112,11 @@ export async function republierSiAncien(clientId, base) {
 
 export async function revoquer(clientId, lien) {
   const now = Date.now();
+  // Juste après création ou renouvellement, l'écran n'a pas encore `creeLe` : on le relit.
+  const creeLe = lien.creeLe ?? (await lireLien(clientId))?.creeLe ?? now;
   const b = S.writeBatch(db);
   b.set(S.doc(db, COL_PUBLIC, lien.code), projectionRevoquee(now));
-  b.set(S.doc(db, COL_LIENS, clientId), { code: lien.code, actif: false, creeLe: lien.creeLe, majLe: now, majPar: uid() });
+  b.set(S.doc(db, COL_LIENS, clientId), { code: lien.code, actif: false, creeLe, majLe: now, majPar: uid() });
   await b.commit();
 }
 

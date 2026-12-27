@@ -143,3 +143,15 @@ test('achat contre-passé : ni l\'original ni l\'inverse ne comptent dans le tau
   assert.equal(tauxMoyen(achats, null, null), 250);
   assert.equal(tauxMoyen(achats, '2026-11-01', '2026-11-30'), 250);
 });
+
+test('totauxMois : nouveau départ au 1er du mois suivant → caisses de fin de mois = comptage, rien compté deux fois', () => {
+  const ouverture = { liquide: 12345, baridimob: 678, usdt: 900 };
+  const sans = totauxMois({ mois: '2026-12', ...donnees(), ouverture: { liquide: 0, baridimob: 0, usdt: 0 } });
+  const avec = totauxMois({ mois: '2026-12', ...donnees(), ouverture, depuis: '2027-01-01' });
+  assert.deepEqual([avec.prive.liquideDzd, avec.prive.baridimobDzd, avec.prive.usdtCents, avec.prive.comptage], [12345, 678, 900, true]);
+  assert.deepEqual(avec.totaux, sans.totaux, 'le mois (CA, encaissé, créances) ne change pas');
+  assert.equal(avec.prive.resultatDzd, sans.prive.resultatDzd, 'le résultat ne change pas');
+  // Départ plus tard que le 1er : le comptage n'est pas celui de la fin du mois, pas de mention.
+  assert.equal('comptage' in totauxMois({ mois: '2026-12', ...donnees(), ouverture, depuis: '2027-01-05' }).prive, false);
+  assert.equal('comptage' in sans.prive, false);
+});

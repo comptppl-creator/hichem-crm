@@ -152,6 +152,7 @@ export default {
   'argent.transfert.meme_caisse': 'Choisissez deux caisses différentes.',
   'argent.transfert.enregistrer': 'Enregistrer le transfert',
   'argent.transfert.ok': 'Transfert enregistré.',
+  'argent.transfert.depasse': 'Cette caisse ne contient que {solde} : après ce transfert elle sera négative. Confirmer ?',
 
   // Verrou et nouveau départ
   'argent.verrou.titre': 'Verrou de date',

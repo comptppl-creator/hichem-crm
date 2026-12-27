@@ -93,6 +93,16 @@ test('clôture refusée : mois en cours, sans verrou, sans partie privée, mauva
   await ko(cloturer(U.admin, M, { t: { caDzd: 10.5 } }));
 });
 
+test('clôture : la mention « comptage » exige un nouveau départ daté du 1er jour suivant', async () => {
+  await effacerClotures();
+  await ko(cloturer(U.admin, M, { p: { comptage: true } }));
+  await seed('settings/general', reglages({ caisses: { ...SETTINGS.caisses, depuis: premierJourApres(M) } }));
+  await ko(cloturer(U.admin, M, { p: { comptage: false } }));
+  await ko(cloturer(U.admin, M, { t: { comptage: true } }));
+  await ok(cloturer(U.admin, M, { p: { comptage: true } }));
+  await seed('settings/general', SETTINGS);
+});
+
 test('clôture : mois consécutifs seulement (pas de trou, pas de retour en arrière)', async () => {
   await effacerClotures();
   await ok(cloturer(U.admin, moisAvant(3)));

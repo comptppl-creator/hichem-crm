@@ -37,4 +37,5 @@ export default {
   'studio.nouveau_client_creer': 'إنشاء واختيار',
   'studio.nouveau_client_annuler': 'إلغاء',
   'studio.nouveau_client_ok': 'تم إنشاء الزبون «{nom}» واختياره.',
+  'studio.nouveau_client_doublon': 'يوجد زبون «{nom}» من قبل: اختره من القائمة. للإنشاء رغم ذلك اضغط مرة أخرى.',
 };

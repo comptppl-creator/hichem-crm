@@ -1,6 +1,9 @@
 // Sauvegarde de contrôle complète (lot 3, docs/sauvegarde-restauration.md). Pur.
 
-/** TOUTES les collections de firestore.rules (un test unitaire vérifie la concordance). */
+/** Jamais sauvegardées : `badges` n'est lisible que par son titulaire (§58), l'admin ne peut pas la lire. */
+export const COLLECTIONS_HORS_SAUVEGARDE = ['badges', 'siteMasquees', 'siteRembourses'];
+
+/** TOUTES les autres collections de firestore.rules (un test unitaire vérifie la concordance). */
 export const COLLECTIONS_SAUVEGARDE = [
   'users', 'settings', 'clients', 'offres', 'operations', 'encaissements', 'ventes', 'depenses', 'achatsUsd',
   'mouvementsCaisse', 'remboursements', 'chargesFixes', 'comptesPub', 'pubPaiements', 'pixels', 'services',
@@ -12,7 +15,7 @@ export const COLLECTIONS_SAUVEGARDE = [
   'propositionsAssistant', 'compteursAssistant', 'auditAssistant', 'paieAssistant',
   'activiteJour', 'anomalies',
   'cloturesMois', 'cloturesMoisPrive',
-  'planningSemaines', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour',   // lots 9, 10 et planning
+  'planningSemaines', 'planningHoraires', 'planningConges', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour',   // lots 9, 10 et planning
   'discussions',
 ];
 

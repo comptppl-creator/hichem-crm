@@ -338,7 +338,7 @@ Tous les champs sont **obligatoires**, `null` quand la valeur est absente (`hasA
 ### 3.17 Équipe et paie
 - `employes/{id}` (lecture : équipe ; écriture : admin) : `nom`, `actif` bool, `chefId` str? (responsable direct), `objectifMensuel` int≥0 (tâches), `sansPrime` bool (`true` pour `dirigeant`), métadonnées.
 - `contratsPaie/{employeId}` (**admin seulement**, y compris en lecture) : `salaireBaseDzd` int≥0, métadonnées.
-- `avancesSalaire/{id}` (admin) : `employeId`, `montantDzd` int>0, `mois` int 1–24 (nombre de retenues), `debut` mois (première retenue), `actif` bool (`false` arrête les retenues futures), métadonnées. Le versement de l'avance est une dépense `avance_salaire` (`avanceId`).
+- `avancesSalaire/{id}` (admin) : `employeId`, `montantDzd` int>0, `mois` int 1–24 (nombre de retenues), `debut` mois (première retenue), `actif` bool (`false` = avance annulée avec sa dépense), `arretMois` mois facultatif (arrêtée : plus de retenue à partir de ce mois, les mois d'avant gardent la leur), métadonnées. Le versement de l'avance est une dépense `avance_salaire` (`avanceId`).
 - `absences/{employeId}_{jour}` (admin) : `employeId`, `date`, `justifiee` bool, `motif` str(200).
 - `tachesPerf/{id}` (admin) : `employeId`, `date`, `nombre` int>0, `note`. Ce sont les tâches manuelles qui comptent pour les primes, en plus des sponsorings.
 - `paieMois/{AAAA-MM}` (admin) : `{figeLe: ms, figePar: uid, lignes: { [employeId]: FichePaie } }` (paie figée, §7.14).
@@ -793,9 +793,9 @@ FichePaie = { employeId, mois, baseDzd, primeEquipeDzd, primesManuellesDzd, jour
 | Signature | Sémantique |
 |---|---|
 | `joursAbsenceNonJustifies(absences, employeId, mois) → int` | Absences du mois de cet employé avec `!justifiee` (une par jour au plus, par construction de l'id) |
-| `retenueAvance(avance, mois) → int` | 0 si `!actif` ou si `mois` est hors de `[debut, debut + mois − 1]`. Sinon, avec `k` = rang du mois (0-based), `b = floor(montant / n)`, `r = montant − b*n` : `b + (k < r ? 1 : 0)`. La somme des retenues égale exactement le montant. `30000/3` → 10000 ×3 ; `10000/3` → 3334, 3333, 3333 |
+| `retenueAvance(avance, mois) → int` | 0 si `!actif`, si `mois ≥ arretMois`, ou si `mois` est hors de `[debut, debut + mois − 1]`. Sinon, avec `k` = rang du mois (0-based), `b = floor(montant / n)`, `r = montant − b*n` : `b + (k < r ? 1 : 0)`. La somme des retenues égale exactement le montant. `30000/3` → 10000 ×3 ; `10000/3` → 3334, 3333, 3333 |
 | `fichePaie({employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses, absences, avances}) → FichePaie` | `primesManuelles` = Σ dépenses `prime` (employé, `periode === mois`) ; `paye` = Σ dépenses `salaire` + `acompte` + `prime` (employé, période) ; `retenueAbsence = arrondi(base * jours / 30)` (décision D6) ; `retenueAvances` = Σ `retenueAvance` ; `brut = base + primeEquipe + primesManuelles` (`primeEquipeDzd` = `primeDzd` de `bonuses.calculerPrimes`, dans le mode réglé : Équipe ou classique) ; `net = max(0, brut − retenueAbsence − retenueAvances)` ; `reste = net − paye`. Statut : `net = 0` et `paye = 0` → rien ; `paye = 0` → non_paye ; `reste > 0` → partiel ; `reste < 0` → trop_paye ; sinon solde. Les dépenses `avance_salaire` ne comptent pas dans `paye`. |
-| `ficheFigee(ligne: FichePaie, depenses) → FichePaie` | Garde base, primes et retenues figées ; recalcule `payeDzd`, `resteDzd` et `statut` à partir des dépenses |
+| `ficheFigee(ligne: FichePaie, depenses) → FichePaie` | Garde base, primes et retenues figées ; recalcule `payeDzd`, `resteDzd` et `statut` à partir des dépenses ; une prime versée après le gel s'ajoute au net |
 | `avertissementPaiement(fiche, montantDzd, categorie) → 'depassement'\|null` | `categorie ∈ {salaire, acompte}` et `payeDzd + montant > netDzd` |
 
 Exemple : base 40 000 ; 2 absences non justifiées → `arrondi(2666,67) = 2667` ; prime d'équipe 5 000 ; avance 30 000 sur 3 mois en cours → 10 000 ; brut 45 000 ; net 32 333 ; payé 20 000 → partiel, reste 12 333.
@@ -2041,6 +2041,9 @@ Le site public de réservation est un **autre projet Firebase, inchangé** (aucu
 7. **Annulation à la main respectée** : supprimer (admin) l'acompte ou la vente `site_{orderId}` note `settings/general.siteAnnules.{orderId}.{acompte|vente} = clientId` dans la même transaction ; le pont ne le refait pas pour ce client (relier un autre client, ou le même à la main, le permet). Aucune règle changée.
 8. **Dates et relecture** : l'acompte et la vente sont datés au plus tôt du premier jour encore ouvert (départ des caisses **ou clôture mensuelle**, lu à l'instant) ; « Encaisser le reste » relit la liaison juste avant d'écrire (jamais deux fois depuis deux appareils) ; réactiver un RDV annulé sur un créneau pris par le site est refusé. Étapes de configuration : `docs/pont-site-configuration.md`.
 
+### « Supprimer l'alerte » d'une annulation
+Sur la ligne « Annulée » du planning, tout compte équipe / admin peut masquer l'annulation **pour lui seul** : carte, bandeau, pastille et alerte `site_annulee`. Liste dans `siteMasquees/{uid}` (`{commandes: {orderId: ms}, majLe}`, 500 au plus, lue en direct : tous ses appareils). Affichage seulement ; les alertes d'argent (`site_rembourser`, `site_rembourse_crm`, `site_ecart`) restent. Hors sauvegarde, comme `badges`.
+
 ### Alertes (calculées, jamais écrites)
 L'équipe ne peut créer que des alertes sans clé (`firestore.rules`) : les alertes du site sont donc **automatiques** (`alertesAutomatiques({…, site})`, ids stables `auto_site_{type}_{orderId}`) : `site_attente`, `site_delai` (urgent), `site_annulee` (client, < 7 jours), `site_rembourser` (annulée avec acompte non remboursé), `site_relier`, `site_ecart`, `site_non_relie` (admin si non relié ; tous si refusé/erreur). Elles ouvrent Clients › Studio › Rendez-vous.
 
@@ -2053,6 +2056,23 @@ Unit `pont-site.test.js` (23 avec la validation et les alertes), `site-firebase.
 
 ### Phase 2
 ~~Import des RDV / shootings / réglages studio depuis la sauvegarde de l'ancien CRM~~ → **fait au §41 (D48)**. Reste à faire : écriture facultative du site (S4, `days/{date}`) ; relance WhatsApp « réservation au studio » ; fusion de doublons client ; correction automatique par différence après la vente.
+
+### « Remboursé » sur l'alerte d'argent d'une annulation
+
+Dans « Alertes », `site_rembourser`, `site_rembourse_crm` et l'écart « annulée après acompte » portent un bouton **Remboursé** (équipe et admin). La fermeture vaut pour TOUS les comptes : `siteRembourses/{commande}` = `{commandeId, mode, montantDzd, caisse, clientId, remboursementId, par, le}`, création seule (règles : ni modification ni suppression), plus une ligne de journal `site.rembourse`.
+
+- `mode: remboursement` : « Rendre l'avance » (`remboursements/rmb_site_{commande}`, plafond = min(avance, acompte)) et fermeture dans la même transaction (`metier.enregistrerRemboursement`, champ `siteCommande`). Id unique : deux clics ou deux appareils n'écrivent qu'une fois.
+- `mode: deja` : un remboursement du même montant, daté de l'annulation ou après, non annulé et non rattaché ailleurs est proposé ; la fermeture n'écrit rien en caisse.
+- `mode: sans_ecriture` : aucune avance à rendre, acompte annulé à la main, ou acompte antérieur au départ des caisses.
+- Acompte pas encore dans le CRM : client retrouvé par téléphone (ou choisi / créé), acompte enregistré (`encaissements/site_{commande}`, premier jour ouvert si le mois est clos), puis rendu.
+- Annuler ensuite le remboursement (admin) rétablit la caisse mais ne rouvre pas l'alerte.
+- `siteRembourses` n'est pas dans la sauvegarde ; la remise à zéro la vide.
+
+### Commande « sur devis » avec acompte ; shooting annulé
+
+- `pricing.total = null` et acompte payé : l'acompte entre en caisse comme les autres (`encaissements/site_{commande}`, avance du client). Aucune vente automatique, faute de prix : elle se saisit sur la fiche.
+- Shooting : statut `annule` (hors étapes du travail). Permis tant que rien n'est livré ni vendu (règles : jamais `annule` avec un `venteId`) ; un annulé ne fait que reprendre « à faire ». Les versements restent en avance du client (« Rendre l'avance » depuis sa fiche), aucun versement sur un annulé.
+- Réactivation après remboursement (rendez-vous comme shooting) : refusée par l'application (`refuse`, raison `reactivation_rembourse`) si le client a été remboursé (remboursement non annulé) depuis un versement de la fiche ; on crée une nouvelle réservation. Contrôle côté application seulement (les règles ne peuvent pas chercher les remboursements).
 
 ## 40. Suite du suivi par page : filtre Page partout, clé plateforme + pageId, archivage, recherche sans plafond (décision D47)
 *(Numérotation : le §39 / D46 est le pont du site de réservation du studio, écrit en parallèle ; ce lot prend §40 / D47.)*
@@ -2487,12 +2507,14 @@ Unit `controle-sponsor.test.js` (9 : états et 5 points, contrôleur à la créa
 
 ## 58. Gamification : « Bravooo <prénom> ! », effets, sons et badges
 
-Demande du dirigeant. **Aucune lecture ni écriture Firestore en plus, aucun calcul ni règle modifiés.**
+Demande du dirigeant. Aucun calcul modifié. Une seule règle ajoutée : la collection `badges` (décision du chef de projet, pour que les badges suivent le compte).
 
 - Déclencheurs (accueil) : tâche marquée « Fait » (fin de journée), relance ou issue notée depuis « Mon tableau du jour », lancer / vérifier / clôturer depuis « À faire » ; **journée bouclée** (toutes les tâches « Fait », ou tableau vidé après y avoir travaillé) ; **objectif de la semaine** atteint (calculé avec ce que l'accueil lit déjà).
+- Hors de l'accueil aussi (même carte discrète, `feter` après l'écriture réussie) : sponsoring créé, encaissement et vente, dépense de sponsor ouvert confirmée, client créé, relance, vérification, service envoyé, réclamation ou problème résolu, ligne de fiche du jour, rendez-vous / shooting avancé, clôture de caisse, paiement pub, propositions validées. Ni réglages, ni annulations, ni suppressions.
+- « Tester les sons » : `#/sons` (`ui/sons.js`), lien dans « Mes badges ».
 - Logique pure : `core/fete.js`. Affichage : `ui/fete.js` + `ui/fete-effets.js`, `ui/fete-sons.js` (Web Audio, aucun fichier son), `ui/fete-badges.js` (SVG), `assets/fete.css`.
 - Une tâche n'est fêtée qu'une fois par jour. Rien ne bloque la saisie ; fermeture seule, par bouton ou Échap ; bouton couper le son ; `prefers-reduced-motion` : carte fixe.
-- **Confidentialité** : aucun score, courbe, classement ni montant. « Mes badges » ne montre que les badges du compte, **gardés sur l'appareil** (`localStorage`) : ils ne suivent pas la personne d'un appareil à l'autre.
+- **Confidentialité** : aucun score, courbe, classement ni montant. « Mes badges » ne montre que les badges du compte, gardés sur l'appareil (`localStorage`) et **au compte** (`badges/{uid}` : lu et écrit par son seul titulaire, pas même par l'admin ni l'assistante ; ni retrait ni suppression). Coût : une lecture par jour et par appareil, une écriture par nouveau badge. ⚠ Hors sauvegarde (l'admin ne peut pas la lire) ; vidée par la remise à zéro, puis recréée depuis les appareils qui les ont encore.
 
 ## 59. Détecteur d'anomalies : les erreurs de l'application remontent à l'admin
 

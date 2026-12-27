@@ -40,4 +40,5 @@ export default {
   'studio.nouveau_client_creer': 'Créer et choisir',
   'studio.nouveau_client_annuler': 'Annuler',
   'studio.nouveau_client_ok': 'Client « {nom} » créé et choisi.',
+  'studio.nouveau_client_doublon': 'Un client « {nom} » existe déjà : choisissez-le dans la liste. Pour créer quand même, appuyez encore.',
 };

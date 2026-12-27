@@ -27,6 +27,8 @@ export default {
   'histo.par': 'بواسطة {membre}',
   'histo.verifie_par': 'تحقّق منه {membre}',
   'histo.reste': 'الزبون عليه {montant}',
+  'histo.ouvert': 'مفتوح · {statut}',
+  'histo.ouverts_non_comptes': '+ {n} سبونسور مفتوح: مدرجة في القائمة وغير محسوبة في المجاميع.',
   'histo.client_a_jour': 'الزبون مسدَّد',
   'histo.liste': 'قائمة الإشهارات',
 };

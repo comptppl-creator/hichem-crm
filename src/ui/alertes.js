@@ -211,7 +211,14 @@ export async function afficher(conteneur, ctx) {
   function ligne(a) {
     const badge = C.badge(t(`alertes.niveau.${a.niveau}`), TON_NIVEAU[a.niveau] ?? 'neutre');
     const base = { id: `alerte-${a.id}`, titre: titreAlerte(a), detail: resumeLigne(a), ton: estActive(a) ? TON_NIVEAU[a.niveau] : 'neutre', badge };
-    if (a.source === 'auto') return C.ligneCliquable({ ...base, lien: lienRoute(a) ?? '#/alertes' });
+    if (a.source === 'auto') {
+      // §39 : alerte d'argent d'une annulation → « Remboursé » (équipe et admin).
+      const orderId = a.type?.startsWith('site_') ? a.id.slice(`auto_${a.type}_`.length) : null;
+      const rembourse = orderId && siteMod?.remboursable(a.type, orderId)
+        ? { libelle: t('site.rembourse.bouton'), onClick: async () => (await import('./site-rembourse.js')).marquerRembourse(ctx, siteMod, orderId, { apres: charger }) }
+        : undefined;
+      return C.ligneCliquable({ ...base, lien: lienRoute(a) ?? '#/alertes', action: rembourse });
+    }
     const action = estActive(a)
       ? { libelle: t('alertes.action.resolue'), onClick: () => changerEtat(a, 'resolue') }
       : { libelle: t('alertes.action.nouvelle'), onClick: () => changerEtat(a, 'nouvelle') };

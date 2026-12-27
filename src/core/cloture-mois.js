@@ -72,6 +72,10 @@ export function totauxMois({
   const lignes = lignesCaisse({ encaissements, depenses, achatsUsd, operations, mouvementsCaisse, remboursements }, { depuis });
   const s = soldes(ouverture, lignes.filter((l) => l.date <= fin));
 
+  // Nouveau départ daté du 1er jour du mois suivant : les montants comptés saisis SONT les caisses de fin de mois.
+  // Les écritures du mois sont antérieures au départ (ignorées ci-dessus) : l'argent n'est compté qu'une fois.
+  const comptage = depuis === premierJourApres(mois);
+
   return {
     totaux: {
       caDzd: res.caDzd,
@@ -98,6 +102,7 @@ export function totauxMois({
       liquideDzd: s.liquide,
       baridimobDzd: s.baridimob,
       usdtCents: s.usdt,
+      ...(comptage ? { comptage: true } : {}),
     },
   };
 }

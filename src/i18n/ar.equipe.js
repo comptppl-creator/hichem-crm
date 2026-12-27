@@ -168,6 +168,7 @@ export default {
   'equipe.taches.note': 'ملاحظة',
   'equipe.taches.n': '{n} مهمة',
   'equipe.taches.ajoutee': 'تمت إضافة المهام.',
+  'equipe.taches.au_moins_une': 'أدخل مهمة واحدة على الأقل.',
   'equipe.taches.supprimer': 'حذف',
   'equipe.taches.supprimer_confirmer': 'حذف هذه المهام؟',
 
@@ -232,6 +233,8 @@ export default {
   'equipe.paie.absence_justifiee': 'هل الغياب مبرّر؟',
   'equipe.paie.absence_motif': 'السبب',
   'equipe.paie.absence_ok': 'تم تسجيل الغياب.',
+  'equipe.paie.absence_existe': 'يوجد غياب مسجَّل في هذا اليوم. اضغط عليه في القائمة لتصحيحه.',
+  'equipe.paie.absence_future': '{date} يوم لم يأتِ بعد. هل تسجّل هذا الغياب؟',
   'equipe.paie.absences_liste': 'غيابات الشهر ({n})',
   'equipe.paie.justifiee': 'مبرّر',
   'equipe.paie.non_justifiee': 'غير مبرّر (خصم)',
@@ -242,6 +245,7 @@ export default {
 
   'equipe.primes.titre': 'مكافآت الفريق',
   'equipe.primes.resume': 'مكافآت الشهر والمحاكي',
+  'equipe.primes.non_payees': 'تنبيه: الرواتب تستعمل علاوات شاشة التقييم. المبالغ أدناه ليست التي ستُدفع.',
   'equipe.primes.sous_titre': 'محسوبة بالطريقة المختارة في الإعدادات.',
   'equipe.primes.mode': 'طريقة الحساب',
   'equipe.primes.mode.equipe': 'طريقة الفريق',

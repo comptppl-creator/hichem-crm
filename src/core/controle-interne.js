@@ -102,7 +102,7 @@ export function controlerOperation(op, ctx = {}) {
   const add = (code, niveau, d) => out.push(constat(code, niveau, base, { periode: periodeTexte(du, au), ...d }));
 
   // ----- certain -----
-  if (!(entier(o.prixDzd) > 0) || !Number.isSafeInteger(o.prixDzd)) {
+  if (ctx.client?.compteNous !== true && (!(entier(o.prixDzd) > 0) || !Number.isSafeInteger(o.prixDzd))) {
     add('prix_invalide', 'certain', { saisi: formatDzd(entier(o.prixDzd)), attendu: '> 0' });
   }
   const debut = estJour(o.jourExecution) ? o.jourExecution : null;

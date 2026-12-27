@@ -16,7 +16,7 @@ import { ajouterJours } from '../core/dates.js';
 import {
   etatPaiement, etatRemise, filtrerRdv, trierRdv, resumeRdv, filtrerShootings, trierShootings, resumeShootings,
   periodeStudio, creneauxLibres, heureDeMinutes, conflitRdv, validerRdv, validerShooting, erreurVersement,
-  PERIODES_STUDIO, FILTRES_STATUT_RDV, FILTRES_SHOOTING, STATUTS_SHOOTING, transitionRdvPermise,
+  PERIODES_STUDIO, FILTRES_STATUT_RDV, FILTRES_SHOOTING, STATUTS_SHOOTING, transitionRdvPermise, transitionShootingPermise,
 } from '../core/studio.js';
 import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
@@ -24,6 +24,7 @@ import { blocNouveauClient } from './client-inline.js';
 import { modaleSaisie, groupePaiement, saisieDzd, lienFiche } from './clients-commun.js';
 import { reglagesSite } from '../core/pont-site.js';
 import { creerPontUi } from './site-studio.js';
+import { feter } from './fete.js';
 
 const ONGLETS = ['rdv', 'shooting'];
 const lienOnglet = (o) => `#/clients?vue=studio&onglet=${o}`;
@@ -125,7 +126,9 @@ export async function afficher(conteneur, ctx) {
       await lireDonnees();
       if (!actif) return;
       if (onglet === 'rdv') rendreRdv(); else rendreShooting();
-    } catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+    } catch (e) {
+      ctx.toast(e?.details?.raison === 'reactivation_rembourse' ? t('studio.reactivation_rembourse') : C.messageErreur(e), 'erreur');
+    }
   }
 
   const optionsClients = () => [{ valeur: '', libelle: t('studio.tous_clients') }, ...etat.clients.map((c) => ({ valeur: c.id, libelle: c.nom }))];
@@ -154,7 +157,7 @@ export async function afficher(conteneur, ctx) {
       },
       onValider: async () => { await etat.M.verserStudio(genre, r.id, g.lire()); },
     });
-    if (ok === true) await agir(async () => {}, t('studio.versement_ok'));
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `encaissement:${r.id}:${Date.now()}` }); await agir(async () => {}, t('studio.versement_ok')); }
   }
 
   // ==========================================================================
@@ -225,7 +228,7 @@ export async function afficher(conteneur, ctx) {
     const boutons = [];
     if (transitionRdvPermise(r.statut, 'termine')) boutons.push({ libelle: t('studio.terminer'), valeur: 'termine', variante: 'principal' });
     if (r.statut !== 'annule' && etatPaiement(r).etat !== 'total') boutons.push({ libelle: t('studio.verser'), valeur: 'verser' });
-    if (r.statut !== 'termine') boutons.push({ libelle: t('studio.modifier'), valeur: 'modifier' });
+    if (r.statut !== 'termine' || (ctx.estAdmin && !r.venteId)) boutons.push({ libelle: t('studio.modifier'), valeur: 'modifier' });
     if (transitionRdvPermise(r.statut, 'annule')) boutons.push({ libelle: t('studio.annuler_rdv'), valeur: 'annule', variante: 'danger' });
     if (transitionRdvPermise(r.statut, 'confirme')) boutons.push({ libelle: t('studio.reactiver'), valeur: 'confirme' });
     if (ctx.estAdmin && !(r.versements ?? []).length && !r.venteId) boutons.push({ libelle: t('studio.supprimer'), valeur: 'supprimer', variante: 'danger' });
@@ -241,7 +244,7 @@ export async function afficher(conteneur, ctx) {
     if (choix === 'termine') {
       const avecVente = (r.prixDzd ?? 0) > 0;
       if (!(await ctx.confirmer(avecVente ? t('studio.terminer_confirmer', { montant: formatDzd(r.prixDzd) }) : t('studio.terminer_confirmer_sans_prix'), { titre: t('studio.terminer'), ok: t('studio.terminer') }))) return;
-      await agir(() => M.changerStatutRdv(r.id, 'termine'), t('studio.termine_ok'));
+      await agir(async () => { await M.changerStatutRdv(r.id, 'termine'); feter(ctx, { type: 'tache', cle: `studio:${r.id}` }); }, t('studio.termine_ok'));
     } else if (choix === 'annule') {
       if (!(await ctx.confirmer(t('studio.annuler_confirmer'), { titre: t('studio.annuler_rdv'), ok: t('studio.annuler_rdv'), danger: true }))) return;
       await agir(() => M.changerStatutRdv(r.id, 'annule'), t('studio.annule_ok'));
@@ -310,7 +313,8 @@ export async function afficher(conteneur, ctx) {
     });
     const versement = () => {
       const v = g?.lire();
-      return v && v.montantDzd ? v : null;
+      // NaN = montant illisible : il doit être refusé à la validation, jamais pris pour « rien versé ».
+      return v && v.montantDzd !== null && v.montantDzd !== 0 ? v : null;
     };
     const champs = [client, tel, type, date, heure, duree, prix, ...(g ? g.champs : []), note];
     const ok = await modaleSaisie({
@@ -418,6 +422,7 @@ export async function afficher(conteneur, ctx) {
 
   function texteRemise(s) {
     const e = etatRemise(s, today);
+    if (e.etat === 'annule') return { texte: t('studio.remise.annule'), ton: 'neutre' };
     if (e.etat === 'livre') return { texte: t('studio.remise.livre', { date: formatDate(s.livreLe ?? '') }), ton: 'bon' };
     const ton = { retard: 'danger', aujourdhui: 'danger', bientot: 'alerte', plus_tard: 'neutre' }[e.etat];
     return { texte: t(`studio.remise.${e.etat}`, { n: e.jours ?? 0 }), ton };
@@ -428,18 +433,20 @@ export async function afficher(conteneur, ctx) {
     return C.ligneCliquable({
       id: `sht-${s.id}`,
       titre: `${s.produit} · ${s.clientNom}`,
-      detail: [t('studio.remise_le', { date: formatDate(s.dateRemise) }), t(`studio.statut_sht.${s.statut}`), textePaiement(s)].join(' · '),
-      ton: rem.ton === 'danger' ? 'danger' : etatPaiement(s).resteDzd > 0 ? 'alerte' : undefined,
+      detail: [t('studio.remise_le', { date: formatDate(s.dateRemise) }), t(`studio.statut_sht.${s.statut}`), s.statut === 'annule' ? null : textePaiement(s)].filter(Boolean).join(' · '),
+      ton: s.statut === 'annule' ? undefined : rem.ton === 'danger' ? 'danger' : etatPaiement(s).resteDzd > 0 ? 'alerte' : undefined,
       badge: C.badge(rem.texte, rem.ton),
       onClick: () => actionsShooting(s),
     });
   }
 
   async function actionsShooting(s) {
-    const boutons = STATUTS_SHOOTING.filter((x) => x !== s.statut)
+    const annule = s.statut === 'annule';
+    const boutons = annule ? [{ libelle: t('studio.reactiver'), valeur: 'statut:a_faire' }] : STATUTS_SHOOTING.filter((x) => x !== s.statut)
       .map((x) => ({ libelle: t('studio.passer_a', { statut: t(`studio.statut_sht.${x}`) }), valeur: `statut:${x}`, variante: x === 'livre' ? 'principal' : 'secondaire' }));
-    if (etatPaiement(s).etat !== 'total') boutons.push({ libelle: t('studio.verser'), valeur: 'verser' });
+    if (!annule && etatPaiement(s).etat !== 'total') boutons.push({ libelle: t('studio.verser'), valeur: 'verser' });
     boutons.push({ libelle: t('studio.modifier'), valeur: 'modifier' });
+    if (transitionShootingPermise(s, 'annule')) boutons.push({ libelle: t('studio.annuler_sht'), valeur: 'annuler', variante: 'danger' });
     if (ctx.estAdmin && !(s.versements ?? []).length && !s.venteId) boutons.push({ libelle: t('studio.supprimer'), valeur: 'supprimer', variante: 'danger' });
     boutons.push({ libelle: t('bouton.fermer'), valeur: null, variante: 'discret' });
     const choix = await C.ouvrirModale({
@@ -455,7 +462,11 @@ export async function afficher(conteneur, ctx) {
       const vers = choix.slice(7);
       if (vers === 'livre' && (s.prixDzd ?? 0) > 0 && !s.venteId
         && !(await ctx.confirmer(t('studio.livrer_confirmer', { montant: formatDzd(s.prixDzd) }), { titre: t('studio.statut_sht.livre'), ok: t('studio.statut_sht.livre') }))) return;
-      await agir(() => M.changerStatutShooting(s.id, vers), t('studio.statut_ok'));
+      await agir(async () => { await M.changerStatutShooting(s.id, vers); if (vers !== 'a_faire') feter(ctx, { type: 'tache', cle: `shooting:${s.id}:${vers}` }); }, t('studio.statut_ok'));
+    } else if (choix === 'annuler') {
+      const texteConfirmer = t((s.versements ?? []).length ? 'studio.annuler_sht_argent' : 'studio.annuler_sht_confirmer');
+      if (!(await ctx.confirmer(texteConfirmer, { titre: t('studio.annuler_sht'), ok: t('studio.annuler_sht'), danger: true }))) return;
+      await agir(() => M.changerStatutShooting(s.id, 'annule'), t('studio.annule_sht_ok'));
     } else if (choix === 'verser') await verser('shooting', s);
     else if (choix === 'modifier') await formulaireShooting(s);
     else if (choix === 'supprimer') {
@@ -481,7 +492,7 @@ export async function afficher(conteneur, ctx) {
       telephone: tel.lire() ?? (etat.clients.find((c) => c.id === client.lire())?.telephone ?? ''),
       dateShooting: dateShooting.lire(), dateRemise: dateRemise.lire(), prixDzd: saisieDzd(prix.lire()) ?? 0, note: note.lire() ?? '',
     });
-    const versement = () => { const v = g?.lire(); return v && v.montantDzd ? v : null; };
+    const versement = () => { const v = g?.lire(); return v && v.montantDzd !== null && v.montantDzd !== 0 ? v : null; };
     const ok = await modaleSaisie({
       titre: s ? t('studio.shooting_modifier') : t('studio.shooting_nouveau'),
       champs: [produit, client, tel, dateShooting, dateRemise, prix, ...(g ? g.champs : []), note],

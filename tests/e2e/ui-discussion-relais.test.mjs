@@ -28,7 +28,7 @@ const SALAIRE = 777111;
 const MARGE = 888222;
 const AUTRE_DETTE = 990000;
 const TOTAL_DETTES = 25000 + AUTRE_DETTE;
-const NOMS_INTERDITS = /tauxAchat|budgetUsdCents|montantUsdCents|salaire|paie[^m]|marge|cout|coût|performance|telephone|telKey|createdBy|SECRET|0555123456/i;
+const NOMS_INTERDITS = /tauxAchat|budgetUsdCents|montantUsdCents|salaire|paie[^m]|marge|cout|coût|performance|telKey|createdBy|SECRET|0666999999/i;
 const VALEURS_INTERDITES = [TAUX, BUDGET_USD, SALAIRE, MARGE].map(String);
 const REPONSE_EQUIPE = 'La Perle doit 25 000 DA.\n<b>texte brut</b>';
 const REPONSE_ADMIN = 'Gros Débiteur doit le plus.';
@@ -53,7 +53,7 @@ async function semer() {
     soldeOuvertureDzd: 0, soldeDzd: 0, detteDepuis: null, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta, ...extra,
   });
   await client('cli_perle', 'La Perle', { soldeDzd: 25000, detteDepuis: today, telephone: '0555123456', telKey: '555123456', notes: 'SECRET interne' });
-  await client('cli_gros', 'Gros Débiteur', { soldeDzd: AUTRE_DETTE, detteDepuis: today });
+  await client('cli_gros', 'Gros Débiteur', { soldeDzd: AUTRE_DETTE, detteDepuis: today, telephone: '0666999999' });
   await adminSet('operations/ope_1', {
     clientId: 'cli_perle', clientNom: 'La Perle', offreId: null, libelle: 'Pack Été', plateforme: 'meta', comptePubId: null, prixDzd: 12000,
     budgetUsdCents: BUDGET_USD, tauxAchat: TAUX, margeDzd: MARGE, dureeJours: 7, date: today, commandeLe: now, statut: 'lance',

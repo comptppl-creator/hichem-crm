@@ -265,6 +265,24 @@ describe('Fusion de doublons clients + Nouveau client en ligne (navigateur + ém
     });
   }
 
+  it('liste « Tous » triée par ancienneté : la dette d’une fiche absorbée place la fiche principale', async () => {
+    const meta = { createdAt: S.now, createdBy: S.uids.admin, updatedAt: S.now, updatedBy: S.uids.admin };
+    const client = (id, nom, soldeDzd, jours, plus = {}) => adminSet(`clients/${id}`, { nom, nomRecherche: nom.toLowerCase(), telephone: '', telKey: '', instagram: '', notes: '',
+      studio: false, archive: false, soldeOuvertureDzd: soldeDzd, soldeDzd, detteDepuis: jours ? ajouterJours(S.today, -jours) : null, creditMaxDzd: null, promesse: null,
+      derniereRelance: null, source: 'app', ...meta, ...plus });
+    await client('cli_tp', 'Tri Principal', 0, 0);
+    await client('cli_ta', 'Tri Absorbé', 700, 400, { archive: true, fusionneDans: 'cli_tp', fusionneLe: S.now });
+    await client('cli_tm', 'Tri Moyen', 500, 200);
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients', titre: 'Clients' });
+    await page.locator('#tri-clients').selectOption('anciennete');
+    await page.locator('#client-cli_tm').waitFor();
+    const ids = await page.locator('#zone-clients [id^="client-cli_"]').evaluateAll((n) => n.map((x) => x.id));
+    assert.deepEqual(ids.slice(0, 2), ['client-cli_tp', 'client-cli_tm']);
+    assert.equal(ids.filter((id) => id === 'client-cli_tp').length, 1);
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
   it('arabe : écran Doublons traduit (RTL), aucune clé affichée', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/clients?vue=doublons', titre: 'Doublons de clients' });
     await page.locator('#btn-langue').click();

@@ -6,7 +6,7 @@ import { sessionRequise } from './session.js';
 import { traduireErreur } from './outils.js';
 import { repos } from './repo.js';
 import { bornesSemaine } from '../core/dates.js';
-import { documentSemaine, posteDe } from '../core/planning.js';
+import { documentSemaine, documentHoraires, posteDe, semaineEffective, horairesEffectifs, ecartsConges } from '../core/planning.js';
 import { creerProbleme, changerEtat, trierRegistre, resumeRegistre } from '../core/problemes.js';
 import { preparerRapportMidi, preparerPassationSoir, confirmerPassationSoir } from '../core/passation-soir.js';
 
@@ -27,7 +27,17 @@ const parJour = (col, jour) => lireRequete(S.query(S.collection(db, col), S.wher
 export const listerEquipe = () => essayer(async () => (await repos.users.list()).filter((u) => u.actif && u.role !== 'assistant'));
 
 // -- Planning --------------------------------------------------------------
-export const lireSemaine = (jour) => lireUn('planningSemaines', bornesSemaine(jour).du);
+const dernier = (col, du) => lireRequete(S.query(S.collection(db, col), S.where('du', '<=', du), S.orderBy('du', 'desc'), S.limit(1)));
+/** Semaine enregistrée, sinon la dernière équipe reprise (core/planning.semaineEffective). */
+export const lireSemaine = async (jour) => { const { du } = bornesSemaine(jour); return semaineEffective(await dernier('planningSemaines', du), du); };
+/** Réglages par personne (horaire, repos) en vigueur la semaine du `jour`. */
+export const lireHoraires = async (jour) => { const { du } = bornesSemaine(jour); return horairesEffectifs(await dernier('planningHoraires', du), du); };
+
+export async function enregistrerHoraires(jour, personnes) {
+  const s = sessionRequise();
+  const d = documentHoraires(jour, personnes);
+  await essayer(() => S.setDoc(ref('planningHoraires', d.du), { ...d, majLe: S.serverTimestamp(), majPar: s.uid }));
+}
 export const lireFeries = () => lireRequete(S.query(S.collection(db, 'planningFeries'), S.limit(100)));
 
 export async function enregistrerSemaine(saisie) {
@@ -43,10 +53,27 @@ export async function enregistrerFerie(jour, travaille = []) {
 }
 export const supprimerFerie = (jour) => essayer(() => S.deleteDoc(ref('planningFeries', jour)));
 
+/** Congés (employé + dates, sans type ni note) finissant à partir du `du`. */
+export const lireConges = (du) => lireRequete(S.query(S.collection(db, 'planningConges'), S.where('au', '>=', du), S.limit(300)));
+export const listerEmployes = () => essayer(() => repos.employes.list({ limit: 200 }));
+
+export async function copierConge({ id, employeId, du, au }) {
+  const s = sessionRequise();
+  await essayer(() => S.setDoc(ref('planningConges', id), { employeId, du, au, majLe: S.serverTimestamp(), majPar: s.uid }));
+}
+export const retirerConge = (id) => essayer(() => S.deleteDoc(ref('planningConges', id)));
+
+/** Dirigeant : remet la copie d'accord avec les congés (ceux saisis avant cet affichage compris). */
+export async function synchroniserConges(du) {
+  const [conges, copies] = await Promise.all([lireRequete(S.query(S.collection(db, 'conges'), S.where('au', '>=', du), S.limit(300))), lireConges(du)]);
+  const { aEcrire, aSupprimer } = ecartsConges(conges, copies);
+  await Promise.all([...aEcrire.map(copierConge), ...aSupprimer.map(retirerConge)]);
+}
+
 /** Poste du jour du compte connecté, ou null s'il n'est pas dans le planning. */
 export async function monPoste(today) {
-  const [semaine, feries] = await Promise.all([lireSemaine(today), lireFeries()]);
-  return posteDe(semaine, feries, today, sessionRequise().uid);
+  const [semaine, feries, horaires] = await Promise.all([lireSemaine(today), lireFeries(), lireHoraires(today)]);
+  return posteDe(semaine, feries, today, sessionRequise().uid, horaires);
 }
 
 // -- Registre des problèmes ------------------------------------------------

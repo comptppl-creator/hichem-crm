@@ -25,6 +25,7 @@
 //    ou lot), pour ne rien garder en état global.
 // =============================================================================
 import { peutProlonger, peutPauser, cumulProlongation, estProlongation, estEnPause, idProlongation, origineDe } from '../core/prolongation.js';
+import { planArret, peutArreter } from '../core/arret-sponsor.js';
 import { noterSaisie } from './activite.js';
 import { db } from './firebase.js';
 // >>> LOT 5 : journal des modifications
@@ -34,7 +35,7 @@ import * as S from './sdk.js';
 import { sessionRequise } from './session.js';
 import { repos } from './repo.js';
 import { chargerLignesOuvertes } from './chargements.js';
-import { lireReglages } from './reglages.js';
+import { lireReglages, noterEcritureReglages } from './reglages.js';
 import { depuisFirestore, traduireErreur, versDoc, versFirestore } from './outils.js';
 import { CATEGORIES_PAIE, fusionnerReglages } from '../core/constants.js';
 import { ErreurMetier } from '../core/erreurs.js';
@@ -209,12 +210,23 @@ export async function creerClient(saisie) {
       soldeDzd: 0,
       detteDepuis: null,
       creditMaxDzd: champs.creditMaxDzd,
+      ...(s.compteNous === true ? { compteNous: true } : {}),
       promesse: s.promesse ?? null,
       derniereRelance: null,
       ...metaCreation(ctx.uid, ctx.now),
     }));
     journaliser(tx, 'client.creer', 'clients', id, { nom: champs.nom });
     return id;
+  });
+}
+
+/** Marque (ou retire) un « compte à nous » : admin seul, aucun autre champ. */
+export async function marquerCompteNous(id, oui) {
+  const { uid, now } = contexte();
+  return transaction(async (tx) => {
+    await lireClient(tx, id);
+    tx.update(ref('clients', id), versFirestore({ compteNous: oui === true, ...metaMaj(uid, now) }));
+    journaliser(tx, 'client.modifier', 'clients', id, { champs: 'compteNous' });
   });
 }
 
@@ -364,6 +376,8 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
 
     const { id: _i, paiement: _p, pageFacultative, ...base } = saisie ?? {};
     const pageId = pageDuSponsor(client, base.pageId, { facultatif: pageFacultative === true });      // D45
+    // Compte à nous : sponsorisé comme un client, mais rien n'est facturé ni encaissé.
+    if (client.compteNous === true) { base.prixDzd = 0; paiement = null; }
     const entree = { ...base, pageId, clientNom: base.clientNom ?? client.nom, paiement: paiement ?? undefined };
     exiger(validerOperation(entree, { today: ctx.today, now: ctx.now, depuis }));
     const op = nouvelleOperation(entree, { uid: ctx.uid, now: ctx.now, today: ctx.today });
@@ -548,6 +562,93 @@ export async function pauserOperation(opId, enPause) {
   });
 }
 
+/** Lignes de prolongation d'un sponsoring (lecture hors transaction ; chacune est relue dans la transaction). */
+export async function lignesProlongation(op) {
+  const s = await S.getDocs(S.query(S.collection(db, 'operations'), S.where('clientId', '==', op.clientId)));
+  return s.docs.filter((d) => d.id.startsWith(`pro_${op.id}_`)).map((d) => ({ ...depuisFirestore(d.data()), id: d.id }));
+}
+
+/**
+ * « Arrêter et facturer le consommé » (équipe et admin) : nouveau prix au prorata, dette ajustée (trop-payé = avance), sponsoring
+ * clos, alerte au dirigeant. Une seule fois : déjà arrêté → false sans rien refaire. `alerte(plan, client)` → {titre, texte}.
+ */
+export async function arreterSponsor(opId, consommeUsdCents, alerte) {
+  const ctx = contexte();
+  const lu = await S.getDoc(ref('operations', opId));
+  if (!lu.exists()) throw new ErreurMetier('transition_interdite', { champ: 'statut' });
+  const connues = await lignesProlongation({ ...depuisFirestore(lu.data()), id: opId });
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    if (op.arret) return false;
+    if (!peutArreter({ ...op, id: opId })) throw new ErreurMetier('transition_interdite', { champ: 'statut', statut: op.statut });
+    const lignes = [];
+    for (const l of connues) lignes.push({ ...(await lireOperation(tx, l.id)), id: l.id });
+    // Une prolongation ajoutée entre-temps : le cumul ne concorde plus, on recommence.
+    const derniere = op.suite?.derniere;
+    if (derniere && !lignes.some((l) => l.id === derniere) && (await tx.get(ref('operations', derniere))).exists()) throw new ErreurMetier('conflit', { champ: '_' });
+    const client = await lireClient(tx, op.clientId);
+    const plan = planArret({ ...op, id: opId }, lignes, consommeUsdCents);
+    const depuisReglages = await lireReglagesTx(tx);
+    const jour = op.jourExecution;
+    if (jour && depuisReglages.verrouCompta && jour < depuisReglages.verrouCompta) throw new ErreurMetier('date_verrouillee', { champ: '_' });
+    for (const l of plan.lignes) {
+      const a = l.avant;
+      const arret = { prixAvantDzd: a.prixDzd, budgetAvantUsdCents: a.budgetUsdCents, statutAvant: a.statut, le: ctx.now, par: ctx.uid };
+      const suite = l.id === opId && op.suite?.jours ? { suite: { ...op.suite, ...plan.suite } } : {};
+      tx.update(ref('operations', l.id), versFirestore({
+        statut: 'termine', prixDzd: l.prix, budgetUsdCents: l.consomme, termineLe: ctx.now, arret, ...suite, ...metaMaj(ctx.uid, ctx.now),
+      }));
+    }
+    const { titre, texte } = alerte(plan, client);
+    tx.set(ref('alertes', `arret_${opId}_${ctx.now}`), versFirestore({
+      ...metaCreation(ctx.uid, ctx.now),
+      titre: titre.slice(0, 120), texte: texte.slice(0, 2000), source: 'equipe', niveau: 'urgent', categorie: 'paiement',
+      lien: { type: 'client', id: op.clientId, nom: String(client.nom ?? '').slice(0, 120) }, cle: null, statut: 'nouvelle',
+      visibilite: 'admin', date: ctx.today, resoluPar: null, resoluLe: null,
+    }));
+    appliquerSolde(tx, client, plan.delta, ctx);
+    journaliser(tx, 'operation.arreter', 'operations', opId, {
+      client: op.clientId, ancien: plan.totalAncien, nouveau: plan.totalNouveau, consomme: consommeUsdCents, budget: plan.totalBudget,
+    });
+    return true;
+  });
+}
+
+/** Le dirigeant annule un arrêt : prix, budget et statut d'avant reviennent, la dette aussi. Pour corriger : annuler puis refaire. */
+export async function annulerArret(opId) {
+  const ctx = contexte();
+  exigerAdmin(ctx.s);
+  const lu = await S.getDoc(ref('operations', opId));
+  const connues = lu.exists() ? await lignesProlongation({ ...depuisFirestore(lu.data()), id: opId }) : [];
+  return transaction(async (tx) => {
+    const op = await lireOperation(tx, opId);
+    if (!op.arret) return false;
+    const lignes = [];
+    for (const l of connues) lignes.push({ ...(await lireOperation(tx, l.id)), id: l.id });
+    const arretees = [{ ...op, id: opId }, ...lignes.filter((l) => l.arret?.le === op.arret.le)];
+    const client = await lireClient(tx, op.clientId);
+    let delta = 0;
+    let dzd = 0;
+    let usd = 0;
+    for (const l of arretees) {
+      const x = l.arret;
+      delta += dansDette({ ...l, prixDzd: x.prixAvantDzd, statut: x.statutAvant }) - dansDette(l);
+      if (l.id !== opId) { dzd += x.prixAvantDzd - l.prixDzd; usd += x.budgetAvantUsdCents - l.budgetUsdCents; }
+    }
+    for (const l of arretees) {
+      const x = l.arret;
+      const suite = l.id === opId && op.suite?.jours ? { suite: { ...op.suite, dzd: op.suite.dzd + dzd, usd: op.suite.usd + usd } } : {};
+      tx.update(ref('operations', l.id), versFirestore({
+        statut: x.statutAvant, prixDzd: x.prixAvantDzd, budgetUsdCents: x.budgetAvantUsdCents, termineLe: null, arret: null, ...suite,
+        ...metaMaj(ctx.uid, ctx.now),
+      }));
+    }
+    appliquerSolde(tx, client, delta, ctx);
+    journaliser(tx, 'operation.arret_annuler', 'operations', opId, { client: op.clientId, delta });
+    return true;
+  });
+}
+
 export async function supprimerOperation(opId) {
   const ctx = contexte();
   return transaction(async (tx) => {
@@ -703,6 +804,16 @@ export async function enregistrerDepense(saisie) {
   });
 }
 
+/** « Nos comptes à sponsoriser » : nos fiches, leurs sponsorings, les ventes et les clients (pour le retour sur investissement). */
+export async function chargerNosComptes({ admin = false, depuis } = {}) {
+  const clients = await repos.clients.list();
+  const [operations, ventes] = await Promise.all([
+    repos.operations.list({ where: [['jourExecution', '>=', depuis]] }),
+    admin ? repos.ventes.list({ where: [['date', '>=', depuis]] }) : [],
+  ]);
+  return { clients, operations, ventes };
+}
+
 export async function supprimerDepense(id) {
   const ctx = contexte();
   return transaction(async (tx) => {
@@ -823,8 +934,11 @@ export async function enregistrerRemboursement(saisie) {
   if (sourcesIds.length) return enregistrerRemboursementFusion(ctx, id, saisie, sourcesIds);
   // Le solde en cache n'est pas une preuve : l'avance à rendre est recalculée à partir des écritures du client.
   const avance = saisie?.clientId ? await avanceCalculee(saisie.clientId) : 0;
+  // §39 : remboursement d'une annulation du site → la fermeture de l'alerte est écrite dans la MÊME transaction.
+  const siteCommande = saisie?.siteCommande ?? null;
   return transaction(async (tx) => {
     if ((await tx.get(ref('remboursements', id))).exists()) return id;
+    if (siteCommande && (await tx.get(ref('siteRembourses', siteCommande))).exists()) return id;   // déjà fermée ailleurs
     const client = await lireClient(tx, saisie?.clientId ?? '__absent__');
     const depuis = depuisEcriture(await lireReglagesTx(tx));
     const r = { ...saisie, date: saisie?.date ?? ctx.today };
@@ -834,8 +948,41 @@ export async function enregistrerRemboursement(saisie) {
     tx.set(ref('remboursements', id), versFirestore({ ...doc, ...metaCreation(ctx.uid, ctx.now) }));
     appliquerSolde(tx, client, deltaSolde(doc), ctx);
     journaliser(tx, 'remboursement.creer', 'remboursements', id, { client: client.id, montant: doc.montantDzd, caisse: doc.caisse });
+    if (siteCommande) {
+      noterAlerteFermee(tx, ctx, { commande: siteCommande, mode: 'remboursement', montantDzd: doc.montantDzd, caisse: doc.caisse, clientId: client.id, remboursementId: id });
+    }
     return id;
   });
+}
+
+/** §39 : trace « qui / quand / montant / caisse » d'une alerte d'argent fermée (jamais modifiée). */
+function noterAlerteFermee(tx, ctx, { commande, mode, montantDzd = 0, caisse = null, clientId = null, remboursementId = null }) {
+  tx.set(ref('siteRembourses', commande), { commandeId: commande, mode, montantDzd, caisse, clientId, remboursementId, par: ctx.uid, le: ctx.now });
+  journaliser(tx, 'site.rembourse', 'siteRembourses', commande, { montant: montantDzd, caisse: caisse ?? '', mode });
+}
+
+/** Ferme l'alerte d'argent d'une annulation du site SANS écriture de caisse (déjà remboursé, ou rien à écrire). */
+export async function fermerAlerteSite(saisie) {
+  const ctx = contexte();
+  return transaction(async (tx) => {
+    if ((await tx.get(ref('siteRembourses', saisie.commande))).exists()) return false;
+    noterAlerteFermee(tx, ctx, saisie);
+    return true;
+  });
+}
+
+/** Solde SIGNÉ d'un client, recalculé à partir de ses écritures (négatif = avance). */
+export async function soldeRecalcule(clientId) {
+  const filtre = { where: [['clientId', '==', clientId]] };
+  try {
+    const [client, operations, ventes, encaissements, { lignesOuvertes }, remboursements] = await Promise.all([
+      repos.clients.get(clientId), repos.operations.list(filtre), repos.ventes.list(filtre), repos.encaissements.list(filtre),
+      chargerLignesOuvertes(clientId), repos.remboursements.list(filtre),
+    ]);
+    return client ? { client, solde: soldeClient(client, operations, ventes, encaissements, lignesOuvertes, remboursements), remboursements } : null;
+  } catch (e) {
+    throw traduireErreur(e);
+  }
 }
 
 /**
@@ -912,13 +1059,15 @@ export async function nouveauDepartCaisses({ depuis, liquideDzd, baridimobDzd, u
   for (const [champ, v] of [['liquideDzd', liquideDzd], ['baridimobDzd', baridimobDzd], ['usdtCents', usdtCents]]) {
     if (!Number.isSafeInteger(v)) throw new ErreurMetier('montant_invalide', { champ });
   }
-  return transaction(async (tx) => {
+  const res = await transaction(async (tx) => {
     const snap = await tx.get(ref('settings', 'general'));
     const courant = snap.exists() ? depuisFirestore(snap.data()) : null;
     const complet = fusionnerReglages({ ...(courant ?? {}), caisses: { depuis, liquideDzd, baridimobDzd, usdtCents } });
     tx.set(ref('settings', 'general'), versFirestore({ ...complet, ...metaMaj(ctx.uid, ctx.now) }));
     journaliser(tx, 'caisse.depart', 'settings', 'general', { depuis, liquideDzd, baridimobDzd, usdtCents });
   });
+  noterEcritureReglages(ctx.now);
+  return res;
 }
 
 // ---------------------------------------------------------------------------

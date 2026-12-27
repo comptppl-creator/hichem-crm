@@ -211,6 +211,58 @@ describe('Sponsor ouvert (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     await contexte.close();
   });
 
+  it('admin : change le taux — globalité (lignes et dette suivent) puis jours à venir', async () => {
+    const id = 'so_seme0000000001';
+    const lignes = async () => (await adminList('lignesSponsorOuvert')).filter((l) => l.sponsorId === id);
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase,
+      { email: 'admin@test.dz', hash: `#/sponsor-ouvert/${id}`, titre: 'Sponsor ouvert', viewport: { width: 360, height: 800 } });
+    await attendre(async () => (await lignes()).length >= 3, { quoi: 'lignes générées' });
+    const avant = await lignes();
+    const dette = (await adminGet('clients/cli_b')).soldeDzd;
+    await page.locator('#btn-so-taux').click();
+    await dlg(page).locator('input[name="taux"]').fill('300');
+    await dlg(page).locator('#so-taux-apercu').getByText('Variation du reste dû').waitFor();
+    await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
+    await page.locator('dialog.modale').waitFor({ state: 'detached' });
+    const apres = await lignes();
+    assert.ok(apres.every((l) => l.tauxVente === 300 && l.dzd === Math.round(l.usdCents * 3)));
+    const delta = apres.reduce((t, l) => t + l.dzd, 0) - avant.reduce((t, l) => t + l.dzd, 0);
+    assert.equal((await adminGet('clients/cli_b')).soldeDzd, dette + delta);
+    await page.locator('#btn-so-taux').click();
+    await dlg(page).locator('select[name="portee"]').selectOption('avenir');
+    await dlg(page).locator('input[name="taux"]').fill('310');
+    await dlg(page).locator('#so-taux-apercu').getByText('Par jour').waitFor();
+    await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
+    await page.locator('dialog.modale').waitFor({ state: 'detached' });
+    const sp = await adminGet(`sponsorsOuverts/${id}`);
+    assert.deepEqual(sp.paliers.map((p) => [p.tauxVente, p.du]), [[300, J(-3)], [310, J(1)]]);
+    assert.ok((await lignes()).every((l) => l.tauxVente === 300), 'rien de facturé ne change');
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
+  it('équipe : « Modifier le budget » enregistre le nouveau palier', async () => {
+    const id = 'so_seme0000000001';
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase,
+      { email: 'douaa@test.dz', hash: `#/sponsor-ouvert/${id}`, titre: 'Sponsor ouvert', viewport: { width: 390, height: 800 } });
+    const n = (await adminGet(`sponsorsOuverts/${id}`)).paliers.length;
+    await page.locator('#btn-so-budget').click();
+    await dlg(page).locator('input[name="budget"]').fill('7');
+    await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
+    await page.locator('dialog.modale').waitFor({ state: 'detached' });
+    assert.equal((await adminGet(`sponsorsOuverts/${id}`)).paliers.length, n + 1);
+    // Décision du 27/12 : l'équipe change aussi le taux
+    await page.locator('#btn-so-taux').click();
+    await dlg(page).locator('input[name="taux"]').fill('320');
+    await dlg(page).locator('#so-taux-apercu').getByText('Variation du reste dû').waitFor();
+    await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
+    await page.locator('dialog.modale').waitFor({ state: 'detached' });
+    const lignes = (await adminList('lignesSponsorOuvert')).filter((l) => l.sponsorId === id);
+    assert.ok(lignes.every((l) => l.tauxVente === 320));
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
   it('arabe : écran du sponsor ouvert lisible (rtl, aucune clé affichée)', async () => {
     const { id: _id, ...u } = await adminGet(`users/${S.uids.douaa}`);
     await adminSet(`users/${S.uids.douaa}`, { ...u, langue: 'ar' });

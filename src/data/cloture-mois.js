@@ -2,7 +2,7 @@
 import { db } from './firebase.js';
 import * as S from './sdk.js';
 import { repos } from './repo.js';
-import { lireReglages } from './reglages.js';
+import { lireReglages, noterEcritureReglages } from './reglages.js';
 import { chargerLignesOuvertes } from './chargements.js';
 import { contexte, transaction, lireDoc, lireClient, appliquerSolde, journaliser, metaCreation, metaMaj } from './metier.js';
 import { traduireErreur, versFirestore } from './outils.js';
@@ -43,6 +43,7 @@ export async function cloturerMois(mois) {
     lot.update(ref('settings', 'general'), { verrouCompta: ouvertDepuis, ...metaMaj(ctx.uid, ctx.now) });
     journaliser(lot, 'cloture.mois', 'cloturesMois', mois, { mois });
     await lot.commit();
+    noterEcritureReglages(ctx.now);
   } catch (e) { throw traduireErreur(e); }
 }
 

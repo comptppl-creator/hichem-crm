@@ -60,7 +60,7 @@ const COLLECTIONS = [
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],
   // Lots 9, 10 et planning (écriture : lots-9-10-planning.test.mjs). Fiche : l'employé ne lit que la sienne (ici : pas la sienne).
-  ['planningSemaines', '2027-01-03', E], ['planningFeries', '2027-01-01', E], ['problemes', 'pb1', E],
+  ['planningSemaines', '2027-01-03', E], ['planningHoraires', '2027-01-03', E], ['planningConges', 'cge1', E], ['planningFeries', '2027-01-01', E], ['problemes', 'pb1', E],
   ['rapportsMidi', '2027-01-01_x', E], ['passationsSoir', '2027-01-01_x', E],
   ['fichesJour', '2027-01-01_x', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   ['cloturesMois', '2026-01', A], ['cloturesMoisPrive', '2026-01', A],   // LOT4
@@ -73,7 +73,8 @@ const COLLECTIONS = [
 test('couverture : chaque collection de firestore.rules est testée (aucune collection oubliée)', () => {
   const regles = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
   const dansRegles = [...regles.matchAll(/^\s{4}match \/([A-Za-z]+)\/\{/gm)].map((m) => m[1]).filter((c) => c !== 'databases');
-  const testees = new Set([...COLLECTIONS.map(([c]) => c), 'alertes']);
+  // badges : lisible par son seul titulaire, pas même par l'assistant (testé dans badges.test.mjs).
+  const testees = new Set([...COLLECTIONS.map(([c]) => c), 'alertes', 'badges', 'siteMasquees', 'siteRembourses']);
   const manquantes = dansRegles.filter((c) => !testees.has(c));
   const en_trop = [...testees].filter((c) => !dansRegles.includes(c));
   if (manquantes.length || en_trop.length) throw new Error(`manquantes : ${manquantes} ; en trop : ${en_trop}`);

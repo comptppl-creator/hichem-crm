@@ -166,10 +166,13 @@ export function campagne(op, today) {
   if (!op || estProlongation(op) || !estJour(op.jourExecution) || !estJour(today)) return null;
   const duree = Math.max(1, entier(op.dureeJours)) + Math.max(0, entier(op.suite?.jours));
   const debut = op.jourExecution;
-  const dernierJour = ajouterJours(debut, duree - 1);
+  // Arrêté par le client : la campagne finit le jour de l'arrêt.
+  const prevu = ajouterJours(debut, duree - 1);
+  const arrete = op.arret?.le ? jourDe(op.arret.le) : null;
+  const dernierJour = arrete && arrete < prevu ? arrete : prevu;
   let etat = 'en_cours';
   if (today < debut) etat = 'a_venir';
-  else if (today > dernierJour) etat = 'finie';
+  else if (today > dernierJour || arrete) etat = 'finie';
   return { debut, dernierJour, etat, joursRestants: Math.max(0, joursEntre(today, dernierJour)) };
 }
 
@@ -356,6 +359,7 @@ export function campagnesARenouveler(operations, today, { joursAvant, joursApres
   }
   const r = [];
   for (const o of derniere.values()) {
+    if (o.arret) continue;   // arrêté par le client : pas de relance
     if (o.statut !== 'lance' && o.statut !== 'verifie' && o.statut !== 'termine') continue;
     const c = campagne(o, today);
     if (!c || c.etat === 'a_venir') continue;

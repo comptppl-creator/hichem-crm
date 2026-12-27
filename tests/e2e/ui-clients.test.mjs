@@ -305,7 +305,7 @@ describe('Clients, fiche, sponsoring (navigateur + émulateurs)', { skip: SAUTER
     assert.equal((await lireCol('operations')).length, 0);
     await f.locator('input[name="duree"]').fill('400');
     await f.getByRole('button', { name: 'Enregistrer le sponsoring' }).click();
-    await f.locator('[data-champ="duree"]').getByText('Montant trop grand.').waitFor();
+    await f.locator('[data-champ="duree"]').getByText('Durée trop longue : 365 jours au maximum.').waitFor();
 
     // -- Avec « Exécuté par » : créé -----------------------------------------------
     await f.locator('select[name="offre"]').selectOption('off_pack7');   // remet prix, budget, durée

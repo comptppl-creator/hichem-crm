@@ -5,7 +5,7 @@
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
-import { moisACloturer } from '../core/cloture-mois.js';
+import { moisACloturer, premierJourApres } from '../core/cloture-mois.js';
 import { modaleSaisie } from './clients-commun.js';
 import { blocTotaux, lignesEcritures, libMois } from './comptable-commun.js';
 
@@ -52,7 +52,11 @@ function carteACloturer(D, ctx, mois, apercu, recharger) {
     },
   });
   return C.carte({ id: 'cm-a-cloturer', titre: t('cm.a_cloturer', { mois: libMois(mois) }), sousTitre: t('cm.apercu'),
-    enfants: [blocTotaux(apercu.totaux, apercu.prive, 'apercu'), bouton] });
+    enfants: [
+      // Nouveau départ des caisses APRÈS ce mois : les montants « en fin de mois » sont ceux du départ, pas ceux du mois.
+      (ctx.reglages?.caisses?.depuis ?? '') > premierJourApres(mois)
+        ? C.el('p', { class: 'champ-erreur', id: 'cm-avert-depart', attrs: { role: 'alert' }, text: t('cm.avert_depart') }) : null,
+      blocTotaux(apercu.totaux, apercu.prive, 'apercu'), bouton].filter(Boolean) });
 }
 
 async function carteCorrections(D, ctx, mois, clotures, choisir, recharger) {

@@ -171,6 +171,11 @@ describe('Évaluation des primes (navigateur + émulateurs)', { skip: SAUTER, ti
     await o.page.getByText('Primes à 0 : l’évaluation de ce mois n’est pas encore validée.').waitFor();
     assert.deepEqual(o.erreurs, []);
     await o.contexte.close();
+    // L'écran Primes (calcul automatique) prévient que ce ne sont pas les montants payés
+    o = await ouvrir('admin@test.dz', '#/equipe/primes', 'Primes de l’équipe');
+    await o.page.locator('#primes-non-payees').waitFor();
+    assert.deepEqual(o.erreurs, []);
+    await o.contexte.close();
   });
 
   it('accès : Équipe › Primes mène à l\'évaluation (admin) ; l\'équipe voit « Réservé au responsable »', async () => {

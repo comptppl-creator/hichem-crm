@@ -233,3 +233,8 @@ test('aller-retour dzd ↔ cents sur de grands nombres', () => {
   assert.ok(Number.isSafeInteger(c));
   assert.ok(Math.abs(usdCentsVersDzd(c, 250) - dzd) <= 3);
 });
+
+test('montants saisis au clavier arabe', () => {
+  assert.equal(lireDzd('٥٠٠٠'), 5000);
+  assert.equal(lireDzd('۲۵ ۰۰۰ دج'.replace('دج', 'د.ج')), 25000);
+});

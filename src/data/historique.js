@@ -72,6 +72,17 @@ export async function chargerHistoriqueClient(filtres) {
   }
 }
 
+/** Sponsors ouverts vivants et leur nombre de jours à confirmer (petites listes, lues une fois par écran). */
+export async function chargerOuverts() {
+  const [sponsors, estimees] = await Promise.all([
+    repos.sponsorsOuverts.list({ where: [['statut', 'in', ['actif', 'arrete']]] }),
+    repos.lignesSponsorOuvert.list({ where: [['statut', '==', 'estime']] }),
+  ]);
+  const aConfirmer = new Map();
+  for (const l of estimees) aConfirmer.set(l.sponsorId, (aConfirmer.get(l.sponsorId) ?? 0) + 1);
+  return { sponsors, aConfirmer };
+}
+
 /** Encaissements de la période (au plus `limite`), pour le total « encaissé » du mode recherche par lots. */
 export async function chargerEncaissementsPeriode(du, limite = 2000) {
   return repos.encaissements.list({ where: du ? [['date', '>=', du]] : [], limit: limite });

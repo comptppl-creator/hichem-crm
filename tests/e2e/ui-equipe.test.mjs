@@ -424,6 +424,14 @@ describe('Équipe (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 
     }
     assert.equal(norm(await page.locator('#paie-net-douaa dd').textContent()), '43 253 DA');
     assert.match(norm(await page.locator('#paie-douaa').textContent()), /Absences non justifiées \(2 j\) − 2 667 DA/);
+    // ressaisir un jour déjà saisi ne l'écrase pas en silence
+    await page.locator('#btn-absence-douaa').click();
+    await page.locator('dialog.modale [name="date"]').fill(`${mois}-01`);
+    await page.locator('dialog.modale [name="justifiee"]').selectOption('oui');
+    await page.locator('dialog.modale').getByRole('button', { name: 'Enregistrer' }).click();
+    await page.locator('dialog.modale').getByText('Une absence est déjà saisie ce jour-là').waitFor();
+    await page.locator('dialog.modale').getByRole('button', { name: 'Annuler' }).click();
+    assert.equal(norm(await page.locator('#paie-net-douaa dd').textContent()), '43 253 DA', 'la retenue n’a pas changé');
     // une absence justifiée ne retient rien
     await page.locator('#paie-douaa summary', { hasText: 'Absences du mois (2)' }).click();
     await page.locator(`#absence-douaa_${mois}-02 button`).first().click();

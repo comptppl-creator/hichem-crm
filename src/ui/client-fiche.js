@@ -25,11 +25,13 @@ import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
 import { entier, formatDzd, formatUsd, formatVariationDzd, lireDzd } from '../core/money.js';
 import { estVivant, estRecapSponsorOuvert } from '../core/sponsors-ouverts.js';
-import { estJour } from '../core/dates.js';
 import { MAX_DZD, MAX_USD_CENTS, TYPES_VENTE, STATUTS } from '../core/constants.js';
 import { etatOperation } from '../core/etat-fin.js';
 import { campagne } from '../core/operations.js';
 import { estProlongation, estEnPause, peutProlonger, peutPauser } from '../core/prolongation.js';
+import { peutArreter } from '../core/arret-sponsor.js';
+import { demanderArret } from './arret-sponsor.js';
+import { estJour, jourDe } from '../core/dates.js';
 import { PERIODES_HISTORIQUE, debutPeriode } from '../core/historique.js';
 import { carteResultat } from './carte-resultat.js';
 import { carteSponsorOuvert } from './clients-ouverts.js';
@@ -60,6 +62,7 @@ import { rendreAvance, annulerUnRemboursement } from './remboursement.js';
 import {
   lienFiche, modaleSaisie, groupePaiement, saisieDzd, saisieUsd, saisieEntier, relancerClient, libelleTranche, lienSponsoring, lienSponsorOuvert, lienNouveauOuvert,
 } from './clients-commun.js';
+import { feter } from './fete.js';
 
 /**
  * Lignes déjà en mémoire, à fusionner avec les pages lues : récapitulatifs des sponsors ouverts (petite liste)
@@ -72,7 +75,8 @@ function lignesFixes(d) {
       ? { __col: 'fixe', id: '', date: '', createdAt: -1, ligne: l }
       : { __col: 'fixe', id: l.ref.id, date: l.date, createdAt: 0, ligne: l }));
   // D51 : avances rendues (déjà en mémoire, admin) : forme « document » pour le tri de la fusion
-  return [...fixes, ...(d.remboursements ?? [])];
+  // La fusion lit chaque flux par sa tête : sans ce tri, une avance rendue reste coincée SOUS le solde de départ et les soldes sont faux.
+  return [...fixes, ...(d.remboursements ?? [])].sort(comparerRecentsDabord);
 }
 
 export async function afficher(conteneur, ctx) {
@@ -89,38 +93,82 @@ export async function afficher(conteneur, ctx) {
   /** Comptes pub (D44) : lus UNE fois avec l'en-tête de la fiche, index construit une seule fois par chargement. */
   const indexPub = () => { if (!d._indexPub) d._indexPub = indexComptesPub(d.comptesPub); return d._indexPub; };
 
-  const charger = async () => {
+  // Numéro du chargement en cours : une réponse tardive d'un chargement précédent est ignorée.
+  let tour = 0;
+  /**
+   * Après une saisie (`maj`) : on ne relit que la fiche (1 lecture) et les listes qui ont changé ; le reste vient de la mémoire.
+   * Renvoie null s'il faut tout relire : fiche fusionnée, avertissement de lecture, ou solde du serveur différent de celui
+   * attendu (quelqu'un d'autre a écrit entre-temps).
+   */
+  const rafraichir = async ({ listes = [], ecart = 0 }) => {
+    const avant = d;
+    if (!avant?.client || avant.sources?.length || avant.avertLecture) return null;
+    const flux = { ...avant.flux };
+    for (const col of listes) flux[col] = ch.fluxClientFusion(col, id, []);
+    const [client] = await Promise.all([ch.chargerClientFiche(id), ...listes.map((col) => flux[col].tete().catch(() => null))]);
+    if (!client || entier(client.soldeDzd) !== entier(avant.client.soldeDzd) + ecart || client.fusionneDans !== avant.client.fusionneDans) return null;
+    for (const col of Object.keys(flux)) if (!listes.includes(col)) flux[col].rembobiner();
+    return { ...avant, client, flux };
+  };
+  const paginer = async (n) => {
+    n.paginateur = creerPaginateur({ flux: [n.flux.operations, n.flux.ventes, n.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(n)))], comparer: comparerRecentsDabord });
+    await n.paginateur.suivante();
+    if (n.paginateur.erreur) throw n.paginateur.erreur;
+  };
+  const charger = async (maj = null) => {
     if (!actif) return;
-    C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.chargement());
+    const ce = ++tour;
+    // Après une saisie : le titre et le nom du client restent, la hauteur aussi (la page ne saute pas) ; les anciens
+    // montants sont retirés, jamais montrés comme à jour.
+    conteneur.style.minHeight = d ? `${conteneur.offsetHeight}px` : '';
+    C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients', sousTitre: d?.client?.nom }), C.chargement());
     try {
       const [chargements, m] = await Promise.all([import('../data/chargements.js'), import('../data/metier.js')]);
       metier = m;
       ch = chargements;
-      tout = null;
-      d = await ch.chargerEnteteFiche(id);
-      if (d.client) {
-        // D59 : clients fusionnés DANS celui-ci : leur solde s'ajoute au sien et leur historique se mêle au sien (rien n'est réécrit)
-        d.sources = await ch.chargerSourcesFusion(id);
-        d.sourcesIds = d.sources.map((x) => x.id);
-        if (d.sources.length) d.client = appliquerFusions([d.client, ...d.sources])[0];
-        d.flux = { operations: fx('operations'), ventes: fx('ventes'), encaissements: fx('encaissements') };
-        // D51/D61 : avances rendues (lues par l'équipe aussi) ; petite liste, gardée en mémoire. Un échec de lecture n'est PAS
-        // avalé : solde, historique et relevé seraient faux → avertissement visible (d.avertLecture) au lieu d'un calcul silencieux.
-        d.avertLecture = false;
-        try {
-          // D59 : ceux des clients fusionnés aussi, rattachés à cette fiche (en mémoire seulement)
-          const lots = await Promise.all([id, ...d.sourcesIds].map((x) => ch.chargerRemboursementsClient(x)));
-          d.remboursements = rattacher(lots.flat(), new Map(d.sourcesIds.map((x) => [x, id])));
-        } catch { d.remboursements = []; d.avertLecture = true; }
-        d.paginateur = creerPaginateur({ flux: [d.flux.operations, d.flux.ventes, d.flux.encaissements, creerFlux(pagesMemoire(lignesFixes(d)))], comparer: comparerRecentsDabord });
-        await d.paginateur.suivante();
-        if (d.paginateur.erreur) throw d.paginateur.erreur;
+      const partiel = maj ? await rafraichir(maj) : null;
+      if (partiel) {
+        await paginer(partiel);
+        if (!actif || ce !== tour) return;
+        d = partiel;
+        tout = null;
+        monter();
+        conteneur.style.minHeight = '';
+        return;
       }
-      if (!actif) return;
+      // Toutes les lectures partent EN MÊME TEMPS (avant : l'une après l'autre, plusieurs secondes sur un réseau mobile).
+      const fluxDe = (ids) => Object.fromEntries(['operations', 'ventes', 'encaissements'].map((col) => [col, ch.fluxClientFusion(col, id, ids)]));
+      const amorcer = (f) => Promise.all(Object.values(f).map((x) => x.tete().catch(() => null)));
+      const rendues = (x) => ch.chargerRemboursementsClient(x);
+      let flux = fluxDe([]);
+      const [n, sources, propres] = await Promise.all([
+        ch.chargerEnteteFiche(id), ch.chargerSourcesFusion(id), rendues(id).catch(() => null), amorcer(flux),
+      ]);
+      if (n.client) {
+        // D59 : clients fusionnés DANS celui-ci : leur solde s'ajoute au sien et leur historique se mêle au sien (rien n'est réécrit)
+        n.sources = sources;
+        n.sourcesIds = sources.map((x) => x.id);
+        if (sources.length) { n.client = appliquerFusions([n.client, ...sources])[0]; flux = fluxDe(n.sourcesIds); }
+        n.flux = flux;
+        // D51/D61 : avances rendues (lues par l'équipe aussi) ; petite liste, gardée en mémoire. Un échec de lecture n'est PAS
+        // avalé : solde, historique et relevé seraient faux → avertissement visible (avertLecture) au lieu d'un calcul silencieux.
+        n.avertLecture = false;
+        try {
+          if (propres === null) throw new Error('lecture');
+          // D59 : ceux des clients fusionnés aussi, rattachés à cette fiche (en mémoire seulement)
+          const autres = await Promise.all(n.sourcesIds.map(rendues));
+          n.remboursements = rattacher([propres, ...autres].flat(), new Map(n.sourcesIds.map((x) => [x, id])));
+        } catch { n.remboursements = []; n.avertLecture = true; }
+        await paginer(n);
+      }
+      if (!actif || ce !== tour) return;
+      d = n;
+      tout = null;
       monter();
+      conteneur.style.minHeight = '';
     } catch (e) {
-      if (!actif) return;
-      C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.erreurLisible(e, { reessayer: charger }));
+      if (!actif || ce !== tour) return;
+      C.vider(conteneur).append(C.titreEcran(t('ecran.fiche_client'), { retour: '#/clients' }), C.erreurLisible(e, { reessayer: () => charger() }));
     }
   };
 
@@ -144,7 +192,7 @@ export async function afficher(conteneur, ctx) {
   const lus = (col) => (d.flux?.[col]?.lus ?? []);
   const toutLu = () => !!d.flux && Object.values(d.flux).every((f) => f.fini);
 
-  const apres = async (message) => { if (message) ctx.toast(message, 'succes'); await charger(); };
+  const apres = async (message, maj = null) => { if (message) ctx.toast(message, 'succes'); await charger(maj); };
   const erreur = (e) => ctx.toast(C.messageErreur(e), 'erreur');
 
   // ---------------------------------------------------------------------------
@@ -164,6 +212,7 @@ export async function afficher(conteneur, ctx) {
         onClick: () => { g.montant.ecrire(String(solde)); g.montant.erreur(null); } })
       : null;
     let resultat = null;
+    let paye = 0;
     const ok = await modaleSaisie({
       titre: t('fiche.enc_titre', { client: client.nom }), ok: t('fiche.enc_ok_bouton'),
       champs: [...g.champs, ...(pagePaiement ? [pagePaiement] : []), note],
@@ -188,13 +237,14 @@ export async function afficher(conteneur, ctx) {
           clientId: client.id, caisse: p.caisse, montantDzd: p.montantDzd, montantUsdCents: p.caisse === 'usdt' ? p.montantUsdCents : 0, note: v.note ?? '',
           pageId: v.page ?? '',
         });
+        paye = p.montantDzd;
         const reste = solde - p.montantDzd;
         resultat = reste > 0 ? t('fiche.enc_resultat_partiel', { reste: montant(reste) })
           : reste === 0 ? t('fiche.enc_resultat_total') : t('fiche.enc_resultat_avance', { avance: montant(-reste) });
         return true;
       },
     });
-    if (ok === true) await apres(resultat);
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `encaissement:${client.id}:${Date.now()}` }); await apres(resultat, { listes: ['encaissements'], ecart: -paye }); }
   }
 
   // ---------------------------------------------------------------------------
@@ -221,6 +271,7 @@ export async function afficher(conteneur, ctx) {
       const m = v.mode ?? 'aucun';
       return { clientId: client.id, date: ctx.today(), type: v.type, libelle: v.libelle, prixDzd: saisieDzd(v.prix), paiement: m === 'aucun' ? undefined : g.lire() };
     };
+    let maj = null;
     const ok = await modaleSaisie({
       titre: t('fiche.vente_titre', { client: client.nom }), champs: [type, libelle, prix, mode, ...g.champs],
       valider: (v) => {
@@ -231,12 +282,13 @@ export async function afficher(conteneur, ctx) {
       onValider: async (v) => {
         const s = saisieVente(v);
         const { paiement, ...vente } = s;
+        maj = { listes: paiement ? ['ventes', 'encaissements'] : ['ventes'], ecart: vente.prixDzd - (paiement?.montantDzd ?? 0) };
         await metier.enregistrerVente({ clientId: vente.clientId, type: vente.type, libelle: vente.libelle, prixDzd: vente.prixDzd },
           { paiement: paiement ?? null });
         if (vente.type === 'studio' && !client.studio) { try { await metier.modifierClient(client.id, { studio: true }); } catch { /* le marquage studio est facultatif */ } }
       },
     });
-    if (ok === true) await apres(t('fiche.vente_ok'));
+    if (ok === true) { feter(ctx, { type: 'tache', cle: `vente:${client.id}:${Date.now()}` }); await apres(t('fiche.vente_ok'), maj); }
   }
 
   // ---------------------------------------------------------------------------
@@ -266,7 +318,7 @@ export async function afficher(conteneur, ctx) {
         });
       },
     });
-    if (ok === true) await apres(t('commun.enregistre'));
+    if (ok === true) await apres(t('commun.enregistre'), {});
   }
 
   // ---------------------------------------------------------------------------
@@ -290,12 +342,12 @@ export async function afficher(conteneur, ctx) {
       },
       onValider: async (v) => { await metier.modifierClient(c.id, { promesse: { date: v.date, montantDzd: saisieDzd(v.montant) } }); },
     });
-    if (ok === true) await apres(t('fiche.promesse_ok'));
+    if (ok === true) await apres(t('fiche.promesse_ok'), {});
   }
 
   async function effacerPromesse() {
     if (!(await ctx.confirmer(t('fiche.promesse_effacer_confirmer'), { titre: t('fiche.promesse_effacer'), ok: t('fiche.promesse_effacer') }))) return;
-    try { await metier.modifierClient(d.client.id, { promesse: null }); await apres(t('commun.enregistre')); } catch (e) { erreur(e); }
+    try { await metier.modifierClient(d.client.id, { promesse: null }); await apres(t('commun.enregistre'), {}); } catch (e) { erreur(e); }
   }
 
   // ---------------------------------------------------------------------------
@@ -306,7 +358,7 @@ export async function afficher(conteneur, ctx) {
       t('fiche.annuler_enc_confirmer', { montant: montant(enc.montantDzd), date: formatDate(enc.date), caisse: t(`caisse.${enc.caisse}`) }),
       { titre: t('fiche.annuler_enc'), ok: t('fiche.annuler_enc'), danger: true });
     if (!oui) return;
-    try { await metier.supprimerEncaissement(enc.id); await apres(t('fiche.annuler_enc_ok')); } catch (e) { erreur(e); }
+    try { await metier.supprimerEncaissement(enc.id); await apres(t('fiche.annuler_enc_ok'), { listes: ['encaissements'], ecart: entier(enc.montantDzd) }); } catch (e) { erreur(e); }
   }
 
   async function annulerVente(v) {
@@ -324,7 +376,7 @@ export async function afficher(conteneur, ctx) {
       boutons: [
         { libelle: t('fiche.corriger_op'), variante: 'principal', valeur: 'corriger' },
         // Récapitulatif d'un sponsor ouvert (ope_so_…) : « Corriger » seulement (D20), jamais supprimé ici.
-        estRecapSponsorOuvert(op) ? null : { libelle: t('fiche.annuler_op'), variante: 'danger', valeur: 'supprimer' },
+        estRecapSponsorOuvert(op) || (ctx.reglages?.verrouCompta && op.jourExecution < ctx.reglages.verrouCompta) ? null : { libelle: t('fiche.annuler_op'), variante: 'danger', valeur: 'supprimer' },
         { libelle: t('bouton.annuler'), variante: 'discret', valeur: null },
       ].filter(Boolean),
     });
@@ -529,7 +581,7 @@ export async function afficher(conteneur, ctx) {
     const k = await C.ouvrirModale({
       titre: titreOperation(op),
       contenu: C.el('dl', { class: 'kv-liste' },
-        kv(t('fsec.d_statut'), t(`statut.${op.statut}`)),
+        kv(t('fsec.d_statut'), estEnPause(op) ? t('carte_res.etat.pause') : t(`statut.${op.statut}`)),
         kv(t('fsec.d_plateforme'), op.plateforme ? t(`plateforme.${op.plateforme}`) : ''),
         kv(t('cnom.type'), t('cnom.type_ferme')),
         kv(t('cnom.compte'), textePubSponsor(op, indexPub(), libellesComptePub())),
@@ -542,7 +594,7 @@ export async function afficher(conteneur, ctx) {
         kv(t('fsec.budget'), C.isoler(formatUsd(entier(op.budgetUsdCents)))),
         kv(t('fsec.duree'), t('fsec.jours_n', { n: entier(op.dureeJours) })),
         op.suite?.jours ? kv(t('prolonger.jours_ajoutes'), `+ ${t('fsec.jours_n', { n: op.suite.jours })} · ${formatDzd(op.suite.dzd)}`) : null,
-        estEnPause(op) ? kv(t('fsec.d_statut'), t('carte_res.etat.pause')) : null,
+        op.arret ? kv(t('arret.label'), `${t('arret.bandeau', { date: formatDate(jourDe(op.arret.le)) })} · ${t('arret.detail', { consomme: C.isoler(formatUsd(entier(op.budgetUsdCents))), prix: montant(entier(op.arret.prixAvantDzd)), budget: C.isoler(formatUsd(entier(op.arret.budgetAvantUsdCents))) })}`) : null,
         kv(t('fsec.d_execute'), op.executePar ? C.libelleExecutant(op.executePar) : ''),
         kv(t('fsec.d_verifie'), op.verifiePar ? C.libelleExecutant(op.verifiePar) : ''),
         kv(t('fsec.d_erreur'), op.erreur?.motif ?? ''),
@@ -555,8 +607,8 @@ export async function afficher(conteneur, ctx) {
       boutons: [
         op.statut !== 'probleme' ? { libelle: t('res.bouton'), variante: 'secondaire', valeur: 'resultats', desactive: !peutResultats, id: 'btn-envoyer-resultats' } : null,
         op.statut !== 'probleme' ? { libelle: t('doc.bouton_recu'), variante: 'secondaire', valeur: 'recu' } : null,
-        peutProlonger(op) ? { libelle: t('prolonger.bouton'), variante: 'principal', valeur: 'prolonger', id: 'btn-prolonger' } : null,
-        peutPauser(op) ? { libelle: t(estEnPause(op) ? 'pause.reprendre' : 'pause.bouton'), variante: 'secondaire', valeur: 'pause', id: 'btn-pause' } : null,
+        peutProlonger(op) && !estRecapSponsorOuvert(op) ? { libelle: t('prolonger.bouton'), variante: 'principal', valeur: 'prolonger', id: 'btn-prolonger' } : null,
+        peutPauser(op) && !estRecapSponsorOuvert(op) ? { libelle: t(estEnPause(op) ? 'pause.reprendre' : 'pause.bouton'), variante: 'secondaire', valeur: 'pause', id: 'btn-pause' } : null,
         pres ? { libelle: pres.libelleBouton, variante: 'principal', valeur: 'verification', id: 'btn-verification', desactive: !pres.peutDemander } : null,
         { libelle: t('ciblage.modifier'), variante: 'secondaire', valeur: 'ciblage', id: 'btn-ciblage-sponsor' },
         { libelle: t('cnom.modifier'), variante: 'secondaire', valeur: 'nomCampagne', id: 'btn-nom-campagne' },
@@ -644,18 +696,34 @@ export async function afficher(conteneur, ctx) {
 
   /** Actions d'un sponsoring (menu ⋮ et détail) : admin « Gérer », équipe « Annuler » tant que possible. */
   function actionsOperation(op) {
-    if (ctx.estAdmin) return [{ libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }];
+    const arreter = peutArreter(op) ? [{ libelle: t('arret.bouton'), variante: 'danger', onClick: () => arreterSponsor(op) }] : [];
+    if (ctx.estAdmin) return [{ libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }, ...arreter,
+      ...(op.arret && !estProlongation(op) ? [{ libelle: t('arret.annuler'), onClick: () => annulerArretSponsor(op) }] : [])];
     // Lot 11 : ni une prolongation ni un sponsor prolongé ne s'annulent par l'équipe (jours et prix seraient désaccordés).
-    if (estProlongation(op) || op.suite?.jours > 0) return [];
-    if (op.statut !== 'probleme' && op.statut !== 'termine') return [{ libelle: t('fiche.annuler'), variante: 'danger', onClick: () => annulerOperation(op) }];
+    if (estProlongation(op) || op.suite?.jours > 0) return arreter;
+    if (op.statut !== 'probleme' && op.statut !== 'termine') return [...arreter, { libelle: t('fiche.annuler'), variante: 'danger', onClick: () => annulerOperation(op) }];
     return [];
+  }
+
+  async function arreterSponsor(op) {
+    try {
+      if ((await demanderArret(ctx, { op, metier })) !== true) return;
+      await republierSuivi(op.clientId);
+      await apres(t('arret.ok'));
+    } catch (e) { erreur(e); }
+  }
+
+  async function annulerArretSponsor(op) {
+    if (!(await ctx.confirmer(t('arret.annuler_confirmer', { libelle: titreOperation(op) }), { titre: t('arret.annuler'), ok: t('arret.annuler') }))) return;
+    try { await metier.annulerArret(op.id); await republierSuivi(op.clientId); await apres(t('arret.annuler_ok')); } catch (e) { erreur(e); }
   }
 
   function carteOperation(op) {
     const today = ctx.today();
     const etat = etatOperation(op, today);
     let bandeau = null;
-    if (op.statut === 'probleme') bandeau = { texte: op.erreur?.motif || t('statut.probleme'), ton: 'danger' };
+    if (op.arret) bandeau = { texte: t('arret.bandeau', { date: formatDate(jourDe(op.arret.le)) }), ton: 'alerte' };
+    else if (op.statut === 'probleme') bandeau = { texte: op.erreur?.motif || t('statut.probleme'), ton: 'danger' };
     else if (etat.clef === 'retard') bandeau = { texte: t('fsec.bandeau_cloturer'), ton: 'danger' };
     else if (op.statut === 'en_attente') bandeau = { texte: t('fsec.bandeau_lancer'), ton: 'alerte' };
     else if (op.executePar) bandeau = { texte: t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }), ton: 'neutre' };
@@ -834,7 +902,7 @@ export async function afficher(conteneur, ctx) {
       C.boutonsContact(client, { id: 'fiche-contacts' }),
       C.el('div', { class: 'actions-grille' },
         solde > 0 ? C.bouton({ libelle: t('bouton.relancer'), variante: 'secondaire', plein: true, id: 'btn-relancer',
-          onClick: async () => { if (await relancerClient(ctx, client, metier)) await charger(); } }) : null,
+          onClick: async () => { if (await relancerClient(ctx, client, metier)) await charger({}); } }) : null,
         C.bouton({ libelle: t('fiche.promesse_bouton'), variante: 'secondaire', plein: true, id: 'btn-promesse', onClick: promesse }),
         C.bouton({ libelle: t('fiche.vente_bouton'), variante: 'secondaire', plein: true, id: 'btn-vente', onClick: vendre }),
         C.bouton({ libelle: t('fiche.modifier'), variante: 'secondaire', plein: true, id: 'btn-modifier', onClick: modifier }),
@@ -866,7 +934,7 @@ export async function afficher(conteneur, ctx) {
     const coordonnees = C.carte({
       id: 'fiche-coordonnees', titre: t('fiche.coordonnees'),
       enfants: [C.el('dl', { class: 'kv-liste' },
-        kv(t('clients.champ_tel'), client.telephone || '—'),
+        kv(t('clients.champ_tel'), client.telephone ? C.isoler(client.telephone) : '—'),
         kv(t('fiche.instagram'), client.instagram ? `@${client.instagram}` : '—'),
         kv(t('clients.champ_type'), client.studio ? t('clients.type_studio') : t('clients.type_normal')),
         client.creditMaxDzd > 0 ? kv(t('fiche.plafond'), montant(client.creditMaxDzd)) : null,
@@ -882,6 +950,9 @@ export async function afficher(conteneur, ctx) {
     const soParId = new Map(sponsorsOuverts.map((x) => [x.id, x]));
     let soldes = [];
     const ligneDe = (x) => (x.__col === 'fixe' ? x.ligne : ligneHistorique(x, x.__col));
+    // Mois clôturé : ses écritures ne s'annulent plus (la contre-passation passe par Argent › Clôture du mois).
+    const clos = (e, jour = e.date) => !!e.inverseDe || (!!ctx.reglages?.verrouCompta && !!jour && jour < ctx.reglages.verrouCompta);
+    const debit = (n) => (n < 0 ? variation(n) : `+${montant(n)}`);
     const rendreLigne = (x, i) => {
       const l = soldes[i] ?? ligneDe(x);
       const detailSolde = t('fiche.h_solde', { solde: montant(l.soldeDzd) });
@@ -892,12 +963,12 @@ export async function afficher(conteneur, ctx) {
       }
       if (l.type === 'operation') {
         const op = x;
-        const peutAnnuler = ctx.estAdmin || (!estProlongation(op) && !(op.suite?.jours > 0)
-          && op.statut !== 'probleme' && op.statut !== 'termine'); // même règle que actionsOperation
+        const peutAnnuler = !op.inverseDe && (ctx.estAdmin || (!clos(op, op.jourExecution) && !estProlongation(op) && !(op.suite?.jours > 0)
+          && op.statut !== 'probleme' && op.statut !== 'termine')); // même règle que actionsOperation
         return C.ligneCliquable({
           id: `h-${op.id}`, titre: l.libelle, ton: op.statut === 'probleme' ? 'danger' : undefined,
           detail: [date, t(`statut.${l.statut}`), op.executePar ? t('fiche.h_par', { membre: C.libelleExecutant(op.executePar) }) : null, detailSolde].filter(Boolean).join(' · '),
-          badge: C.badge(`+${montant(l.debitDzd)}`, l.debitDzd ? 'alerte' : 'neutre'),
+          badge: C.badge(debit(l.debitDzd), l.debitDzd ? 'alerte' : 'neutre'),
           action: !peutAnnuler ? undefined : ctx.estAdmin
             ? { libelle: t('fiche.gerer'), onClick: () => gererOperation(op) }
             : { libelle: t('fiche.annuler'), onClick: () => annulerOperation(op) },
@@ -916,8 +987,8 @@ export async function afficher(conteneur, ctx) {
         const v = x;
         return C.ligneCliquable({
           id: `h-${v.id}`, titre: `${t(`fiche.vente_type.${v.type}`)} — ${l.libelle}`,
-          detail: [date, detailSolde].filter(Boolean).join(' · '), badge: C.badge(`+${montant(l.debitDzd)}`, 'alerte'),
-          action: ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerVente(v) } : undefined,
+          detail: [date, detailSolde].filter(Boolean).join(' · '), badge: C.badge(debit(l.debitDzd), 'alerte'),
+          action: ctx.estAdmin && !clos(v) ? { libelle: t('fiche.annuler'), onClick: () => annulerVente(v) } : undefined,
         });
       }
       if (l.type === 'remboursement' || l.type === 'remboursement_annule') {
@@ -928,7 +999,7 @@ export async function afficher(conteneur, ctx) {
           ton: l.type === 'remboursement' ? 'alerte' : 'neutre',
           detail: [date, l.libelle || null, annule ? t('rb.h_annule_badge') : null, detailSolde].filter(Boolean).join(' · '),
           badge: C.badge(variation(l.debitDzd ? l.debitDzd : -l.creditDzd), l.debitDzd ? 'alerte' : 'bon'),
-          action: ctx.estAdmin && l.type === 'remboursement' && !annule
+          action: ctx.estAdmin && l.type === 'remboursement' && !annule && !clos(r)
             ? { libelle: t('rb.annuler'), onClick: () => annulerUnRemboursement(ctx, { remboursement: r, apres: apres }) } : undefined,
         });
       }
@@ -936,7 +1007,7 @@ export async function afficher(conteneur, ctx) {
       return C.ligneCliquable({
         id: `h-${e.id}`, titre: t('fiche.h_recu', { caisse: t(`caisse.${e.caisse}`) }), ton: 'bon',
         detail: [date, l.libelle || null, detailSolde].filter(Boolean).join(' · '), badge: C.badge(variation(-l.creditDzd), 'bon'),
-        action: ctx.estAdmin ? { libelle: t('fiche.annuler'), onClick: () => annulerEncaissement(e) } : undefined,
+        action: ctx.estAdmin && !clos(e) ? { libelle: t('fiche.annuler'), onClick: () => annulerEncaissement(e) } : undefined,
       });
     };
 
@@ -1045,11 +1116,11 @@ export async function afficher(conteneur, ctx) {
     C.vider(conteneur).append(...[
       C.titreEcran(t('ecran.fiche_client'), {
         retour: '#/clients',
-        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone || null].filter(Boolean).join(' · '),
+        sousTitre: [client.nom, client.archive ? t('clients.archive_badge') : null, client.studio ? t('clients.studio') : null, client.telephone ? C.isoler(client.telephone) : null].filter(Boolean).join(' · '),
       }),
       banniereFusion,
       // PC : résumé et actions à gauche, onglets à droite ; sur téléphone ces enveloppes sont transparentes (display: contents).
-      C.el('div', { class: 'fiche-resume' }, ...[chiffre, blocStats(vivantsSo.length), ecart, ...actions, carteOuverts].filter(Boolean)),
+      C.el('div', { class: 'fiche-resume' }, ...[chiffre, blocStats(vivantsSo.length), ecart, ...(client.fusionneDans ? [] : [...actions, carteOuverts])].filter(Boolean)),
       C.el('div', { class: 'fiche-detail' }, ...[onglets, ...ordre.map((k) => panneaux[k]), details].filter(Boolean)),
     ].filter(Boolean));
     choisir(sections[ongletActif] ? ongletActif : 'resume');

@@ -20,18 +20,19 @@ import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
 import { filtrePage, textePageCarte } from './par-page.js';
 import { predicatPage } from '../core/par-page.js';
+import { feter } from './fete.js';
 
 /**
  * Carte résultat d'un sponsor ouvert (lot 22) : état (En cours / N jours restants / Terminé), budget du jour,
  * jours de diffusion, jours à confirmer ; toute la carte mène à l'écran du sponsor. Fiche client et « Ouverts ».
  */
-export function carteSponsorOuvert(x, { today, aConfirmer = 0, titre, sousTitre, id, indexPub = null, page = null }) {
+export function carteSponsorOuvert(x, { today, aConfirmer = 0, titre, sousTitre, id, indexPub = null, page = null, statut = null }) {
   const p = budgetCourant(x, today);
   const finVue = estJour(x.fin) && x.fin < today ? x.fin : today;
   const jours = estJour(x.debut) && estJour(today) && x.debut <= today ? joursEntre(x.debut, finVue) + 1 : 0;
   return carteResultat({
     id, lien: lienSponsorOuvert(x.id), etat: etatSponsorOuvert(x, today), titre,
-    statut: t(`so.statut.${x.statut}`), sousTitre: sousTitre ?? t('so.depuis', { date: formatDate(x.debut) }),
+    statut: statut ?? t(`so.statut.${x.statut}`), sousTitre: sousTitre ?? t('so.depuis', { date: formatDate(x.debut) }),
     // D44 : la colonne « Type » (Ouvert) est remplacée par « Compte pub » ; le type reste dans l'écran du sponsor
     comptePub: indexPub ? textePubSponsor(x, indexPub, libellesComptePub()) : null, campagne: x.campagne || null, page,
     chiffres: [
@@ -171,7 +172,7 @@ export async function afficherConfirmer(conteneur, ctx) {
         return true;
       },
     });
-    if (ok === true) { ctx.toast(t('so.confirme_ok'), 'succes'); await charger(); }
+    if (ok === true) { ctx.toast(t('so.confirme_ok'), 'succes'); feter(ctx, { type: 'tache', cle: `depense:${l.id}` }); await charger(); }
   }
 
   async function confirmer() {
@@ -181,6 +182,7 @@ export async function afficherConfirmer(conteneur, ctx) {
     if (!(await ctx.confirmer(t('so.tout_confirmer_texte', { n: liste.length }), { titre: t('so.vue_confirmer'), ok: t('so.confirmer') }))) return;
     try {
       const r = await sod.confirmerLignes(liste);
+      if (r.confirmees) feter(ctx, { type: 'tache', cle: `depenses:${liste[0].ligneId}:${r.confirmees}` });
       ctx.toast(t('so.confirmes_ok', { n: r.confirmees }), 'succes');
     } catch (e) {
       ctx.toast(C.messageErreur(e), 'erreur');

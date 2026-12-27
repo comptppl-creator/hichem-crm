@@ -20,6 +20,9 @@ export const VIVANTS = VIVANTS_SPONSOR_OUVERT;
 const liste = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
 const estMs = (v) => Number.isSafeInteger(v);
 const tauxOk = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1000;
+// Taux client 0 : réservé à un palier marqué `nous` (compte à nous, jamais facturé) ; sinon le taux est > 0.
+const tauxPalierOk = (p) => tauxOk(p?.tauxVente) || (p?.tauxVente === 0 && p?.nous === true);
+const versDzd = (cents, taux) => (taux === 0 ? 0 : usdCentsVersDzd(cents, taux));
 const budgetOk = (v) => Number.isSafeInteger(v) && v > 0 && v <= MAX_USD_CENTS;
 
 /**
@@ -44,7 +47,7 @@ export function parametres(reglages) {
 export const estVivant = (s) => !!s && VIVANTS.includes(s.statut);
 
 function palierValide(p) {
-  return !!p && estJour(p.du) && budgetOk(p.budgetUsdCents) && tauxOk(p.tauxVente);
+  return !!p && estJour(p.du) && budgetOk(p.budgetUsdCents) && tauxPalierOk(p);
 }
 
 /**
@@ -78,13 +81,16 @@ export function palierAu(sponsor, jour) {
     const p0 = liste(sponsor?.paliers)[0];
     best = palierValide(p0) ? p0 : null;
   }
-  return best ? { du: best.du, budgetUsdCents: best.budgetUsdCents, tauxVente: best.tauxVente } : null;
+  return best ? { du: best.du, budgetUsdCents: best.budgetUsdCents, tauxVente: best.tauxVente, ...(best.nous ? { nous: true } : {}) } : null;
 }
 
 /** Budget « courant » : celui de demain s'il est déjà programmé, sinon celui d'aujourd'hui. */
 export function budgetCourant(sponsor, today) {
   if (!estJour(today)) return null;
-  return palierAu(sponsor, ajouterJours(today, 1)) ?? palierAu(sponsor, today);
+  const demain = ajouterJours(today, 1);
+  // Arrêté : un palier posé après la date de fin ne sera jamais appliqué.
+  const jour = estJour(sponsor?.fin) && sponsor.fin < demain ? sponsor.fin : demain;
+  return palierAu(sponsor, jour) ?? palierAu(sponsor, today);
 }
 
 /** Dernier jour facturable : min(fin ?? hier, hier) ; null si avant le début ou si le sponsor est figé. */
@@ -122,10 +128,10 @@ export function ligneQuotidienne(sponsor, jour, { uid, now } = {}) {
   const brut = liste(sponsor?.paliers);
   const p = palierAu(sponsor, jour);
   if (!p) {
-    const tauxFaux = brut.some((x) => x && !tauxOk(x.tauxVente));
+    const tauxFaux = brut.some((x) => x && !tauxPalierOk(x));
     throw new ErreurMetier(tauxFaux || brut.length === 0 ? 'taux_invalide' : 'montant_invalide', { champ: 'paliers', sponsor: sponsor?.id ?? null });
   }
-  const dzd = usdCentsVersDzd(p.budgetUsdCents, p.tauxVente);
+  const dzd = versDzd(p.budgetUsdCents, p.tauxVente);
   return {
     sponsorId: sponsor.id, clientId: sponsor.clientId, jour,
     estimeUsdCents: p.budgetUsdCents, tauxVente: p.tauxVente, usdCents: p.budgetUsdCents, dzd,
@@ -139,8 +145,8 @@ export function confirmationLigne(ligne, usdCents, { uid, now } = {}) {
   if (!Number.isSafeInteger(usdCents)) throw new ErreurMetier('montant_invalide', { champ: 'usdCents' });
   if (usdCents < 0) throw new ErreurMetier('positif_attendu', { champ: 'usdCents' });
   if (usdCents > MAX_USD_CENTS) throw new ErreurMetier('trop_grand', { champ: 'usdCents' });
-  if (!tauxOk(ligne?.tauxVente)) throw new ErreurMetier('taux_invalide', { champ: 'tauxVente' });
-  const dzd = usdCentsVersDzd(usdCents, ligne.tauxVente);
+  if (!tauxOk(ligne?.tauxVente) && !(ligne?.tauxVente === 0 && ligne?.dzd === 0)) throw new ErreurMetier('taux_invalide', { champ: 'tauxVente' });
+  const dzd = versDzd(usdCents, ligne.tauxVente);
   return {
     patch: { usdCents, dzd, statut: 'confirme', confirmeParUid: uid, confirmeLe: now, updatedAt: now, updatedBy: uid },
     deltaDzd: dzd - entier(ligne.dzd),
@@ -348,4 +354,39 @@ export function regrouperParSponsor(lignes, clientId) {
     m.set(l.sponsorId, x);
   }
   return [...m.entries()].map(([sponsorId, ls]) => ({ sponsorId, ...totauxSponsor(ls) }));
+}
+
+/**
+ * Changement du taux client (DA/$) d'un sponsor ouvert, dirigeant ou équipe. `portee` :
+ *  - 'avenir' : un palier à partir de demain (budget en vigueur) ; aucun jour facturé ne change.
+ *  - 'tout'   : tous les paliers et les lignes des mois ouverts au nouveau taux ; les mois clos gardent l'ancien.
+ * → {lignes: [{id, tauxVente, dzd}], paliers, avantDzd, apresDzd, delta, nbClos, du, ancienTaux, parJourAvant, parJourApres}
+ */
+export function planTaux(sponsor, lignes, { tauxVente, portee, today, depuis = null, verrou = null, uid, now } = {}) {
+  if (!tauxOk(tauxVente) || tauxVente < 100) throw new ErreurMetier('taux_invalide', { champ: 'taux' });
+  if (!estVivant(sponsor) || (portee === 'avenir' && sponsor.statut !== 'actif')) {
+    throw new ErreurMetier('transition_interdite', { champ: 'statut', statut: sponsor?.statut ?? null });
+  }
+  const courant = budgetCourant(sponsor, today);
+  if (!courant) throw new ErreurMetier('taux_invalide', { champ: 'paliers' });
+  const siennes = liste(lignes).filter((l) => l.sponsorId === sponsor.id);
+  const ouverte = (j) => !(estJour(depuis) && j < depuis) && !(estJour(verrou) && j < verrou);
+  const tout = portee === 'tout';
+  const changees = tout
+    ? siennes.filter((l) => ouverte(l.jour) && l.tauxVente !== tauxVente).map((l) => ({ id: l.id, tauxVente, dzd: usdCentsVersDzd(l.usdCents, tauxVente) }))
+    : [];
+  const du = tout ? null : ajouterJours(today, 1);
+  const paliers = tout
+    ? sponsor.paliers.map((p) => ({ ...p, tauxVente }))
+    : [...sponsor.paliers, { du, budgetUsdCents: courant.budgetUsdCents, tauxVente, parUid: uid, le: now }];
+  const identique = tout ? changees.length === 0 && sponsor.paliers.every((p) => p.tauxVente === tauxVente) : courant.tauxVente === tauxVente;
+  if (identique) throw new ErreurMetier('taux_identique', { champ: 'taux' });
+  if (paliers.length > 100) throw new ErreurMetier('trop_grand', { champ: 'paliers' });
+  const avantDzd = siennes.reduce((s, l) => s + entier(l.dzd), 0);
+  const delta = changees.reduce((s, c) => s + c.dzd - entier(siennes.find((l) => l.id === c.id).dzd), 0);
+  return {
+    lignes: changees, paliers, avantDzd, apresDzd: avantDzd + delta, delta, du, ancienTaux: courant.tauxVente,
+    nbClos: tout ? siennes.filter((l) => !ouverte(l.jour)).length : 0,
+    parJourAvant: usdCentsVersDzd(courant.budgetUsdCents, courant.tauxVente), parJourApres: usdCentsVersDzd(courant.budgetUsdCents, tauxVente),
+  };
 }

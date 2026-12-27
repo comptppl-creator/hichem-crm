@@ -33,6 +33,7 @@ import { appliquerFusions } from '../core/fusion-clients.js';
 import {
   modaleSaisie, badgeSolde, libelleTranche, tonTranche, relancerClient, lienFiche, lienRenouveler,
 } from './clients-commun.js';
+import { feter } from './fete.js';
 
 const FILTRES = ['tous', 'dettes', 'studio', 'renouveler', 'ouverts'];
 const TRIS = ['nom', 'solde', 'anciennete'];
@@ -42,6 +43,7 @@ export async function afficher(conteneur, ctx) {
     const m = await import('./clients-offres.js');
     return m.afficher(conteneur, ctx);
   }
+  if (ctx.route?.params?.vue === 'nos-comptes') return (await import('./clients-nos-comptes.js')).afficher(conteneur, ctx);
   if (ctx.route?.params?.vue === 'confirmer') {
     const m = await import('./clients-ouverts.js');
     return m.afficherConfirmer(conteneur, ctx);
@@ -124,6 +126,7 @@ export async function afficher(conteneur, ctx) {
         ...(ctx.estAdmin ? [C.lienBouton({ libelle: t('rent.bouton'), lien: '#/clients?vue=rentables', variante: 'discret', id: 'btn-rentables' }),
           C.lienBouton({ libelle: t('fusion.bouton'), lien: '#/clients?vue=doublons', variante: 'discret', id: 'btn-doublons' })] : []),
         C.lienBouton({ libelle: t('clients.offres'), lien: '#/clients?vue=offres', variante: 'discret', id: 'btn-offres' }),
+        C.lienBouton({ libelle: t('nc.titre'), lien: '#/clients?vue=nos-comptes', variante: 'discret', id: 'btn-nos-comptes' }),
       ],
     });
   }
@@ -170,6 +173,7 @@ export async function afficher(conteneur, ctx) {
     });
     if (ok === true && id) {
       ctx.toast(t('clients.ajoute_ok', { nom: nom.lire() }), 'succes');
+      feter(ctx, { type: 'tache', cle: `client:${id}` });
       ctx.aller(lienFiche(id));
     }
   }
@@ -298,7 +302,7 @@ export async function afficher(conteneur, ctx) {
     const detail = [
       c.fusionneDans ? t('fusion.archive_badge') : (c.archive ? t('clients.archive_badge') : null),
       c.studio ? t('clients.studio') : null,
-      c.telephone || null,
+      c.telephone ? C.isoler(c.telephone) : null,
       c.promesse && c.promesse.date ? t('clients.promesse_court', { montant: C.isoler(formatDzd(entier(c.promesse.montantDzd))), date: C.varsLisibles({ date: c.promesse.date }).date }) : null,
     ].filter(Boolean).join(' · ');
     const l = C.ligneCliquable({

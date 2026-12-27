@@ -50,8 +50,8 @@ function navParties(actif, admin) {
   }));
 }
 
-const optionsPeriode = PERIODES_SUIVI.map((p) => ({ valeur: p, libelle: t(`suivi.periode.${p}`) }));
-const optionsCaisses = CAISSES.map((c) => ({ valeur: c, libelle: libCaisse(c) }));
+const optionsPeriode = () => PERIODES_SUIVI.map((p) => ({ valeur: p, libelle: t(`suivi.periode.${p}`) }));
+const optionsCaisses = () => CAISSES.map((c) => ({ valeur: c, libelle: libCaisse(c) }));
 
 export async function afficher(conteneur, ctx) {
   let actif = true;
@@ -149,8 +149,8 @@ function ecranPaiements(ctx, d, p, codePeriode, changerPeriode) {
 
   const filtres = C.carte({ id: 'paiements-filtres', titre: t('suivi.filtres'), enfants: [
     filtreRecherche({ nom: 'rechercheClient', libelle: t('suivi.recherche_client'), aide: t('suivi.recherche_client_aide'), onChange: (v) => { f.recherche = v; maj(); } }).el,
-    filtreSelect({ nom: 'periode', libelle: t('suivi.periode'), options: optionsPeriode, valeur: codePeriode, toutLibelle: null, onChange: changerPeriode }).el,
-    filtreSelect({ nom: 'caisse', libelle: t('suivi.caisse'), options: optionsCaisses, toutLibelle: t('suivi.toutes'), onChange: (v) => { f.caisse = v; maj(); } }).el,
+    filtreSelect({ nom: 'periode', libelle: t('suivi.periode'), options: optionsPeriode(), valeur: codePeriode, toutLibelle: null, onChange: changerPeriode }).el,
+    filtreSelect({ nom: 'caisse', libelle: t('suivi.caisse'), options: optionsCaisses(), toutLibelle: t('suivi.toutes'), onChange: (v) => { f.caisse = v; maj(); } }).el,
     zoneModes, aideMode,
   ] });
   maj();
@@ -205,7 +205,8 @@ function ecranFrais(ctx, d, p, codePeriode, changerPeriode) {
       C.grosChiffre({ id: 'frais-total', libelle: t('suivi.frais.total'), valeur: formatDzd(r.totalDzd), large: true, ton: 'alerte',
         detail: t('suivi.frais.total_detail', { n: r.n }) }),
     ]));
-    C.vider(zoneCategories).append(r.parCategorie.length === 0 ? null : C.carte({ id: 'frais-par-categorie', titre: t('suivi.frais.categories'),
+    C.vider(zoneCategories);
+    if (r.parCategorie.length) zoneCategories.append(C.carte({ id: 'frais-par-categorie', titre: t('suivi.frais.categories'),
       enfants: r.parCategorie.map((g) => barre({ id: `cat-${g.categorie}`, titre: libCategorie(g.categorie), ton: 'info', pct: g.pct,
         badgeTexte: formatDzd(g.totalDzd), detail: `${t('suivi.frais.part', { pct: g.pct })} · ${t('suivi.frais.total_detail', { n: g.n })}` })) }));
     liste.definir(r.lignes);
@@ -214,9 +215,9 @@ function ecranFrais(ctx, d, p, codePeriode, changerPeriode) {
   const categories = CATEGORIES.filter((c) => admin || !CATEGORIES_PAIE.includes(c)).map((c) => ({ valeur: c, libelle: libCategorie(c) }));
   const filtres = C.carte({ id: 'frais-filtres', titre: t('suivi.filtres'), enfants: [
     filtreRecherche({ nom: 'rechercheFrais', libelle: t('suivi.recherche_frais'), aide: t('suivi.recherche_frais_aide'), onChange: (v) => { f.recherche = v; maj(); } }).el,
-    filtreSelect({ nom: 'periode', libelle: t('suivi.periode'), options: optionsPeriode, valeur: codePeriode, toutLibelle: null, onChange: changerPeriode }).el,
+    filtreSelect({ nom: 'periode', libelle: t('suivi.periode'), options: optionsPeriode(), valeur: codePeriode, toutLibelle: null, onChange: changerPeriode }).el,
     filtreSelect({ nom: 'categorie', libelle: t('suivi.categorie'), options: categories, toutLibelle: t('suivi.toutes'), onChange: (v) => { f.categorie = v; maj(); } }).el,
-    filtreSelect({ nom: 'caisse', libelle: t('suivi.caisse'), options: optionsCaisses, toutLibelle: t('suivi.toutes'), onChange: (v) => { f.caisse = v; maj(); } }).el,
+    filtreSelect({ nom: 'caisse', libelle: t('suivi.caisse'), options: optionsCaisses(), toutLibelle: t('suivi.toutes'), onChange: (v) => { f.caisse = v; maj(); } }).el,
   ] });
   maj();
   return C.el('div', { class: 'pile', id: 'suivi-frais' }, filtres, zoneTotaux, zoneBudgets, zoneCategories,

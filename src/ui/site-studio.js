@@ -13,6 +13,7 @@
 // =============================================================================
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
+import { jourDe } from '../core/dates.js';
 import { formatDzd } from '../core/money.js';
 import { lienWhatsApp } from '../core/text.js';
 import { etatPaiement, erreurVersement, heureDeMinutes } from '../core/studio.js';
@@ -20,6 +21,7 @@ import { lignesPlanning, lignesAnnulees, conflitSite, etatLiaison, autresService
 import { listePaginee } from './pagination.js';
 import { champClient } from './recherche-client.js';
 import { modaleSaisie, groupePaiement, lienFiche } from './clients-commun.js';
+import { feter } from './fete.js';
 
 const TON_ETAT = { non_relie: 'alerte', chargement: 'info', actif: 'bon', refuse: 'danger', erreur: 'danger' };
 
@@ -76,7 +78,14 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
   // Planning et conflits
   // -------------------------------------------------------------------------
   const lignes = () => lignesPlanning(snap().commandes, snap().liaisons, ctx.now());
-  const annulees = () => lignesAnnulees(snap().commandes);
+  const annulees = () => {
+    const masquees = snap().masquees;
+    return lignesAnnulees(snap().commandes).filter((l) => !masquees?.has(l.orderId));
+  };
+  async function supprimerAlerte(orderId) {
+    try { await site.masquerAnnulation(orderId); ctx.toast(t('site.annulee.supprimee'), 'succes'); }
+    catch (e) { ctx.toast(C.messageErreur(e), 'erreur'); }
+  }
   const conflit = (saisie, reglagesStudio) => conflitSite(saisie, lignes(), reglagesStudio);
   const nonVerifie = () => reglages().complete && snap().etat !== 'actif';
 
@@ -91,16 +100,25 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
     return r.expire ? C.badge(t('site.statut.delai'), 'danger') : C.badge(t('site.statut.attente'), 'alerte');
   };
 
+  // Annulée : « à rembourser » jusqu'à ce qu'un compte ait cliqué « Remboursé » dans les Alertes.
+  function texteAcompteAnnule(r) {
+    const f = snap().rembourses.get(r.orderId);
+    if (f && f.mode !== 'sans_ecriture') return t('site.annulee.rembourse_le', { montant: C.isoler(formatDzd(f.montantDzd)), date: formatDate(jourDe(f.le)) });
+    if (f) return t('site.annulee.alerte_fermee');
+    return r.acompteDzd > 0 ? t(r.remboursee ? 'site.annulee.remboursee' : 'site.annulee.a_rembourser', { montant: C.isoler(formatDzd(r.acompteDzd)) }) : null;
+  }
+
   function ligneSite(r) {
     if (r.statut === 'annule') {
       return C.ligneCliquable({
         id: `rdv-${r.id}`,
         titre: `${t('site.etiquette')} · ${formatDate(r.date)} · ${C.isoler(`${r.heure}–${heureDeMinutes(r.fin)}`)} · ${r.clientNom}`,
         detail: [r.type || null, t('site.demande', { code: r.code }),
-          r.acompteDzd > 0 ? t(r.remboursee ? 'site.annulee.remboursee' : 'site.annulee.a_rembourser', { montant: C.isoler(formatDzd(r.acompteDzd)) }) : null].filter(Boolean).join(' · '),
-        ton: r.acompteDzd > 0 && !r.remboursee ? 'danger' : undefined,
+          texteAcompteAnnule(r)].filter(Boolean).join(' · '),
+        ton: r.acompteDzd > 0 && !r.remboursee && !snap().rembourses.has(r.orderId) ? 'danger' : undefined,
         badge: C.badge(t('site.statut_commande.cancelled'), 'neutre'),
         onClick: () => actionsCommande(commande(r.orderId)),
+        action: { libelle: t('site.annulee.supprimer'), onClick: () => supprimerAlerte(r.orderId) },
       });
     }
     return C.ligneCliquable({
@@ -155,7 +173,7 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
         const codeErr = erreurVersement({ prixDzd: c.totalDzd ?? 0, versements: [{ montantDzd: c.acompteDzd + (l?.restesDzd ?? 0) }] }, m);
         return codeErr ? [{ champ: g.montant.nom, code: codeErr, message: codeErr === 'trop_grand' ? t('studio.versement_trop', { montant: formatDzd(reste) }) : undefined }] : [];
       },
-      onValider: async () => { await site.encaisserReste(c.id, g.lire()); },
+      onValider: async () => { await site.encaisserReste(c.id, g.lire()); feter(ctx, { type: 'tache', cle: `encaissement:site:${c.id}:${Date.now()}` }); },
     });
     if (ok === true) { ctx.toast(t('site.reste_ok'), 'succes'); recharger(); }
   }
@@ -180,7 +198,7 @@ export function creerPontUi({ ctx, site, clients = () => [], recharger = () => {
       C.el('p', { class: 'modale-texte', text: `${statutTexte} · ${resume(c)}` }),
       C.el('p', { class: 'modale-texte', id: 'site-modale-paiement', text: c.totalDzd === null ? t('site.modale.devis', { acompte: C.isoler(formatDzd(c.acompteDzd)) })
         : t('site.modale.paiement', { acompte: C.isoler(formatDzd(c.acompteDzd)), prix: C.isoler(formatDzd(c.totalDzd)), reste: C.isoler(formatDzd(reste ?? 0)) }) }),
-      C.el('p', { class: 'modale-texte', id: 'site-modale-etat', text: t(`site.liaison.${e.etat}`) }),
+      C.el('p', { class: 'modale-texte', id: 'site-modale-etat', text: t(e.etat === 'a_jour' && c.totalDzd === null ? 'site.liaison.a_jour_devis' : `site.liaison.${e.etat}`) }),
       ...e.ecarts.map((x) => C.el('p', { class: 'modale-texte texte-erreur', text: t(`site.ecart.${x}`) })),
       c.note ? C.el('p', { class: 'modale-texte', text: c.note }) : null,
       wa ? C.el('a', { class: 'btn btn-secondaire btn-plein', href: wa, attrs: { target: '_blank', rel: 'noopener' } }, C.el('span', { class: 'btn-libelle', text: t('studio.whatsapp') })) : null,

@@ -10,8 +10,8 @@ import { depuisFirestore, traduireErreur, lireAvecRepli } from './outils.js';
 import { lignesEnDette } from '../core/sponsors-ouverts.js';
 import { estErreurMetier } from '../core/erreurs.js';
 import { lecteurFirestore, fluxFirestore, totaux } from './pagination-curseur.js';
-import { comparerRecentsDabord, creerFlux, enchainerFlux, fusionnerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
-import { appliquerFusions, construireAliases, fluxSoldeAvecFusions } from '../core/fusion-clients.js';
+import { comparerRecentsDabord, creerFlux, fusionnerFlux, LOT_PAGE } from '../core/pagination-curseur.js';
+import { appliquerFusions, construireAliases, fluxAncienneteAvecFusions, fluxSoldeAvecFusions } from '../core/fusion-clients.js';
 import { requetesStatsClient, statsClient } from '../core/etat-fin.js';
 import { dernierSponsor } from '../core/saisie-rapide.js';
 
@@ -128,10 +128,10 @@ export function fluxClients({ studio = false, tri = 'nom', archives = false, abs
       absorbes, (id) => repos.clients.get(id).catch(() => null), garder);
   }
   if (tri === 'anciennete') {
-    return enchainerFlux([
+    return fluxAncienneteAvecFusions(
       fluxFirestore('clients', { where: [['detteDepuis', '>', '']], orderBy: [['detteDepuis', 'asc']] }, { filtre: (c) => garder(c) && doit(c) }),
       fluxFirestore('clients', { orderBy: [['nomRecherche', 'asc']] }, { filtre: (c) => garder(c) && !doit(c) }),
-    ]);
+      absorbes, (id) => repos.clients.get(id).catch(() => null), garder);
   }
   if (studio) {
     const where = [['studio', '==', true]];
@@ -270,6 +270,9 @@ export async function chargerDernierSponsor(clientId) {
  * ventes, encaissements et réclamations se lisent par pages avec fluxClient (7 à la fois, curseur).
  * `chargerFicheClient` (tout lire) reste pour les actions explicites : reçu, relevé, formulaires.
  */
+/** La fiche seule (1 lecture) : mise à jour après une saisie sans tout relire. */
+export const chargerClientFiche = (clientId) => repos.clients.get(clientId);
+
 export async function chargerEnteteFiche(clientId) {
   const [client, ouverts, comptesPub] = await Promise.all([repos.clients.get(clientId), chargerLignesOuvertes(clientId), chargerComptesPub()]);
   return { client, comptesPub, ...ouverts };
@@ -317,11 +320,16 @@ export async function statsClientServeur(clientId, sourcesIds = []) {
   }
   const q = requetesStatsClient(clientId);
   const lire = (r) => totaux(r.collection, r.where, { sommes: r.sommes });
-  const [operations, realises, reclamations] = await Promise.all([
+  const [operations, realises, prolongations, inverses, reclamations] = await Promise.all([
     lire(q.operations), lire(q.realises),
+    // Prolongations : reconnues à leur identifiant « pro_… » (égalité + plage d'identifiants : aucun index composé).
+    S.getAggregateFromServer(S.query(S.collection(db, 'operations'), S.where('clientId', '==', clientId),
+      S.where(S.documentId(), '>=', 'pro_'), S.where(S.documentId(), '<', 'pro`')), { n: S.count() }).then((r) => ({ n: r.data().n })),
+    S.getDocs(S.query(S.collection(db, 'ventes'), S.where('clientId', '==', clientId), S.where('inverseCol', '==', 'operations')))
+      .then((r) => r.docs.map((d) => d.data()), (e) => { if (e?.code === 'permission-denied') return []; throw traduireErreur(e); }),
     lire(q.reclamations).catch((e) => { if (estErreurMetier(e) && e.code === 'refuse') return { n: 0 }; throw e; }),
   ]);
-  return statsClient({ operations, realises, reclamations });
+  return statsClient({ operations, realises, reclamations, prolongations, inverses });
 }
 
 /** Total encaissé d'un client sur une période (`sum(montantDzd)`, index (clientId, date)). */
