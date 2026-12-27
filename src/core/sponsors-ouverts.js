@@ -20,6 +20,9 @@ export const VIVANTS = VIVANTS_SPONSOR_OUVERT;
 const liste = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
 const estMs = (v) => Number.isSafeInteger(v);
 const tauxOk = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1000;
+// Taux client 0 : réservé à un palier marqué `nous` (compte à nous, jamais facturé) ; sinon le taux est > 0.
+const tauxPalierOk = (p) => tauxOk(p?.tauxVente) || (p?.tauxVente === 0 && p?.nous === true);
+const versDzd = (cents, taux) => (taux === 0 ? 0 : usdCentsVersDzd(cents, taux));
 const budgetOk = (v) => Number.isSafeInteger(v) && v > 0 && v <= MAX_USD_CENTS;
 
 /**
@@ -44,7 +47,7 @@ export function parametres(reglages) {
 export const estVivant = (s) => !!s && VIVANTS.includes(s.statut);
 
 function palierValide(p) {
-  return !!p && estJour(p.du) && budgetOk(p.budgetUsdCents) && tauxOk(p.tauxVente);
+  return !!p && estJour(p.du) && budgetOk(p.budgetUsdCents) && tauxPalierOk(p);
 }
 
 /**
@@ -78,7 +81,7 @@ export function palierAu(sponsor, jour) {
     const p0 = liste(sponsor?.paliers)[0];
     best = palierValide(p0) ? p0 : null;
   }
-  return best ? { du: best.du, budgetUsdCents: best.budgetUsdCents, tauxVente: best.tauxVente } : null;
+  return best ? { du: best.du, budgetUsdCents: best.budgetUsdCents, tauxVente: best.tauxVente, ...(best.nous ? { nous: true } : {}) } : null;
 }
 
 /** Budget « courant » : celui de demain s'il est déjà programmé, sinon celui d'aujourd'hui. */
@@ -125,10 +128,10 @@ export function ligneQuotidienne(sponsor, jour, { uid, now } = {}) {
   const brut = liste(sponsor?.paliers);
   const p = palierAu(sponsor, jour);
   if (!p) {
-    const tauxFaux = brut.some((x) => x && !tauxOk(x.tauxVente));
+    const tauxFaux = brut.some((x) => x && !tauxPalierOk(x));
     throw new ErreurMetier(tauxFaux || brut.length === 0 ? 'taux_invalide' : 'montant_invalide', { champ: 'paliers', sponsor: sponsor?.id ?? null });
   }
-  const dzd = usdCentsVersDzd(p.budgetUsdCents, p.tauxVente);
+  const dzd = versDzd(p.budgetUsdCents, p.tauxVente);
   return {
     sponsorId: sponsor.id, clientId: sponsor.clientId, jour,
     estimeUsdCents: p.budgetUsdCents, tauxVente: p.tauxVente, usdCents: p.budgetUsdCents, dzd,
@@ -142,8 +145,8 @@ export function confirmationLigne(ligne, usdCents, { uid, now } = {}) {
   if (!Number.isSafeInteger(usdCents)) throw new ErreurMetier('montant_invalide', { champ: 'usdCents' });
   if (usdCents < 0) throw new ErreurMetier('positif_attendu', { champ: 'usdCents' });
   if (usdCents > MAX_USD_CENTS) throw new ErreurMetier('trop_grand', { champ: 'usdCents' });
-  if (!tauxOk(ligne?.tauxVente)) throw new ErreurMetier('taux_invalide', { champ: 'tauxVente' });
-  const dzd = usdCentsVersDzd(usdCents, ligne.tauxVente);
+  if (!tauxOk(ligne?.tauxVente) && !(ligne?.tauxVente === 0 && ligne?.dzd === 0)) throw new ErreurMetier('taux_invalide', { champ: 'tauxVente' });
+  const dzd = versDzd(usdCents, ligne.tauxVente);
   return {
     patch: { usdCents, dzd, statut: 'confirme', confirmeParUid: uid, confirmeLe: now, updatedAt: now, updatedBy: uid },
     deltaDzd: dzd - entier(ligne.dzd),

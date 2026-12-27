@@ -65,14 +65,16 @@ export async function creerSponsorOuvert(saisie) {
     if (client.archive === true) throw new ErreurMetier('valeur_inconnue', { champ: 'clientId', raison: 'client_archive' });
     const reglages = await lireReglagesTx(tx);
     const prm = SO.parametres(reglages);
-    exiger(validerSponsorOuvert(s, { today: ctx.today, depuis: depuisDe(reglages), rattrapageMaxJours: prm.rattrapageMaxJours }));
+    const nous = client.compteNous === true;
+    const tauxVente = nous ? 0 : s.tauxVente;              // compte à nous : jamais facturé
+    exiger(validerSponsorOuvert({ ...s, tauxVente }, { today: ctx.today, depuis: depuisDe(reglages), rattrapageMaxJours: prm.rattrapageMaxJours, nous }));
     const pageId = pageDuSponsor(client, s.pageId);          // D45 : ∈ client.pages, obligatoire dès 2 pages, auto s'il n'y en a qu'une
     const tauxAchat = tauxActuel(achats, reglages.tauxAchat);
     tx.set(refSo(id), versFirestore({
       clientId: client.id, clientNom: String(client.nom ?? '').slice(0, 80), plateforme: s.plateforme,
       comptePubId: s.comptePubId || null, executePar: s.executePar, enregistrePar: ctx.uid,
       debut: s.debut, fin: null, statut: 'actif',
-      paliers: [{ du: s.debut, budgetUsdCents: s.budgetUsdCents, tauxVente: s.tauxVente, parUid: ctx.uid, le: ctx.now }],
+      paliers: [{ du: s.debut, budgetUsdCents: s.budgetUsdCents, tauxVente, parUid: ctx.uid, le: ctx.now, ...(nous ? { nous: true } : {}) }],
       tauxAchat, note: typeof s.note === 'string' ? s.note : '',
       ...champCampagne(s.campagne),      // D44 : facultatif (absent si vide)
       ...champPageId(pageId),            // D45 : page du client, facultative en base (absente si vide)
@@ -80,7 +82,7 @@ export async function creerSponsorOuvert(saisie) {
       ...metaCreation(ctx.uid, ctx.now),
     }));
     journaliser(tx, 'sponsor_ouvert.creer', 'sponsorsOuverts', id, {
-      client: client.id, budget: s.budgetUsdCents, taux: s.tauxVente,
+      client: client.id, budget: s.budgetUsdCents, taux: tauxVente,
       // Trace (le journal garde 5 valeurs) : taux proposé automatiquement et taux finalement saisi, quand la personne l'a changé.
       ...(Number.isFinite(s.tauxPropose) && s.tauxPropose !== s.tauxVente ? { tauxPropose: s.tauxPropose, tauxModifie: true } : {}),
       debut: s.debut, executePar: s.executePar,
@@ -215,7 +217,7 @@ export async function changerBudget(id, { budgetUsdCents, tauxVente = null, du }
     const paliers = Array.isArray(sp.paliers) ? sp.paliers : [];
     if (paliers.length >= 100) throw new ErreurMetier('trop_grand', { champ: 'paliers' });
     const taux = tauxVente ?? paliers[paliers.length - 1]?.tauxVente;
-    const nouveau = { du: jour, budgetUsdCents, tauxVente: taux, parUid: ctx.uid, le: ctx.now };
+    const nouveau = { du: jour, budgetUsdCents, tauxVente: taux, parUid: ctx.uid, le: ctx.now, ...(taux === 0 ? { nous: true } : {}) };
     tx.update(refSo(id), versFirestore({ paliers: [...paliers, nouveau], ...metaMaj(ctx.uid, ctx.now) }));
     journaliser(tx, 'sponsor_ouvert.budget', 'sponsorsOuverts', id, { du: jour, budget: budgetUsdCents, taux });
   });

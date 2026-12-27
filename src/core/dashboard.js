@@ -111,7 +111,7 @@ export function casADecider({ today, operations, clients, reclamations, services
 
   const marges = [];
   for (const o of ops) {
-    if (o.statut !== 'en_attente') continue;
+    if (o.statut !== 'en_attente' || o.prixDzd === 0) continue;      // 0 DA : nos comptes, pas une marge
     const m = margeParDollar(o.prixDzd, o.budgetUsdCents, o.tauxAchat);
     if (m === null || m >= r.margeMinDzdParUsd) continue;
     marges.push({

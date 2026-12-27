@@ -42,6 +42,8 @@ export function resultatPeriode({ operations = [], ventes = [], depenses = [] } 
   let depensesDzd = 0;
   for (const o of liste(operations)) {
     if (!realiseeDansPeriode(o, du, au)) continue;
+    // Facturé 0 DA (nos propres comptes) : ce n'est pas une vente, son coût est une charge (pub pour nous).
+    if (o.prixDzd === 0) { depensesDzd += coutOperation(o); continue; }
     caDzd += entier(o.prixDzd);
     coutDzd += coutOperation(o);
     nbSponsoring += 1;

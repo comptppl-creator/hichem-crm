@@ -210,12 +210,23 @@ export async function creerClient(saisie) {
       soldeDzd: 0,
       detteDepuis: null,
       creditMaxDzd: champs.creditMaxDzd,
+      ...(s.compteNous === true ? { compteNous: true } : {}),
       promesse: s.promesse ?? null,
       derniereRelance: null,
       ...metaCreation(ctx.uid, ctx.now),
     }));
     journaliser(tx, 'client.creer', 'clients', id, { nom: champs.nom });
     return id;
+  });
+}
+
+/** Marque (ou retire) un « compte à nous » : admin seul, aucun autre champ. */
+export async function marquerCompteNous(id, oui) {
+  const { uid, now } = contexte();
+  return transaction(async (tx) => {
+    await lireClient(tx, id);
+    tx.update(ref('clients', id), versFirestore({ compteNous: oui === true, ...metaMaj(uid, now) }));
+    journaliser(tx, 'client.modifier', 'clients', id, { champs: 'compteNous' });
   });
 }
 
@@ -365,6 +376,8 @@ export async function enregistrerOperation(saisie, { paiement = null } = {}) {
 
     const { id: _i, paiement: _p, pageFacultative, ...base } = saisie ?? {};
     const pageId = pageDuSponsor(client, base.pageId, { facultatif: pageFacultative === true });      // D45
+    // Compte à nous : sponsorisé comme un client, mais rien n'est facturé ni encaissé.
+    if (client.compteNous === true) { base.prixDzd = 0; paiement = null; }
     const entree = { ...base, pageId, clientNom: base.clientNom ?? client.nom, paiement: paiement ?? undefined };
     exiger(validerOperation(entree, { today: ctx.today, now: ctx.now, depuis }));
     const op = nouvelleOperation(entree, { uid: ctx.uid, now: ctx.now, today: ctx.today });
@@ -789,6 +802,16 @@ export async function enregistrerDepense(saisie) {
     journaliser(tx, 'depense.creer', 'depenses', id, { categorie: d.categorie, montant: d.montantDzd, caisse: d.caisse });
     return id;
   });
+}
+
+/** « Nos comptes à sponsoriser » : nos fiches, leurs sponsorings, les ventes et les clients (pour le retour sur investissement). */
+export async function chargerNosComptes({ admin = false, depuis } = {}) {
+  const clients = await repos.clients.list();
+  const [operations, ventes] = await Promise.all([
+    repos.operations.list({ where: [['jourExecution', '>=', depuis]] }),
+    admin ? repos.ventes.list({ where: [['date', '>=', depuis]] }) : [],
+  ]);
+  return { clients, operations, ventes };
 }
 
 export async function supprimerDepense(id) {
