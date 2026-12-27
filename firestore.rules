@@ -291,7 +291,8 @@ service cloud.firestore {
           // Lot 23 : noms des campagnes du client sur la plateforme (facultatif, ≤ 10 noms de 1 à 80 caractères)
           && (!d.keys().hasAny(['aliasCampagnes']) || aliasCampagnesValides(d.aliasCampagnes))
           && clientExtrasValides(d)
-          && d.keys().hasOnly(['nom', 'nomRecherche', 'telephone', 'telKey', 'instagram', 'notes', 'studio', 'archive', 'soldeOuvertureDzd',
+          && d.get('compteNous', false) is bool
+          && d.keys().hasOnly(['compteNous', 'nom', 'nomRecherche', 'telephone', 'telKey', 'instagram', 'notes', 'studio', 'archive', 'soldeOuvertureDzd',
                                'soldeDzd', 'detteDepuis', 'creditMaxDzd', 'promesse', 'derniereRelance', 'aliasCampagnes', 'pages', 'pixel',
                                'siteWeb', 'plateformesVoulues', 'ciblageAttendu', 'fusionneDans', 'fusionneLe',
                                'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'ancien']);
@@ -302,7 +303,7 @@ service cloud.firestore {
       // de règles sur 1000) mais par modification, sur le chemin léger ci-dessous.
       allow create: if estEquipe() && sourceValide() && clientValide(nouv()) && metaCreationSelonSource()
                     && !nouv().keys().hasAny(['pages', 'fusionneDans', 'fusionneLe', 'ciblageAttendu'])
-                    && (estAdmin() || (nouv().soldeOuvertureDzd == 0 && nouv().soldeDzd == 0));
+                    && (estAdmin() || (nouv().soldeOuvertureDzd == 0 && nouv().soldeDzd == 0 && !nouv().keys().hasAny(['compteNous'])));
       // Chemin léger « fiche client » (D38) : modification des SEULS champs pages / pixel / siteWeb / plateformesVoulues (le
       // document stocké est valide par construction : on ne revalide que ce qui change) — 20 entrées tiennent dans le budget.
       allow update: if estEquipe() && changes().hasOnly(['pages', 'pixel', 'siteWeb', 'plateformesVoulues', 'ciblageAttendu', 'updatedAt', 'updatedBy'])
@@ -321,6 +322,8 @@ service cloud.firestore {
       // D59 : l'alias de fusion ne se pose JAMAIS par ce chemin (admin : chemin léger ci-dessus).
       allow update: if estEquipe() && metaMaj() && clientChampsValides(changes(), nouv())
                     && (estAdmin() || inchanges(['soldeOuvertureDzd']));
+      // « Compte à nous » (sponsorisé comme un client, jamais facturé) : l'admin seul le marque.
+      allow update: if estAdmin() && changes().hasOnly(['compteNous', 'updatedAt', 'updatedBy']) && metaMaj() && nouv().compteNous is bool;
       allow delete: if estAdmin();
     }
 
@@ -1050,10 +1053,11 @@ service cloud.firestore {
               'source', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
     }
     function CHAMPS_PALIER() { return ['du', 'budgetUsdCents', 'tauxVente', 'parUid', 'le']; }
-    function palierValide(p) {
-      return p is map && p.keys().hasAll(CHAMPS_PALIER()) && p.keys().hasOnly(CHAMPS_PALIER())
+    function estCompteNous(clientId) { return get(/databases/$(database)/documents/clients/$(clientId)).data.get('compteNous', false) == true; }
+    function palierValide(p, clientId) {
+      return p is map && p.keys().hasAll(CHAMPS_PALIER()) && p.keys().hasOnly(CHAMPS_PALIER().concat(['nous']))
           && estJour(p.du) && entierStrict(p.budgetUsdCents) && p.budgetUsdCents <= 100000000
-          && taux(p.tauxVente) && p.tauxVente >= 100
+          && ((taux(p.tauxVente) && p.tauxVente >= 100) || (p.tauxVente == 0 && p.get('nous', false) == true && estCompteNous(clientId)))
           && p.parUid == request.auth.uid && ms(p.le);
     }
     function soValide(d) {
@@ -1078,7 +1082,7 @@ service cloud.firestore {
       let n = a.paliers.size();
       return d.paliers == a.paliers
           || (d.paliers.size() == n + 1 && d.paliers[0:n] == a.paliers
-              && palierValide(d.paliers[n]) && pasAvantAujourdhui(d.paliers[n].du)
+              && palierValide(d.paliers[n], a.clientId) && pasAvantAujourdhui(d.paliers[n].du)
               && d.paliers[n].du >= d.debut);
     }
     function soMaj(id, d, a, admin) {
@@ -1115,7 +1119,7 @@ service cloud.firestore {
                     && nouv().arreteLe == null && nouv().arreteJour == null && nouv().arreteParUid == null
                     && nouv().recapOperationId == null && nouv().recap == null
                     && nouv().clotureLe == null && nouv().clotureParUid == null
-                    && nouv().paliers.size() == 1 && palierValide(nouv().paliers[0])
+                    && nouv().paliers.size() == 1 && palierValide(nouv().paliers[0], nouv().clientId)
                     && nouv().paliers[0].du == nouv().debut
                     && jourCommence(nouv().debut) && nouv().debut >= depuis()
                     && exists(cheminClient(nouv().clientId));
@@ -1165,7 +1169,8 @@ service cloud.firestore {
     // dzd = usdCents × taux / 100 arrondi (tolérance d'un demi-dinar : les règles calculent en flottants).
     function dzdCoherent(d) {
       return entierPos(d.dzd) && d.usdCents is int && d.usdCents >= 0 && d.usdCents <= 100000000
-          && taux(d.tauxVente) && math.abs(d.dzd * 100 - d.usdCents * d.tauxVente) <= 50.5;
+          && ((taux(d.tauxVente) && math.abs(d.dzd * 100 - d.usdCents * d.tauxVente) <= 50.5)
+              || (d.tauxVente == 0 && d.dzd == 0 && estCompteNous(d.clientId)));
     }
     function soAccepteLigne(s, l) {
       return s.statut in ['actif', 'arrete'] && s.clientId == l.clientId

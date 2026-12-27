@@ -277,7 +277,7 @@ export function validerTransition(op, vers, params) {
 // ---------- sponsor ouvert (§7.21, D20) ----------
 
 /** Création d'un sponsor ouvert. Le client archivé est refusé par la couche data (valeur_inconnue : désarchiver d'abord). */
-export function validerSponsorOuvert(s, { today = null, depuis = null, rattrapageMaxJours = 60 } = {}) {
+export function validerSponsorOuvert(s, { today = null, depuis = null, rattrapageMaxJours = 60, nous = false } = {}) {
   s = obj(s);
   const c = creer();
   if (vide(s.clientId)) c.err('clientId', 'requis');
@@ -285,7 +285,7 @@ export function validerSponsorOuvert(s, { today = null, depuis = null, rattrapag
   if (vide(s.executePar)) c.err('executePar', 'executant_requis');
   else if (!EXECUTANTS.includes(s.executePar)) c.err('executePar', 'valeur_inconnue');
   montant(c, 'budgetUsdCents', s.budgetUsdCents, { min: 1, max: MAX_USD_CENTS });
-  taux(c, 'tauxVente', s.tauxVente);
+  if (!(nous && s.tauxVente === 0)) taux(c, 'tauxVente', s.tauxVente);
   if (vide(s.debut)) c.err('debut', 'requis');
   else if (!estJour(s.debut)) c.err('debut', 'date_invalide');
   else if (estJour(today) && s.debut > today) c.err('debut', 'date_future');

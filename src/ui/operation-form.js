@@ -255,10 +255,22 @@ export async function afficher(conteneur, ctx) {
   }
 
   client.input.addEventListener('change', () => phraseEcrits.delete('client'));
+  // Compte à nous : jamais facturé — pas de prix à saisir.
+  const majCompteNous = () => {
+    const c = clientDe(client.lire());
+    const nous = c?.compteNous === true;
+    prix.el.hidden = nous;
+    offre.el.hidden = nous;
+    mode.el.hidden = nous;
+    if (!nous) return;
+    prix.ecrire('0'); mode.ecrire('aucun'); offre.ecrire('perso');
+    libelle.ecrire(c.nom); libelle.el.hidden = true;
+  };
+  client.input.addEventListener('change', majCompteNous);
   client.input.addEventListener('change', () => page.maj(clientDe(client.lire())));
   client.input.addEventListener('change', reprendreSurClient);
   client.input.addEventListener('change', () => ciblage.maj(clientDe(client.lire())));
-  if (client.lire()) reprendreSurClient();
+  if (client.lire()) { reprendreSurClient().then(majCompteNous); majCompteNous(); }
 
   // -- Saisie rapide par phrase (lot 30, D32) : pré-remplit, n'enregistre jamais, ne touche pas à ce que l'employé a saisi ----
   async function appliquerPhrase(v) {
@@ -365,7 +377,7 @@ export async function afficher(conteneur, ctx) {
       const s = saisie(v, fiche.client.nom);
       const avert = avertissementsOperation(s, { operations: fiche.operations, client: fiche.client, reglages: ctx.reglages, now: ctx.now() });
       if (controleTaux(s.tauxAchat) === 'inhabituel') avert.push({ code: 'taux_inhabituel', vars: { taux: s.tauxAchat } });
-      if (avert.length && !(await confirmerAvertissements(textesAvertissements(avert), s))) return;
+      if (avert.length && clientDe(s.clientId)?.compteNous !== true && !(await confirmerAvertissements(textesAvertissements(avert), s))) return;
       const { paiement, lanceMaintenant, ...op } = s;
       const id = await metier.enregistrerOperation({ ...op, lanceMaintenant: !!prolonge }, { paiement: paiement ?? null });
       ctx.toast(t(prolonge ? 'prolonger.ok' : 'sponso.ok', { client: fiche.client.nom }), 'succes');

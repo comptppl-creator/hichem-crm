@@ -217,6 +217,7 @@ export function convertir(base, { now, uid, reglagesAnciens = null, depuis: depu
         creditMaxDzd: credit > 0 && credit <= MAX_DZD ? credit : null,
         promesse: promiseDate ? { date: promiseDate, montantDzd: borne(arrondi(nombre(cm.promiseAmount)), 0, MAX_DZD) } : null,
         derniereRelance: relance,
+        ...(c.ownAccount === true ? { compteNous: true } : {}),
         ...meta(c, null),
       };
       if (ajouter('clients', doc, 'clients', c.id)) {

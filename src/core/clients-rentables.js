@@ -96,7 +96,8 @@ export function classementClients({ operations = [], ventes = [], lignes = [], c
       if (c && c.id && !acc.has(c.id)) rows.push(ligneClient(c.id, c.nom ?? c.id, 0, 0, 0, seuil));
     }
   }
-  return rows.sort((a, b) => (b.nb > 0) - (a.nb > 0) || b.margeDzd - a.margeDzd || parNom(a, b));
+  const nous = new Set(liste(clients).filter((c) => c?.compteNous === true).map((c) => c.id));   // nos comptes : pas des clients
+  return rows.filter((r) => !nous.has(r.clientId)).sort((a, b) => (b.nb > 0) - (a.nb > 0) || b.margeDzd - a.margeDzd || parNom(a, b));
 }
 
 /** Tri / filtres d'affichage (ne modifie pas la liste d'origine). tri : 'benefice' (défaut) | 'ca' | 'marge'. */
@@ -145,7 +146,7 @@ export function ventesMargeFaible({ operations = [], lignes = [], clients = [], 
     })),
   ];
   return toutes
-    .filter((v) => v.coutDzd > 0 && estFaible(v.caDzd - v.coutDzd, v.caDzd, seuil))
+    .filter((v) => v.coutDzd > 0 && !liste(clients).some((c) => c?.id === v.clientId && c.compteNous === true) && estFaible(v.caDzd - v.coutDzd, v.caDzd, seuil))
     .map((v) => {
       const margeDzd = v.caDzd - v.coutDzd;
       return { ...v, nom: v.clientId ? (noms.get(v.clientId) ?? null) : null, margeDzd, pct: pct1(margeDzd, v.caDzd), perte: margeDzd < 0 };
