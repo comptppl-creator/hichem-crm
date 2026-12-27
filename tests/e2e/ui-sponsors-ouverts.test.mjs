@@ -251,7 +251,14 @@ describe('Sponsor ouvert (navigateur + émulateurs)', { skip: SAUTER, timeout: 6
     await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
     await page.locator('dialog.modale').waitFor({ state: 'detached' });
     assert.equal((await adminGet(`sponsorsOuverts/${id}`)).paliers.length, n + 1);
-    assert.equal(await page.locator('#btn-so-taux').count(), 0, 'le taux reste au dirigeant');
+    // Décision du 27/12 : l'équipe change aussi le taux
+    await page.locator('#btn-so-taux').click();
+    await dlg(page).locator('input[name="taux"]').fill('320');
+    await dlg(page).locator('#so-taux-apercu').getByText('Variation du reste dû').waitFor();
+    await dlg(page).getByRole('button', { name: 'Enregistrer' }).click();
+    await page.locator('dialog.modale').waitFor({ state: 'detached' });
+    const lignes = (await adminList('lignesSponsorOuvert')).filter((l) => l.sponsorId === id);
+    assert.ok(lignes.every((l) => l.tauxVente === 320));
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

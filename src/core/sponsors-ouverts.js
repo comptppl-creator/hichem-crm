@@ -354,7 +354,7 @@ export function regrouperParSponsor(lignes, clientId) {
 }
 
 /**
- * Changement du taux client (DA/$) d'un sponsor ouvert, dirigeant. `portee` :
+ * Changement du taux client (DA/$) d'un sponsor ouvert, dirigeant ou équipe. `portee` :
  *  - 'avenir' : un palier à partir de demain (budget en vigueur) ; aucun jour facturé ne change.
  *  - 'tout'   : tous les paliers et les lignes des mois ouverts au nouveau taux ; les mois clos gardent l'ancien.
  * → {lignes: [{id, tauxVente, dzd}], paliers, avantDzd, apresDzd, delta, nbClos, du, ancienTaux, parJourAvant, parJourApres}

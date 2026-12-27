@@ -230,12 +230,11 @@ export async function apercuTaux(id, { tauxVente, portee }) {
 }
 
 /**
- * Change le taux client (dirigeant). `portee` 'avenir' : palier à partir de demain. 'tout' : paliers et lignes des mois
+ * Change le taux client (dirigeant et équipe). `portee` 'avenir' : palier à partir de demain. 'tout' : paliers et lignes des mois
  * ouverts, et la dette du client suit (les encaissements ne bougent pas). Les jours terminés manquants sont facturés avant.
  */
 export async function changerTaux(id, { tauxVente, portee }) {
   const ctx = contexte();
-  if (!ctx.s.estAdmin) throw new ErreurMetier('refuse', { champ: 'taux' });
   await genererLignes({ sponsorId: id });
   const ids = (await joursExistants(id)).map((l) => l.id);
   if (ids.length > 400) throw new ErreurMetier('trop_grand', { champ: 'lignes', n: ids.length }); // une seule transaction

@@ -403,7 +403,7 @@ export default {
   'erreur.taux_identique': "C'est déjà le taux actuel.",
   'so.changer_budget': "Modifier le budget",
   'so.changer_budget_texte': "Nouveau budget quotidien, effectif le {date}. Les jours déjà ajoutés ne changent pas.",
-  'so.taux_admin_aide': "Changer le taux : responsable seulement.",
+  'so.taux_admin_aide': "Le nouveau taux vaut à partir de demain.",
   'so.budget_ok': "Budget modifié à partir de demain",
   'so.arreter': "Arrêter le sponsor",
   'so.dernier_jour': "Date de fin (dernier jour facturé)",

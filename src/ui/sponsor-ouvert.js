@@ -293,7 +293,7 @@ export async function afficher(conteneur, ctx) {
     const actions = [];
     if (sp.statut === 'actif') {
       actions.push(C.bouton({ libelle: t('so.changer_budget'), variante: 'secondaire', plein: true, id: 'btn-so-budget', onClick: changerBudget }));
-      if (ctx.estAdmin) actions.push(C.bouton({ libelle: t('so.changer_taux'), variante: 'secondaire', plein: true, id: 'btn-so-taux', onClick: changerTaux }));
+      actions.push(C.bouton({ libelle: t('so.changer_taux'), variante: 'secondaire', plein: true, id: 'btn-so-taux', onClick: changerTaux }));
       actions.push(C.bouton({ libelle: t('so.arreter'), variante: 'danger', plein: true, id: 'btn-so-arreter', onClick: arreter }));
       if (lignes.length === 0) actions.push(C.bouton({ libelle: t('so.annuler'), variante: 'discret', plein: true, id: 'btn-so-annuler', onClick: annuler }));
     } else if (sp.statut === 'arrete') {

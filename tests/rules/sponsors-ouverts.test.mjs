@@ -126,11 +126,11 @@ test('paliers refusés : antidaté, ancien palier réécrit, deux d\'un coup, re
   await ko(modifier(U.douaa, PS(sid), { paliers: [], ...maj(U.douaa) }));
   await ko(modifier(U.douaa, PS(sid), { paliers: [...a, palier(U.ryma, DEMAIN)], ...maj(U.douaa) }));
 });
-test('taux client : changé par l\'équipe refusé, par l\'admin autorisé', async () => {
+test('taux client : changé par l\'équipe comme par l\'admin (décision du 27/12), jamais sous 100', async () => {
   const { sid } = await preparer();
   const a = (await lireSansRegles(PS(sid))).paliers;
-  await ko(modifier(U.douaa, PS(sid), { paliers: [...a, palier(U.douaa, DEMAIN, { tauxVente: 370 })], ...maj(U.douaa) }));
-  await ok(modifier(U.admin, PS(sid), { paliers: [...a, palier(U.admin, DEMAIN, { tauxVente: 370 })], ...maj(U.admin) }));
+  await ko(modifier(U.douaa, PS(sid), { paliers: [...a, palier(U.douaa, DEMAIN, { tauxVente: 50 })], ...maj(U.douaa) }));
+  await ok(modifier(U.douaa, PS(sid), { paliers: [...a, palier(U.douaa, DEMAIN, { tauxVente: 370 })], ...maj(U.douaa) }));
 });
 test('champs immuables : client, début, taux d\'achat, exécutant, plateforme, enregistrePar', async () => {
   const { sid } = await preparer();

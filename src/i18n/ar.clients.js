@@ -389,7 +389,7 @@ export default {
   'erreur.taux_identique': "هذا هو السعر الحالي.",
   'so.changer_budget': "تعديل الميزانية",
   'so.changer_budget_texte': "ميزانية يومية جديدة، سارية يوم {date}. الأيام المضافة سابقا لا تتغير.",
-  'so.taux_admin_aide': "تغيير السعر: للمسؤول فقط.",
+  'so.taux_admin_aide': "السعر الجديد يسري ابتداء من الغد.",
   'so.budget_ok': "تغيّرت الميزانية ابتداء من الغد",
   'so.arreter': "إيقاف السبونسور",
   'so.dernier_jour': "تاريخ النهاية (آخر يوم مفوتر)",

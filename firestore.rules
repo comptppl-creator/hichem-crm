@@ -1081,11 +1081,6 @@ service cloud.firestore {
               && palierValide(d.paliers[n]) && pasAvantAujourdhui(d.paliers[n].du)
               && d.paliers[n].du >= d.debut);
     }
-    // Le taux client (DA/$) ne change que par l'admin.
-    function tauxInchange(d, a) {
-      return d.paliers == a.paliers
-          || d.paliers[d.paliers.size() - 1].tauxVente == a.paliers[a.paliers.size() - 1].tauxVente;
-    }
     function soMaj(id, d, a, admin) {
       let ch = d.diff(a).affectedKeys();
       let arret = ['statut', 'fin', 'arreteLe', 'arreteJour', 'arreteParUid', 'updatedAt', 'updatedBy'];
@@ -1096,7 +1091,7 @@ service cloud.firestore {
             (d.statut == a.statut
               && ch.hasOnly(['paliers', 'note', 'comptePubId', 'clientNom', 'updatedAt', 'updatedBy'])
               && (d.statut == 'actif' || d.paliers == a.paliers)
-              && paliersAjoutes(d, a) && (admin || tauxInchange(d, a)))
+              && paliersAjoutes(d, a))
             // 2. Arrêt : fin entre le début et aujourd'hui (heure serveur), tracé au nom du compte connecté
             || (a.statut == 'actif' && d.statut == 'arrete' && ch.hasOnly(arret)
                 && estJour(d.fin) && d.fin >= d.debut && jourCommence(d.fin)
@@ -1146,17 +1141,19 @@ service cloud.firestore {
                         && existsAfter(cheminOp(nouv().recapOperationId))
                         && getAfter(cheminOp(nouv().recapOperationId)).data.clientId == nouv().clientId
                         && getAfter(cheminOp(nouv().recapOperationId)).data.prixDzd == nouv().recap.totalDzd));
-      // Taux « pour la globalité » (dirigeant) : paliers réécrits, même nombre, même début et même budget. Chemin léger
+      // Taux « pour la globalité » : paliers réécrits, même nombre, mêmes dates et budgets aux deux bouts. Chemin léger
       // (la règle générale dépasserait la limite d'évaluation).
       allow update: if nouv().statut == anc().statut && nouv().paliers.size() == anc().paliers.size() && changes().hasOnly(['paliers', 'updatedAt', 'updatedBy'])
-                    && estAdmin() && metaMaj() && anc().statut in ['actif', 'arrete'] && nouv().paliers[0].du == anc().paliers[0].du
+                    && estEquipe() && metaMaj() && anc().statut in ['actif', 'arrete'] && nouv().paliers[0].du == anc().paliers[0].du
+                    && nouv().paliers[nouv().paliers.size() - 1].du == anc().paliers[anc().paliers.size() - 1].du
+                    && nouv().paliers[nouv().paliers.size() - 1].budgetUsdCents == anc().paliers[anc().paliers.size() - 1].budgetUsdCents
                     && nouv().paliers[0].budgetUsdCents == anc().paliers[0].budgetUsdCents
                     && taux(nouv().paliers[nouv().paliers.size() - 1].tauxVente);
-      // Ajout d'un palier (budget ; taux au dirigeant seul) : mêmes exigences que la règle générale, sans revalider
+      // Ajout d'un palier (budget, taux : dirigeant et équipe) : mêmes exigences que la règle générale, sans revalider
       // toute la fiche (qui atteint la limite d'évaluation : le bouton « Modifier le budget » était refusé).
       allow update: if nouv().statut == anc().statut && nouv().paliers.size() == anc().paliers.size() + 1 && changes().hasOnly(['paliers', 'updatedAt', 'updatedBy'])
                     && estEquipe() && metaMaj() && anc().statut == 'actif' && nouv().paliers.size() <= 100
-                    && paliersAjoutes(nouv(), anc()) && (estAdmin() || tauxInchange(nouv(), anc()));
+                    && paliersAjoutes(nouv(), anc());
       allow update: if estEquipe() && soValide(nouv()) && metaMaj() && soMaj(id, nouv(), anc(), estAdmin());
       allow delete: if false;
     }
@@ -1204,8 +1201,8 @@ service cloud.firestore {
                     && nouv().statut == 'confirme' && nouv().confirmeParUid == request.auth.uid && ms(nouv().confirmeLe)
                     && dzdCoherent(nouv())
                     && get(cheminSo(anc().sponsorId)).data.statut in ['actif', 'arrete'];
-      // Taux « pour la globalité » : dirigeant, mois ouverts seulement ; les dollars ne bougent pas.
-      allow update: if estAdmin() && metaMaj() && changes().hasOnly(['tauxVente', 'dzd', 'updatedAt', 'updatedBy'])
+      // Taux « pour la globalité » : dirigeant et équipe, mois ouverts seulement ; les dollars ne bougent pas.
+      allow update: if estEquipe() && metaMaj() && changes().hasOnly(['tauxVente', 'dzd', 'updatedAt', 'updatedBy'])
                     && dzdCoherent(nouv()) && nouv().tauxVente >= 100 && moisOuvert(anc().jour) && anc().jour >= depuis()
                     && get(cheminSo(anc().sponsorId)).data.statut in ['actif', 'arrete'];
       allow delete: if false;

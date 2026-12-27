@@ -1,4 +1,4 @@
-// Changement du taux d'un sponsor ouvert « pour la globalité » : dirigeant seul, mois clos intouchables.
+// Changement du taux d'un sponsor ouvert « pour la globalité » : dirigeant et équipe, mois clos intouchables.
 import { test } from 'node:test';
 import { env, U, seed, ok, ko, modifier, NOW, jourDe, meta, nid } from './helpers.mjs';
 
@@ -20,12 +20,12 @@ async function preparer(over = {}) {
   return { sid, l: `lignesSponsorOuvert/${sid}_${J(-1)}` };
 }
 
-test('ligne : le dirigeant change taux et dinars ; l’équipe non ; dinars incohérents refusés', async () => {
+test('ligne : dirigeant et équipe changent taux et dinars ; dinars incohérents et dollars refusés', async () => {
   const { l } = await preparer();
-  await ko(modifier(U.douaa, l, maj(U.douaa, { tauxVente: 300, dzd: 3000 })));
   await ko(modifier(U.admin, l, maj(U.admin, { tauxVente: 300, dzd: 100 })));
   await ko(modifier(U.admin, l, maj(U.admin, { tauxVente: 300, dzd: 3000, usdCents: 900 })));
   await ok(modifier(U.admin, l, maj(U.admin, { tauxVente: 300, dzd: 3000 })));
+  await ok(modifier(U.douaa, l, maj(U.douaa, { tauxVente: 310, dzd: 3100 })));
 });
 
 test('ligne d’un mois clos ou d’un sponsor clôturé : intouchable', async () => {
@@ -37,13 +37,14 @@ test('ligne d’un mois clos ou d’un sponsor clôturé : intouchable', async (
   await seed('settings/general', {});
 });
 
-test('paliers réécrits : dirigeant seul, même nombre, même début et même budget', async () => {
+test('paliers réécrits : dirigeant et équipe, même nombre, mêmes dates et budgets', async () => {
   const { sid } = await preparer({ statut: 'arrete', fin: J(-1), arreteLe: NOW, arreteJour: J(0), arreteParUid: U.douaa });
   const p = `sponsorsOuverts/${sid}`;
-  await ko(modifier(U.douaa, p, maj(U.douaa, { paliers: [palier({ tauxVente: 300 })] })));
+  await ko(modifier(U.douaa, p, maj(U.douaa, { paliers: [palier({ tauxVente: 300, du: J(-4) })] })));
   await ko(modifier(U.admin, p, maj(U.admin, { paliers: [palier({ tauxVente: 300, budgetUsdCents: 1 })] })));
   await ko(modifier(U.admin, p, maj(U.admin, { paliers: [palier({ tauxVente: 300 }), palier()] , note: 'x' })));
   await ok(modifier(U.admin, p, maj(U.admin, { paliers: [palier({ tauxVente: 300 })] })));
+  await ok(modifier(U.douaa, p, maj(U.douaa, { paliers: [palier({ tauxVente: 310 })] })));
 });
 
 test('jours à venir : le dirigeant ajoute un palier au nouveau taux (fiche complète)', async () => {
@@ -52,11 +53,10 @@ test('jours à venir : le dirigeant ajoute un palier au nouveau taux (fiche comp
   await ok(modifier(U.admin, p, maj(U.admin, { paliers: [palier(), palier({ du: J(1), tauxVente: 310, parUid: U.admin })] })));
 });
 
-test('budget par l’équipe : autorisé au même taux, refusé avec un autre taux ou sur un sponsor arrêté', async () => {
+test('équipe : nouveau palier (budget ou taux) autorisé, refusé sur un sponsor arrêté', async () => {
   const nouveau = (over = {}) => palier({ du: J(1), budgetUsdCents: 700, ...over });
   const a = await preparer();
-  await ko(modifier(U.douaa, `sponsorsOuverts/${a.sid}`, maj(U.douaa, { paliers: [palier(), nouveau({ tauxVente: 300 })] })));
-  await ok(modifier(U.douaa, `sponsorsOuverts/${a.sid}`, maj(U.douaa, { paliers: [palier(), nouveau()] })));
+  await ok(modifier(U.douaa, `sponsorsOuverts/${a.sid}`, maj(U.douaa, { paliers: [palier(), nouveau({ tauxVente: 300 })] })));
   const b = await preparer({ statut: 'arrete', fin: J(-1) });
   await ko(modifier(U.douaa, `sponsorsOuverts/${b.sid}`, maj(U.douaa, { paliers: [palier(), nouveau()] })));
 });
