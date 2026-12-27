@@ -352,3 +352,38 @@ export function regrouperParSponsor(lignes, clientId) {
   }
   return [...m.entries()].map(([sponsorId, ls]) => ({ sponsorId, ...totauxSponsor(ls) }));
 }
+
+/**
+ * Changement du taux client (DA/$) d'un sponsor ouvert, dirigeant. `portee` :
+ *  - 'avenir' : un palier à partir de demain (budget en vigueur) ; aucun jour facturé ne change.
+ *  - 'tout'   : tous les paliers et les lignes des mois ouverts au nouveau taux ; les mois clos gardent l'ancien.
+ * → {lignes: [{id, tauxVente, dzd}], paliers, avantDzd, apresDzd, delta, nbClos, du, ancienTaux, parJourAvant, parJourApres}
+ */
+export function planTaux(sponsor, lignes, { tauxVente, portee, today, depuis = null, verrou = null, uid, now } = {}) {
+  if (!tauxOk(tauxVente) || tauxVente < 100) throw new ErreurMetier('taux_invalide', { champ: 'taux' });
+  if (!estVivant(sponsor) || (portee === 'avenir' && sponsor.statut !== 'actif')) {
+    throw new ErreurMetier('transition_interdite', { champ: 'statut', statut: sponsor?.statut ?? null });
+  }
+  const courant = budgetCourant(sponsor, today);
+  if (!courant) throw new ErreurMetier('taux_invalide', { champ: 'paliers' });
+  const siennes = liste(lignes).filter((l) => l.sponsorId === sponsor.id);
+  const ouverte = (j) => !(estJour(depuis) && j < depuis) && !(estJour(verrou) && j < verrou);
+  const tout = portee === 'tout';
+  const changees = tout
+    ? siennes.filter((l) => ouverte(l.jour) && l.tauxVente !== tauxVente).map((l) => ({ id: l.id, tauxVente, dzd: usdCentsVersDzd(l.usdCents, tauxVente) }))
+    : [];
+  const du = tout ? null : ajouterJours(today, 1);
+  const paliers = tout
+    ? sponsor.paliers.map((p) => ({ ...p, tauxVente }))
+    : [...sponsor.paliers, { du, budgetUsdCents: courant.budgetUsdCents, tauxVente, parUid: uid, le: now }];
+  const identique = tout ? changees.length === 0 && sponsor.paliers.every((p) => p.tauxVente === tauxVente) : courant.tauxVente === tauxVente;
+  if (identique) throw new ErreurMetier('taux_identique', { champ: 'taux' });
+  if (paliers.length > 100) throw new ErreurMetier('trop_grand', { champ: 'paliers' });
+  const avantDzd = siennes.reduce((s, l) => s + entier(l.dzd), 0);
+  const delta = changees.reduce((s, c) => s + c.dzd - entier(siennes.find((l) => l.id === c.id).dzd), 0);
+  return {
+    lignes: changees, paliers, avantDzd, apresDzd: avantDzd + delta, delta, du, ancienTaux: courant.tauxVente,
+    nbClos: tout ? siennes.filter((l) => !ouverte(l.jour)).length : 0,
+    parJourAvant: usdCentsVersDzd(courant.budgetUsdCents, courant.tauxVente), parJourApres: usdCentsVersDzd(courant.budgetUsdCents, tauxVente),
+  };
+}

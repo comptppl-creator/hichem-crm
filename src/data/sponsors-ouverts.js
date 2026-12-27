@@ -221,6 +221,42 @@ export async function changerBudget(id, { budgetUsdCents, tauxVente = null, du }
   });
 }
 
+/** Aperçu (rien n'est écrit) du changement de taux : voir core/sponsors-ouverts.planTaux. */
+export async function apercuTaux(id, { tauxVente, portee }) {
+  const ctx = contexte();
+  const reglages = await reglagesCourants();
+  const [sponsor, lignes] = await Promise.all([repos.sponsorsOuverts.get(id), joursExistants(id)]);
+  return SO.planTaux(sponsor, lignes, { tauxVente, portee, today: ctx.today, depuis: depuisDe(reglages), verrou: reglages.verrouCompta ?? null, uid: ctx.uid, now: ctx.now });
+}
+
+/**
+ * Change le taux client (dirigeant). `portee` 'avenir' : palier à partir de demain. 'tout' : paliers et lignes des mois
+ * ouverts, et la dette du client suit (les encaissements ne bougent pas). Les jours terminés manquants sont facturés avant.
+ */
+export async function changerTaux(id, { tauxVente, portee }) {
+  const ctx = contexte();
+  if (!ctx.s.estAdmin) throw new ErreurMetier('refuse', { champ: 'taux' });
+  await genererLignes({ sponsorId: id });
+  const ids = (await joursExistants(id)).map((l) => l.id);
+  if (ids.length > 400) throw new ErreurMetier('trop_grand', { champ: 'lignes', n: ids.length }); // une seule transaction
+  return transaction(async (tx) => {
+    const sp = await lireSponsor(tx, id);
+    const reglages = await lireReglagesTx(tx);
+    const lignes = [];
+    for (const lid of ids) lignes.push(await lireDoc(tx, 'lignesSponsorOuvert', lid));
+    const client = await lireClient(tx, sp.clientId);
+    const plan = SO.planTaux(sp, lignes, { tauxVente, portee, today: ctx.today, depuis: depuisDe(reglages), verrou: reglages.verrouCompta ?? null, uid: ctx.uid, now: ctx.now });
+    for (const l of plan.lignes) tx.update(ref('lignesSponsorOuvert', l.id), { tauxVente: l.tauxVente, dzd: l.dzd, ...metaMaj(ctx.uid, ctx.now) });
+    tx.update(refSo(id), versFirestore({ paliers: plan.paliers, ...metaMaj(ctx.uid, ctx.now) }));
+    if (plan.delta) appliquerSolde(tx, client, plan.delta, ctx);
+    journaliser(tx, 'sponsor_ouvert.taux', 'sponsorsOuverts', id, {
+      client: sp.clientId, portee, ancien: plan.ancienTaux, taux: tauxVente, du: plan.du, n: plan.lignes.length,
+      avantDzd: plan.avantDzd, apresDzd: plan.apresDzd, delta: plan.delta, joursClos: plan.nbClos,
+    });
+    return plan;
+  });
+}
+
 /**
  * Arrête le sponsor : `fin` = dernier jour facturé (≤ aujourd'hui, ≥ début, ≥ dernière ligne existante). Les lignes
  * jusqu'à `fin` seront encore créées si elles manquent ; clôture automatique 7 jours après l'arrêt.

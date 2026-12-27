@@ -1109,18 +1109,6 @@ service cloud.firestore {
             // 4. Annulation (créé par erreur) : aucune ligne (les lignes partent toujours du premier jour)
             || (a.statut == 'actif' && d.statut == 'annule' && ch.hasOnly(['statut', 'updatedAt', 'updatedBy'])
                 && !exists(cheminLigneSo(id + '_' + a.debut)))
-            // 5. Clôture : 7 jours écoulés depuis l'arrêt (heure serveur) ; opération récapitulative créée dans la
-            //    même transaction, même client, prix = total du récapitulatif (ou aucune opération si tout vaut 0).
-            || (admin && a.statut == 'arrete' && d.statut == 'cloture'
-                && ch.hasOnly(['statut', 'recapOperationId', 'recap', 'clotureLe', 'clotureParUid', 'updatedAt', 'updatedBy'])
-                && debutJourMs(a.arreteJour) + 7 * 86400000 <= request.time.toMillis()
-                && d.clotureParUid == request.auth.uid && ms(d.clotureLe)
-                && d.recap is map && entierPos(d.recap.get('totalDzd', -1)) && entierPos(d.recap.get('totalUsdCents', -1))
-                && ((d.recapOperationId == null && d.recap.totalDzd == 0 && d.recap.totalUsdCents == 0)
-                    || (d.recapOperationId == 'ope_' + id
-                        && existsAfter(cheminOp(d.recapOperationId))
-                        && getAfter(cheminOp(d.recapOperationId)).data.clientId == d.clientId
-                        && getAfter(cheminOp(d.recapOperationId)).data.prixDzd == d.recap.totalDzd)))
           );
     }
     match /sponsorsOuverts/{id} {
@@ -1145,6 +1133,30 @@ service cloud.firestore {
       // Lot « ciblage » (D56) — chemin léger « ciblage attendu » : `ciblageAttendu` seul, tous états.
       allow update: if changes().hasOnly(['ciblageAttendu', 'updatedAt', 'updatedBy']) && estEquipe() && metaMaj()
                     && (nouv().ciblageAttendu == null || ciblageValide(nouv().ciblageAttendu));
+      // Clôture : 7 jours écoulés depuis l'arrêt (heure serveur) ; opération récapitulative créée dans la même transaction,
+      // même client, prix = total du récapitulatif (ou aucune opération si tout vaut 0). Règle à part : avec la
+      // revalidation de toute la fiche, la limite d'évaluation est atteinte.
+      allow update: if nouv().statut == 'cloture' && estAdmin() && metaMaj() && anc().statut == 'arrete'
+                    && changes().hasOnly(['statut', 'recapOperationId', 'recap', 'clotureLe', 'clotureParUid', 'updatedAt', 'updatedBy'])
+                && debutJourMs(anc().arreteJour) + 7 * 86400000 <= request.time.toMillis()
+                && nouv().clotureParUid == request.auth.uid && ms(nouv().clotureLe)
+                && nouv().recap is map && entierPos(nouv().recap.get('totalDzd', -1)) && entierPos(nouv().recap.get('totalUsdCents', -1))
+                && ((nouv().recapOperationId == null && nouv().recap.totalDzd == 0 && nouv().recap.totalUsdCents == 0)
+                    || (nouv().recapOperationId == 'ope_' + id
+                        && existsAfter(cheminOp(nouv().recapOperationId))
+                        && getAfter(cheminOp(nouv().recapOperationId)).data.clientId == nouv().clientId
+                        && getAfter(cheminOp(nouv().recapOperationId)).data.prixDzd == nouv().recap.totalDzd));
+      // Taux « pour la globalité » (dirigeant) : paliers réécrits, même nombre, même début et même budget. Chemin léger
+      // (la règle générale dépasserait la limite d'évaluation).
+      allow update: if nouv().statut == anc().statut && nouv().paliers.size() == anc().paliers.size() && changes().hasOnly(['paliers', 'updatedAt', 'updatedBy'])
+                    && estAdmin() && metaMaj() && anc().statut in ['actif', 'arrete'] && nouv().paliers[0].du == anc().paliers[0].du
+                    && nouv().paliers[0].budgetUsdCents == anc().paliers[0].budgetUsdCents
+                    && taux(nouv().paliers[nouv().paliers.size() - 1].tauxVente);
+      // Ajout d'un palier (budget ; taux au dirigeant seul) : mêmes exigences que la règle générale, sans revalider
+      // toute la fiche (qui atteint la limite d'évaluation : le bouton « Modifier le budget » était refusé).
+      allow update: if nouv().statut == anc().statut && nouv().paliers.size() == anc().paliers.size() + 1 && changes().hasOnly(['paliers', 'updatedAt', 'updatedBy'])
+                    && estEquipe() && metaMaj() && anc().statut == 'actif' && nouv().paliers.size() <= 100
+                    && paliersAjoutes(nouv(), anc()) && (estAdmin() || tauxInchange(nouv(), anc()));
       allow update: if estEquipe() && soValide(nouv()) && metaMaj() && soMaj(id, nouv(), anc(), estAdmin());
       allow delete: if false;
     }
@@ -1191,6 +1203,10 @@ service cloud.firestore {
                     && changes().hasOnly(['usdCents', 'dzd', 'statut', 'confirmeParUid', 'confirmeLe', 'updatedAt', 'updatedBy'])
                     && nouv().statut == 'confirme' && nouv().confirmeParUid == request.auth.uid && ms(nouv().confirmeLe)
                     && dzdCoherent(nouv())
+                    && get(cheminSo(anc().sponsorId)).data.statut in ['actif', 'arrete'];
+      // Taux « pour la globalité » : dirigeant, mois ouverts seulement ; les dollars ne bougent pas.
+      allow update: if estAdmin() && metaMaj() && changes().hasOnly(['tauxVente', 'dzd', 'updatedAt', 'updatedBy'])
+                    && dzdCoherent(nouv()) && nouv().tauxVente >= 100 && moisOuvert(anc().jour) && anc().jour >= depuis()
                     && get(cheminSo(anc().sponsorId)).data.statut in ['actif', 'arrete'];
       allow delete: if false;
     }

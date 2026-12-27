@@ -121,6 +121,42 @@ export async function afficher(conteneur, ctx) {
     if (ok === true) await apres(t('so.budget_ok'));
   }
 
+  async function changerTaux() {
+    const sp = d.sponsor;
+    const courant = budgetCourant(sp, ctx.today());
+    const taux = C.champ({ nom: 'taux', libelle: t('so.taux_nouveau'), requis: true, inputmode: 'decimal', valeur: formatTaux(courant?.tauxVente ?? null) });
+    const portee = C.champ({ nom: 'portee', libelle: t('so.taux_portee'), type: 'select', requis: true, valeur: 'tout',
+      options: (sp.statut === 'actif' ? ['tout', 'avenir'] : ['tout']).map((v) => ({ valeur: v, libelle: t(`so.portee_${v}`) })) });
+    const zone = C.el('div', { class: 'modale-texte', id: 'so-taux-apercu' });
+    try { await sod.genererLignes({ sponsorId: sp.id }); } catch (e) { erreur(e); return; }
+    let tour = 0;
+    const apercu = async () => {
+      const moi = ++tour;
+      const tauxVente = saisieTaux(taux.lire());
+      let lignes = [];
+      try {
+        if (tauxVente) {
+          const p = await sod.apercuTaux(sp.id, { tauxVente, portee: portee.lire() });
+          lignes = portee.lire() === 'tout'
+            ? [t('so.tx_total', { avant: formatDzd(p.avantDzd), apres: formatDzd(p.apresDzd) }), t('so.tx_dette', { delta: formatDzd(p.delta) }),
+              p.nbClos ? t('so.tx_clos', { n: p.nbClos }) : null]
+            : [t('so.tx_jour', { avant: formatDzd(p.parJourAvant), apres: formatDzd(p.parJourApres) }), t('so.tx_avenir', { date: formatDate(p.du) })];
+        }
+      } catch { lignes = []; }
+      if (moi === tour) C.vider(zone).append(...lignes.filter(Boolean).map((x) => C.el('p', { text: x })));
+    };
+    taux.input.addEventListener('input', apercu);
+    portee.input.addEventListener('change', apercu);
+    const lire = (v) => ({ tauxVente: saisieTaux(v.taux), portee: v.portee });
+    const ok = await modaleSaisie({
+      titre: t('so.changer_taux'), champs: [taux, portee], ok: t('bouton.enregistrer'),
+      contenu: [C.el('p', { class: 'modale-texte', text: t('so.changer_taux_texte') }), zone],
+      valider: (v) => (lire(v).tauxVente ? [] : [{ champ: 'taux', code: 'taux_invalide' }]),
+      onValider: async (v) => { await sod.changerTaux(sp.id, lire(v)); },
+    });
+    if (ok === true) await apres(t('so.taux_ok'));
+  }
+
   async function arreter() {
     const sp = d.sponsor;
     const derniere = d.lignes.reduce((m, l) => (l.jour > m ? l.jour : m), '');
@@ -257,6 +293,7 @@ export async function afficher(conteneur, ctx) {
     const actions = [];
     if (sp.statut === 'actif') {
       actions.push(C.bouton({ libelle: t('so.changer_budget'), variante: 'secondaire', plein: true, id: 'btn-so-budget', onClick: changerBudget }));
+      if (ctx.estAdmin) actions.push(C.bouton({ libelle: t('so.changer_taux'), variante: 'secondaire', plein: true, id: 'btn-so-taux', onClick: changerTaux }));
       actions.push(C.bouton({ libelle: t('so.arreter'), variante: 'danger', plein: true, id: 'btn-so-arreter', onClick: arreter }));
       if (lignes.length === 0) actions.push(C.bouton({ libelle: t('so.annuler'), variante: 'discret', plein: true, id: 'btn-so-annuler', onClick: annuler }));
     } else if (sp.statut === 'arrete') {
