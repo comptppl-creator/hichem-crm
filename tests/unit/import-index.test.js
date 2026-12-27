@@ -230,3 +230,11 @@ test('aperçu : lignes lisibles en français', () => {
   assert.match(t, /Format : B/);
   assert.match(t, /Écartés/);
 });
+
+test('sauvegarde du nouveau CRM : les six collections des lots comptent (fichier qui n’a qu’elles : pas « vide »)', () => {
+  const problemes = [{ id: 'pb_1', titre: 'Panne' }];
+  const texte = JSON.stringify({ format: 'hichem-crm', version: 1, collections: { clients: [], problemes } });
+  const plan = preparerImport(texte, { now: Date.UTC(2027, 0, 2), uid: 'u1' });
+  assert.deepEqual(plan.lots, { problemes });
+  assert.equal(plan.rapport.nonRepris.problemes, undefined);
+});

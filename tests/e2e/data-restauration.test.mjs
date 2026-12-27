@@ -18,6 +18,8 @@ const { app, db, auth } = await import('../../src/data/firebase.js');
 const session = await import('../../src/data/session.js');
 const { exporterTout } = await import('../../src/data/sauvegarde.js');
 const { COLLECTIONS_SAUVEGARDE } = await import('../../src/core/sauvegarde.js');
+const { preparerImport } = await import('../../src/import/index.js');
+const { ecrireImport } = await import('../../src/import/ecrire.js');
 
 const OWNER = { 'content-type': 'application/json', authorization: 'Bearer owner' };
 const champs = () => ({
@@ -81,12 +83,6 @@ before(async () => {
   dossier = mkdtempSync(join(tmpdir(), 'sauv-'));
   fichier = join(dossier, 'sauvegarde.json');
   writeFileSync(fichier, JSON.stringify(sauvegarde, null, 1));
-});
-
-after(async () => {
-  rmSync(dossier, { recursive: true, force: true });
-  await session.deconnexion().catch(() => {});
-  await S.deleteApp(app).catch(() => {});
 });
 
 describe('sauvegarde complète et restauration', () => {
@@ -159,4 +155,68 @@ describe('sauvegarde complète et restauration', () => {
     assert.match(r.stderr, /RESTAURER new-crm-2027/);
     assert.deepEqual(await lireBase(), avant);
   });
+});
+
+// Parcours « Importer » de l'application : les six collections des lots 9, 10 et du planning (docs/restauration-lots.md).
+describe('import d’une sauvegarde dans l’application : planning, problèmes, rapports, passations, fiches', () => {
+  const LOTS = ['planningSemaines', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour'];
+  const VIEUX = Date.UTC(2026, 0, 5, 10);
+  const s = (stringValue) => ({ stringValue });
+  const i = (n) => ({ integerValue: String(n) });
+  const nul = { nullValue: null };
+  const l = (...values) => ({ arrayValue: values.length ? { values } : {} });
+  const m = (fields) => ({ mapValue: { fields } });
+  const le = { timestampValue: '2026-01-05T10:00:00Z' };
+  const docs = {
+    'planningSemaines/2027-01-10': { du: s('2027-01-10'), rotation: l(s('a'), s('b'), s('c')), production: s('d'), soir: l(s('e')), reaffectations: m({}), controleurUid: nul, majLe: le, majPar: s('ancien') },
+    'planningFeries/2027-01-12': { jour: s('2027-01-12'), travaille: l(s('soir')), majLe: le, majPar: s('ancien') },
+    'problemes/pb_1': { titre: s('Panne'), detail: s(''), urgence: s('urgent'), etat: s('resolu'), responsableUid: nul, creeParUid: s('u1'), creeLe: i(VIEUX), resoluLe: i(VIEUX), historique: l(m({ etat: s('nouveau'), uid: s('u1'), le: i(VIEUX), note: s('') })) },
+    'rapportsMidi/2026-01-05_u1': { jour: s('2026-01-05'), uid: s('u1'), fait: s('ok'), reste: s(''), registre: m({ ouverts: i(1), urgents: i(0), enRetard: i(0) }), creeLe: i(VIEUX) },
+    'passationsSoir/2026-01-05_u1': { jour: s('2026-01-05'), deUid: s('u1'), versUid: s('u2'), notes: s('x'), problemeIds: l(s('pb_1')), creeLe: i(VIEUX), confirmeeLe: nul },
+    'fichesJour/2026-01-05_u1': { jour: s('2026-01-05'), uid: s('u1'), faits: m({ messages: i(VIEUX) }), note: s('moi'), majLe: le },
+  };
+  const sansSignature = (base) => Object.fromEntries(Object.entries(base).filter(([k]) => LOTS.includes(k.split('/')[0]))
+    .map(([k, { majLe: _a, majPar: _b, ...reste }]) => [k, reste]));
+  let plan;
+  let attendu;
+
+  before(async () => {
+    const [chemin, admin] = Object.entries(await lireBase()).find(([k]) => k.startsWith('users/'));
+    await vider();
+    await ecrire(chemin, admin);
+    const zero = i(0);
+    await ecrire('clients/c1', { nom: s('Client Essai'), nomRecherche: s('client essai'), telephone: s('0555123456'), telKey: s('555123456'), instagram: s(''), notes: s(''),
+      studio: { booleanValue: false }, archive: { booleanValue: false }, soldeOuvertureDzd: zero, soldeDzd: zero, detteDepuis: nul, creditMaxDzd: nul, derniereRelance: nul, promesse: nul,
+      source: s('app'), createdAt: i(VIEUX), createdBy: s('u1'), updatedAt: i(VIEUX), updatedBy: s('u1') });
+    for (const [c, f] of Object.entries(docs)) await ecrire(c, f);
+    attendu = sansSignature(await lireBase());
+    const texte = JSON.stringify(await exporterTout());
+    await vider();
+    await ecrire(chemin, admin);
+    plan = preparerImport(texte, { now: Date.now(), uid: chemin.split('/')[1] });
+  });
+
+  it('l’aperçu les annonce au lieu de les dire « non repris »', () => {
+    for (const col of LOTS) {
+      assert.equal(plan.lots?.[col]?.length, 1, col);
+      assert.equal(plan.rapport.nonRepris[col], undefined, col);
+    }
+  });
+
+  it('l’import les recrée, identiques document par document', async () => {
+    const r = await ecrireImport(plan);
+    assert.deepEqual(r.lots, { ecrits: 6, presents: 0, refuses: [] });
+    assert.deepEqual(sansSignature(await lireBase()), attendu);
+  });
+
+  it('relancer ne réécrit rien', async () => {
+    assert.deepEqual((await ecrireImport(plan)).lots, { ecrits: 0, presents: 6, refuses: [] });
+  });
+});
+
+// Une seule session pour les deux suites : fermée à la fin du fichier.
+after(async () => {
+  rmSync(dossier, { recursive: true, force: true });
+  await session.deconnexion().catch(() => {});
+  await S.deleteApp(app).catch(() => {});
 });

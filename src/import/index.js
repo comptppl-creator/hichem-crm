@@ -14,6 +14,7 @@ import { nettoyer, estObjet, msValide, sansSensibles } from './nettoyer.js';
 import { anciennesCaisses, ouvertureDepuisAnciennes } from './ancien-calcul.js';
 import { convertir, CREE_LE_INCONNU } from './convertir.js';
 import { evaluerStudio, texteStudio } from './studio.js';
+import { COLLECTIONS_RESTAURABLES } from '../core/restauration-lots.js';
 import {
   apparier, idsExclus, preparerBaseAncienne, filtrerOriginauxN, appliquerSoldes, totauxSoldes, rapportCorrections, detailsLocaux,
 } from './corrections.js';
@@ -174,6 +175,7 @@ function preparerN(donnees, { now, uid, corrections = null }) {
   const nonRepris = {};
   const collections = {};
   const originaux = {};
+  const lots = {}; // planning, problèmes, rapports, passations, fiches : recopiés tels quels (restaurerLots)
   let reglagesDoc = null;
 
   for (const [nom, liste] of Object.entries(donnees)) {
@@ -184,6 +186,7 @@ function preparerN(donnees, { now, uid, corrections = null }) {
       if (g) reglagesDoc = g;
       continue;
     }
+    if (COLLECTIONS_RESTAURABLES.includes(nom)) { if (Array.isArray(liste) && n) lots[nom] = liste; continue; }
     if (!COLLECTIONS_N.includes(nom)) { if (n) nonRepris[nom] = n; continue; }
     if (!Array.isArray(liste)) {
       avertissements.push({ code: 'collection_illisible', collection: nom, id: '', details: {} });
@@ -293,7 +296,7 @@ function preparerN(donnees, { now, uid, corrections = null }) {
   const aImporter = {};
   for (const [nom, l] of Object.entries(collections)) aImporter[nom] = l.length;
   return {
-    collections, reglages, ouvertureCaisses, corr,
+    collections, reglages, ouvertureCaisses, corr, lots,
     rapport: { lu, aImporter, ignores, avertissements, doublonsClients: [], ecartsAnciens, nonRepris, totaux },
   };
 }
@@ -322,9 +325,10 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
     let rapportPartiel;
     let studio = null;
     let corr = null;
+    let lots = {};
 
     if (format === 'N') {
-      ({ collections, reglages, ouvertureCaisses, rapport: rapportPartiel, corr } = preparerN(donnees, { now, uid, corrections }));
+      ({ collections, reglages, ouvertureCaisses, rapport: rapportPartiel, corr, lots } = preparerN(donnees, { now, uid, corrections }));
     } else {
       const n = nettoyer(donnees, format);
       let baseUtile = n.base;
@@ -372,7 +376,7 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
 
     // la fiche « Dirigeant » créée d'office ne compte pas comme une donnée lue
     const auto = (collections.employes ?? []).some((e) => e.id === 'dirigeant' && e.createdAt === CREE_LE_INCONNU && e.nom === 'Dirigeant') ? 1 : 0;
-    const total = Object.values(collections).reduce((s, l) => s + l.length, 0) - auto;
+    const total = [...Object.values(collections), ...Object.values(lots)].reduce((s, l) => s + l.length, 0) - auto;
     if (total === 0) {
       throw new ErreurMetier('import_vide', {
         message: rapportPartiel.ignores.length
@@ -399,7 +403,7 @@ export function preparerImport(texte, { nomFichier = '', now, uid, importExistan
     if (corr) rapport.corrections = rapportCorrections({ ...corr, fichier: nomFichierCorrections });
 
     return {
-      format, partiel, collections, reglages, ouvertureCaisses, rapport, studio,
+      format, partiel, collections, reglages, ouvertureCaisses, rapport, studio, lots,
       // noms et notes saisis dans le fichier de corrections : LOCAUX, jamais dans le rapport enregistré (§42)
       detailsCorrections: corr ? detailsLocaux(corrections) : null,
       // Extension : choix par défaut de « remplacer les caisses » (§10.5) et contexte d'écriture.
@@ -530,6 +534,7 @@ export function texteRapport(plan, { maxLignes = 20, existantsStudio = {}, inclu
   if (r.fichier) out.push(`Fichier : ${r.fichier}`);
   out.push('', 'À importer :');
   for (const a of apercu(plan)) out.push(`  • ${a.libelle}`);
+  for (const [nom, l] of Object.entries(plan.lots ?? {})) out.push(`  • ${nom} : ${nombreFr(l.length)} (recopiés tels quels)`);
   if (r.ignores?.length) {
     out.push('', 'Écartés (par raison) :');
     for (const [raison, n] of compterPar(r.ignores, 'raison')) out.push(`  • ${nombreFr(n)} — ${LIBELLES_RAISONS[raison] ?? raison}`);
