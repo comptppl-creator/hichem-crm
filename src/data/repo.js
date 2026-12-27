@@ -38,7 +38,6 @@ export function creerRepo(nomCollection) {
   const ref = (id) => S.doc(db, nomCollection, id);
   // Paie privée : l'équipe ne peut lire que les dépenses hors paie, et la requête doit le dire (exigé par les règles).
   const horsPaie = (opts = {}) => (nomCollection === 'depenses' && sessionCourante()?.role === 'equipe'
-    && !(opts.where ?? []).some(([c, op, v]) => c === 'categorie' && op === '==' && !CATEGORIES_PAIE.includes(v))
     ? { ...opts, where: [...(opts.where ?? []), ['categorie', 'in', CATEGORIES.filter((c) => !CATEGORIES_PAIE.includes(c))]] }
     : opts);
   const requete = (opts) => S.query(col(), ...contraintes(horsPaie(opts)));

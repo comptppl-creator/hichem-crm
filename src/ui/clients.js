@@ -43,7 +43,6 @@ export async function afficher(conteneur, ctx) {
     const m = await import('./clients-offres.js');
     return m.afficher(conteneur, ctx);
   }
-  if (ctx.route?.params?.vue === 'nos-comptes') return (await import('./clients-nos-comptes.js')).afficher(conteneur, ctx);
   if (ctx.route?.params?.vue === 'confirmer') {
     const m = await import('./clients-ouverts.js');
     return m.afficherConfirmer(conteneur, ctx);
@@ -126,7 +125,6 @@ export async function afficher(conteneur, ctx) {
         ...(ctx.estAdmin ? [C.lienBouton({ libelle: t('rent.bouton'), lien: '#/clients?vue=rentables', variante: 'discret', id: 'btn-rentables' }),
           C.lienBouton({ libelle: t('fusion.bouton'), lien: '#/clients?vue=doublons', variante: 'discret', id: 'btn-doublons' })] : []),
         C.lienBouton({ libelle: t('clients.offres'), lien: '#/clients?vue=offres', variante: 'discret', id: 'btn-offres' }),
-        C.lienBouton({ libelle: t('nc.bouton'), lien: '#/clients?vue=nos-comptes', variante: 'discret', id: 'btn-nos-comptes' }),
       ],
     });
   }
