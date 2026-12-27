@@ -17,7 +17,11 @@ describe('restauration des lots 9, 10 et du planning', () => {
       { col: 'problemes', id: 'p1', data: { titre: 'x', creeLe: 5 }, heure: false, auteur: false },
       { col: 'fichesJour', id: '2027-01-03_u1', data: { jour: '2027-01-03' }, heure: true, auteur: false },
     ]);
-    assert.equal(COLLECTIONS_RESTAURABLES.length, 7);
+    assert.equal(COLLECTIONS_RESTAURABLES.length, 8);
+  });
+  it('les congés du planning sont restaurés, re-signés, sans type ni note inventés', () => {
+    const e = ecrituresRestauration(sauvegarde({ planningConges: [{ id: 'cg1', employeId: 'em1', du: '2027-01-03', au: '2027-01-05', majLe: 5, majPar: 'ancien' }] }));
+    assert.deepEqual(e, [{ col: 'planningConges', id: 'cg1', data: { employeId: 'em1', du: '2027-01-03', au: '2027-01-05' }, heure: true, auteur: true }]);
   });
   it('refuse un fichier qui n\'est pas une sauvegarde du CRM, ou un document sans identifiant', () => {
     const code = (c) => (e) => e.name === 'ErreurMetier' && e.code === c;
