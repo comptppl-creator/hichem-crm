@@ -13,6 +13,11 @@ const absences = creerRepo('absences');
 const premiereErreur = (r) => new ErreurMetier(r.erreurs[0].code, { champ: r.erreurs[0].champ, erreurs: r.erreurs });
 const propre = (s) => (typeof s === 'string' ? s.trim() : s);
 
+/** Titre de poste d'un employé (une seule lecture, admin) ; vide si absent ou illisible : n'empêche jamais d'imprimer. */
+export async function lirePoste(employeId) {
+  try { return String((await dossiers.get(employeId))?.poste ?? ''); } catch { return ''; }
+}
+
 /** Tous les dossiers (un par employé) sous forme { employeId: dossier }. */
 export async function chargerDossiers() {
   const l = await dossiers.list({ limit: 200 });

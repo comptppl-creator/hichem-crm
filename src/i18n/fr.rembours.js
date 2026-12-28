@@ -35,6 +35,7 @@ export default {
   'bp.bouton': 'Bulletin',
   'bp.titre': 'Bulletin de paie',
   'bp.employe': 'Employé : {nom}',
+  'bp.poste': 'Poste : {poste}',
   'bp.mois': 'Mois : {mois}',
   'bp.primes': 'Primes',
   'bp.avances_deduites': 'Avances déduites',

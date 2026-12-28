@@ -861,8 +861,8 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     figee ? null : C.bouton({ libelle: t('equipe.paie.absence'), variante: 'secondaire', id: `btn-absence-${e.id}`, onClick: () => absence(e, mois, d, ctx, recharger) }),
     // D51 : bulletin imprimable (A4) — admin seulement (cet écran l'est déjà) ; les chiffres sont ceux de la fiche ci-dessus
     C.bouton({ libelle: t('bp.bouton'), variante: 'secondaire', id: `btn-bulletin-${e.id}`, onClick: async () => {
-      const ui = await import('./bulletin-paie.js');
-      ui.ouvrirBulletin(ctx, donneesBulletin({ fiche: f, employe: e, mois, depenses: lu.depenses, reglages: ctx.reglages }));
+      const [ui, rh] = await Promise.all([import('./bulletin-paie.js'), import('../data/rh.js')]);
+      ui.ouvrirBulletin(ctx, donneesBulletin({ fiche: f, employe: e, mois, depenses: lu.depenses, reglages: ctx.reglages, poste: await rh.lirePoste(e.id) }));
     } }),
   ];
   const details = [];
@@ -877,8 +877,8 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     details.push(C.blocDetails(t('bp.paiements_liste', { n: paiements.length }), [C.liste(paiements.map((p) => C.ligneCliquable({
       id: `paiement-${p.id}`, titre: `${t(`categorie.${p.categorie}`)} — ${dzd(p.montantDzd)}`, detail: [formatDate(p.date), p.caisse ? t(`caisse.${p.caisse}`) : null].filter(Boolean).join(' · '),
       action: { libelle: t('bp.recu_bouton'), onClick: async () => {
-        const ui = await import('./bulletin-paie.js');
-        ui.ouvrirRecuPaie(ctx, donneesRecuPaie({ depense: lu.depenses.find((x) => x.id === p.id), employe: e, reglages: ctx.reglages }));
+        const [ui, rh] = await Promise.all([import('./bulletin-paie.js'), import('../data/rh.js')]);
+        ui.ouvrirRecuPaie(ctx, donneesRecuPaie({ depense: lu.depenses.find((x) => x.id === p.id), employe: e, reglages: ctx.reglages, poste: await rh.lirePoste(e.id) }));
       } },
     })))]));
   }

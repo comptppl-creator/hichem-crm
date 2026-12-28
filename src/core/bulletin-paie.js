@@ -38,14 +38,17 @@ export function paiementsEmploye(depenses, employeId, mois) {
  * Bulletin d'un employé pour un mois. `fiche` = résultat de core/payroll (déjà calculé) ; renvoie null sans fiche ou sans employé.
  * `primesDzd` = prime d'équipe + primes manuelles (somme d'affichage).
  */
-export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages } = {}) {
+/** Titre de poste (dossier RH), seulement s'il est rempli : texte nettoyé, 120 caractères au plus. */
+export const posteImprimable = (poste) => (typeof poste === 'string' ? poste.replace(/\s+/g, ' ').trim().slice(0, 120) : '');
+
+export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages, poste } = {}) {
   if (!fiche || !employe || !estMois(mois) || fiche.employeId !== employe.id) return null;
   return {
     type: 'bulletin',
     numero: numeroBulletin(employe.id, mois),
     mois,
     entreprise: enteteEntreprise(reglages),
-    employe: { id: employe.id, nom: employe.nom ?? '' },
+    employe: { id: employe.id, nom: employe.nom ?? '', poste: posteImprimable(poste) },
     baseDzd: entier(fiche.baseDzd),
     primeEquipeDzd: entier(fiche.primeEquipeDzd),
     primesManuellesDzd: entier(fiche.primesManuellesDzd),
@@ -63,7 +66,7 @@ export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages 
 }
 
 /** Reçu d'un paiement de salaire (une dépense de paie). Null si ce n'est pas un paiement de salaire de cet employé. */
-export function donneesRecuPaie({ depense, employe, reglages } = {}) {
+export function donneesRecuPaie({ depense, employe, reglages, poste } = {}) {
   if (!depense || !employe || depense.employeId !== employe.id || !CATEGORIES_PAIEMENT_SALAIRE.includes(depense.categorie)) return null;
   return {
     type: 'recu_paie',
@@ -71,7 +74,7 @@ export function donneesRecuPaie({ depense, employe, reglages } = {}) {
     date: estJour(depense.date) ? depense.date : '',
     mois: estMois(depense.periode) ? depense.periode : '',
     entreprise: enteteEntreprise(reglages),
-    employe: { id: employe.id, nom: employe.nom ?? '' },
+    employe: { id: employe.id, nom: employe.nom ?? '', poste: posteImprimable(poste) },
     categorie: depense.categorie,
     caisse: depense.caisse ?? null,
     montantDzd: entier(depense.montantDzd),

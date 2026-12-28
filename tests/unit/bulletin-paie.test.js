@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  peutOuvrirBulletin, numeroBulletin, numeroRecuPaie, paiementsEmploye, donneesBulletin, donneesRecuPaie,
+  peutOuvrirBulletin, numeroBulletin, numeroRecuPaie, paiementsEmploye, donneesBulletin, donneesRecuPaie, posteImprimable,
 } from '../../src/core/bulletin-paie.js';
 import { fichePaie, ficheFigee } from '../../src/core/payroll.js';
 
@@ -17,6 +17,18 @@ const depenses = [
 ];
 const avances = [{ id: 'av_1', employeId: 'emp_a', actif: true, montantDzd: 6000, mois: 3, debut: '2026-12' }];
 const fiche = fichePaie({ employeId: 'emp_a', mois: '2026-12', salaireBaseDzd: 45000, primeEquipeDzd: 5000, depenses, absences: [], avances });
+
+test('poste : imprimé seulement s\'il est rempli, nettoyé et borné ; bulletin et reçu', () => {
+  assert.equal(posteImprimable('  Responsable   médias '), 'Responsable médias');
+  assert.equal(posteImprimable('x'.repeat(300)).length, 120);
+  for (const v of [undefined, null, '', '   ', 12, {}]) assert.equal(posteImprimable(v), '');
+  const b = donneesBulletin({ fiche, employe, mois: '2026-12', depenses, poste: 'Monteur' });
+  assert.equal(b.employe.poste, 'Monteur');
+  assert.equal(donneesBulletin({ fiche, employe, mois: '2026-12', depenses }).employe.poste, '');
+  const depense = depenses[0];
+  assert.equal(donneesRecuPaie({ depense, employe, poste: 'Monteur' }).employe.poste, 'Monteur');
+  assert.equal(donneesRecuPaie({ depense, employe }).employe.poste, '');
+});
 
 test('seul l\'admin peut ouvrir un bulletin ou un reçu de paie', () => {
   assert.equal(peutOuvrirBulletin('admin'), true);

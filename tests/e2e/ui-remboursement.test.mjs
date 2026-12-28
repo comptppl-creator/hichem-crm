@@ -265,6 +265,7 @@ describe('Remboursement d\'avance, montant en lettres, bulletin de paie (navigat
     await feuille.waitFor();
     assert.match(net(await page.locator('#document-numero').textContent()), new RegExp(`^N° B-${mois.replace('-', '')}-[0-9A-Z]{4}$`));
     assert.match(net(await page.locator('#bulletin-employe').textContent()), /Employé : Employé Test/);
+    assert.equal(await page.locator('#bulletin-poste').count(), 0, 'pas de dossier RH : aucune ligne « Poste »');
     // 390 px : le tableau du bulletin (2 colonnes) occupe toute la largeur de la feuille
     const largeurs = await page.evaluate(() => ({ f: document.querySelector('#document-feuille').clientWidth - 40, t: document.querySelector('#document-feuille .document-table').getBoundingClientRect().width }));
     assert.ok(largeurs.t >= largeurs.f - 2, `tableau du bulletin trop étroit : ${largeurs.t} < ${largeurs.f}`);
@@ -292,6 +293,16 @@ describe('Remboursement d\'avance, montant en lettres, bulletin de paie (navigat
     assert.match(net(await page.locator('#document-numero').textContent()), /^N° P-\d{8}-[0-9A-Z]{4}$/);
     assert.match(net(await page.locator('#document-montant').textContent()), /20 000 DA/);
     assert.equal(net(await page.locator('#document-lettres').textContent()), 'Montant versé en lettres : vingt mille dinars algériens.');
+    await page.keyboard.press('Escape');
+    // poste renseigné dans le dossier RH : « Poste : … » sous « Employé », sur le bulletin ET sur le reçu
+    await adminSet('dossiersRh/emp1', { employeId: 'emp1', poste: 'Responsable   médias', ...S.meta });
+    await page.locator('#btn-bulletin-emp1').click();
+    await page.locator('#bulletin-poste').waitFor();
+    assert.equal(net(await page.locator('#bulletin-poste').textContent()), 'Poste : Responsable médias');
+    await page.locator('#btn-doc-fermer').click();
+    await page.locator('#paiement-dep_sal').getByRole('button', { name: 'Reçu' }).click();
+    await page.locator('#bulletin-poste').waitFor();
+    assert.equal(net(await page.locator('#bulletin-poste').textContent()), 'Poste : Responsable médias');
     await page.keyboard.press('Escape');
     assert.deepEqual(erreurs, []);
     await contexte.close();

@@ -35,6 +35,7 @@ export default {
   'bp.bouton': 'كشف الراتب',
   'bp.titre': 'كشف الراتب',
   'bp.employe': 'العامل: {nom}',
+  'bp.poste': 'المنصب: {poste}',
   'bp.mois': 'الشهر: {mois}',
   'bp.primes': 'العلاوات',
   'bp.avances_deduites': 'السلفات المخصومة',
