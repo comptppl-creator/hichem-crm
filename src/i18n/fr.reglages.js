@@ -472,6 +472,7 @@ export default {
   'import.coll.paieAssistant': 'Paie (vue assistant)',
   'import.coll.activiteJour': 'Activité du jour',
   'import.coll.anomalies': 'Anomalies détectées',
+  'import.coll.paieEmploye': 'Salaire et prime publiés aux employés',
   'import.coll.cloturesMois': 'Clôtures mensuelles',
   'import.coll.cloturesMoisPrive': 'Clôtures mensuelles (détail privé)',
   // --- LOT 3 : fin ---

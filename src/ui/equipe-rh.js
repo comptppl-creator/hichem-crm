@@ -13,6 +13,10 @@ import {
   CONTRATS, TYPES_CONGE, alertesEquipe, alertesEmploye, absencesDuMois, filtrerEmployes, soldeConges, verifierSolde,
   chevauche, joursOuvres, validerDossier, validerConge, droitAnnuel, historiqueAbsences,
 } from '../core/rh.js';
+import { controleSalaireDeclare, cnasPropose } from '../core/paie-pro.js';
+import { formatDzd } from '../core/money.js';
+
+const dzd = (n) => C.isoler(formatDzd(n));
 
 let modules = null;
 function donnees() {
@@ -165,9 +169,39 @@ async function ecranFiche(conteneur, ctx, empId) {
         C.champ({ nom: 'urgence', libelle: t('rh.champ.urgence'), valeur: dos.urgence ?? '', aide: t('rh.champ.urgence_aide'), longueurMax: 120 }),
         C.champ({ nom: 'droitAnnuel', libelle: t('rh.champ.droit'), type: 'number', inputmode: 'numeric', min: 0, max: 365, pas: 1,
           valeur: dos.droitAnnuel ?? '', aide: t('rh.champ.droit_aide', { n: droitAnnuel(null) }) }),
+        C.champ({ nom: 'matricule', libelle: t('rh.champ.matricule'), valeur: dos.matricule ?? '', longueurMax: 30 }),
+        C.champ({ nom: 'numSs', libelle: t('rh.champ.num_ss'), inputmode: 'numeric', valeur: dos.numSs ?? '', longueurMax: 30 }),
         C.champ({ nom: 'notes', libelle: t('rh.champ.notes'), type: 'textarea', valeur: dos.notes ?? '', lignes: 4, longueurMax: 2000 }),
       ];
-      const lireDossier = (v) => ({ ...v, droitAnnuel: v.droitAnnuel === null || v.droitAnnuel === '' ? null : Number(v.droitAnnuel) });
+      // Salaire déclaré (salariés déclarés CNAS) : saisi par l'admin ; la CNAS (9 % du brut) est seulement PROPOSÉE ;
+      // le net n'est jamais recalculé : une alerte signale brut − CNAS − IRG ≠ net.
+      const mnt = (nom, valeur) => C.champ({ nom, libelle: t(`rh.paie.${nom}`), type: 'text', inputmode: 'numeric', valeur: valeur ?? '' });
+      const cDeclare = C.champ({ nom: 'declare', libelle: t('rh.paie.declare'), aide: t('rh.paie.declare_aide'), type: 'select', valeur: dos.declare ? 'oui' : 'non',
+        options: [{ valeur: 'non', libelle: t('bouton.non') }, { valeur: 'oui', libelle: t('bouton.oui') }] });
+      const cBrut = mnt('brutDzd', dos.brutDzd);
+      const cCnas = mnt('cnasDzd', dos.cnasDzd);
+      const cIrg = mnt('irgDzd', dos.irgDzd);
+      const cNet = mnt('netDeclareDzd', dos.netDeclareDzd);
+      const alerteSalaire = C.el('p', { class: 'texte-discret', id: 'rh-salaire-controle', attrs: { role: 'status' } });
+      const num = (c) => { const x = String(c.lire() ?? '').replace(/\s/g, ''); return /^\d{1,10}$/.test(x) ? Number(x) : null; };
+      const majSalaire = () => {
+        const r = controleSalaireDeclare({ brutDzd: num(cBrut), cnasDzd: num(cCnas), irgDzd: num(cIrg), netDzd: num(cNet) });
+        alerteSalaire.className = r.complet && !r.coherent ? 'texte-alerte' : 'texte-discret';
+        alerteSalaire.textContent = !r.complet ? t('rh.paie.controle_incomplet')
+          : r.coherent ? t('rh.paie.controle_ok')
+            : t('rh.paie.controle_ecart', { ecart: dzd(Math.abs(r.ecart)), sens: t(r.ecart > 0 ? 'rh.paie.sens_haut' : 'rh.paie.sens_bas') });
+      };
+      cBrut.input.addEventListener('change', () => {
+        if (!String(cCnas.lire() ?? '').trim() && num(cBrut) !== null) cCnas.input.value = String(cnasPropose(num(cBrut)));
+        majSalaire();
+      });
+      for (const c of [cBrut, cCnas, cIrg, cNet]) c.input.addEventListener('input', majSalaire);
+      majSalaire();
+      champs.push(cDeclare, cBrut, cCnas, cIrg, cNet);
+      const lireDossier = (v) => ({
+        ...v, droitAnnuel: v.droitAnnuel === null || v.droitAnnuel === '' ? null : Number(v.droitAnnuel),
+        declare: v.declare === 'oui', brutDzd: num(cBrut), cnasDzd: num(cCnas), irgDzd: num(cIrg), netDeclareDzd: num(cNet),
+      });
       const formDossier = C.formulaire({
         id: 'form-rh-dossier', champs, libelleEnvoyer: t('rh.enregistrer_dossier'),
         valider: (v) => validerDossier(lireDossier(v)).erreurs,
@@ -267,7 +301,7 @@ async function ecranFiche(conteneur, ctx, empId) {
             alertes.length ? C.liste(alertes.map((a) => C.ligneCliquable({ titre: texteAlerte(a, employe.nom || empId), ton: tonAlerte(a) })), { etiquette: t('rh.alertes') }) : null,
           ] }),
         C.carte({ id: 'rh-carte-absences', titre: t('rh.absences.titre'), enfants: [zoneAbs] }),
-        C.carte({ id: 'rh-carte-dossier', titre: t('rh.dossier'), enfants: [formDossier.el] }),
+        C.carte({ id: 'rh-carte-dossier', titre: t('rh.dossier'), enfants: [formDossier.el, alerteSalaire] }),
         C.carte({ id: 'rh-carte-conge', titre: t('rh.conge.nouveau'), enfants: [formConge.el] }),
         C.carte({ id: 'rh-carte-histo', titre: t('rh.conge.historique'), enfants: [C.el('div', { class: 'formulaire' }, fAnnee.el, fType.el), histo.el] }),
         C.lienBouton({ libelle: t('rh.raccourci_paie'), lien: '#/equipe/paie', variante: 'secondaire', plein: true, id: 'rh-lien-paie' }),

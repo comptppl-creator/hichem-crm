@@ -36,11 +36,13 @@ test('lecture : chaque employé lit SON document et JAMAIS celui d\'un autre', a
   await ok(lire(U.admin, chemin('ryma')));
 });
 
-test('lecture : jamais en liste par un employé, ni par un compte partagé, inactif, sans profil ou assistant ; employé qui modifie : refusé', async () => {
+test('lecture : jamais en liste par un employé, ni par un compte partagé, inactif ou sans profil (l'assistante lit, sans écrire) ; employé qui modifie : refusé', async () => {
   await seed(chemin('douaa'), { ...ligne('douaa', U.admin), publieLe: new Date() });
   await ko(getDocs(collection(await db(U.douaa), 'paieEmploye')));
   await ok(getDocs(collection(await db(U.admin), 'paieEmploye')));
-  for (const u of [U.partage, U.inactif, U.sansProfil, U.assistant, U.assistantInactif, U.adminInactif]) await ko(lire(u, chemin('douaa')), u);
+  await ok(lire(U.assistant, chemin('douaa')));
+  await ko(supprimer(U.assistant, chemin('douaa')));
+  for (const u of [U.partage, U.inactif, U.sansProfil, U.assistantInactif, U.adminInactif]) await ko(lire(u, chemin('douaa')), u);
   await ko(lire(U.partage, chemin('wissem')));
   await ko(modifier(U.douaa, chemin('douaa'), { primeDzd: 99999 }));
   await ko(supprimer(U.douaa, chemin('douaa')));

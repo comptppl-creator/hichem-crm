@@ -1220,8 +1220,10 @@ service cloud.firestore {
     // =====================================================================
     function CHAMPS_DOSSIER_RH() {
       return ['poste', 'contrat', 'dateEmbauche', 'finContrat', 'finEssai', 'telephone', 'urgence', 'notes',
-              'droitAnnuel', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'source'];
+              'droitAnnuel', 'matricule', 'numSs', 'declare', 'brutDzd', 'cnasDzd', 'irgDzd', 'netDeclareDzd',
+              'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'source'];
     }
+    function montantOuNull(v) { return v == null || entierPos(v); }
     function jourOuNull(v) { return v == null || estJour(v); }
     function dossierRhValide(d) {
       return d.keys().hasOnly(CHAMPS_DOSSIER_RH())
@@ -1229,7 +1231,11 @@ service cloud.firestore {
           && texte(d.get('notes', ''), 2000)
           && d.get('contrat', '') in ['', 'CDI', 'CDD', 'Stage', 'Freelance', 'Essai']
           && jourOuNull(d.get('dateEmbauche', null)) && jourOuNull(d.get('finContrat', null)) && jourOuNull(d.get('finEssai', null))
-          && (d.get('droitAnnuel', null) == null || (d.droitAnnuel is int && d.droitAnnuel >= 0 && d.droitAnnuel <= 365));
+          && (d.get('droitAnnuel', null) == null || (d.droitAnnuel is int && d.droitAnnuel >= 0 && d.droitAnnuel <= 365))
+          && texte(d.get('matricule', ''), 30) && texte(d.get('numSs', ''), 30)
+          && (d.get('declare', false) is bool)
+          && montantOuNull(d.get('brutDzd', null)) && montantOuNull(d.get('cnasDzd', null))
+          && montantOuNull(d.get('irgDzd', null)) && montantOuNull(d.get('netDeclareDzd', null));
     }
     match /dossiersRh/{employeId} {
       allow read: if estAdmin() || estAssistant();
@@ -2237,7 +2243,7 @@ service cloud.firestore {
 
     // paieEmploye/{employeId} — « mon salaire, ma prime » : projection écrite par l'ADMIN seul. Chaque employé ne lit
     // QUE son propre document (le compte doit être actif, rôle equipe, rattaché à ce membre : users/{uid}.membre == id).
-    // Jamais le document d'un autre, jamais d'écriture par l'employé, l'équipe sans membre ni l'assistant n'y ont rien.
+    // Jamais le document d'un autre, jamais d'écriture par l'employé ; l'équipe sans membre n'y a rien ; l'assistant LIT (lecture seule).
     function paieEmployeValide(id, d) {
       return d.keys().hasOnly(['employeId', 'mois', 'netDzd', 'primeDzd', 'primeMinDzd', 'primeMaxDzd', 'publieLe', 'publiePar'])
           && d.keys().hasAll(['employeId', 'mois', 'netDzd', 'primeDzd', 'primeMinDzd', 'primeMaxDzd', 'publieLe', 'publiePar'])
@@ -2246,7 +2252,7 @@ service cloud.firestore {
           && d.publieLe == request.time && d.publiePar == request.auth.uid;
     }
     match /paieEmploye/{employeId} {
-      allow read: if estAdmin()
+      allow read: if estAdmin() || estAssistant()   // lot 29 : l'assistant LIT tout (comme contratsPaie), n'écrit jamais
                   || (actif() && roleActif() == 'equipe' && profil().get('membre', null) == employeId);
       allow create, update: if estAdmin() && paieEmployeValide(employeId, nouv());
       allow delete: if false;

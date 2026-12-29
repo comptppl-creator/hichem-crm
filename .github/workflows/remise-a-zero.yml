@@ -33,7 +33,7 @@ jobs:
         absences achatsUsd activiteJour alertes anomalies auditAssistant avancesSalaire bilansJour campagnesPub chargesFixes
         clients compteursAssistant conges contratsPaie demandesActualisation depenses dossiersRh
         encaissements evaluationsPrimes imports journal lignesSponsorOuvert mouvementsCaisse
-        observationsPub operations paieAssistant paieMois pixels propositionsAssistant pubPaiements
+        observationsPub operations paieAssistant paieEmploye paieMois pixels propositionsAssistant pubPaiements
         rdvStudio rdvStudioJours reclamations relances services shootingsStudio sponsorsOuverts
         tachesPerf trackingLiens trackingPublic ventes remboursements comptagesCaisse objectifsSemaine
         demandesVerification cloturesMois cloturesMoisPrive

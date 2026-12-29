@@ -49,6 +49,8 @@ export async function enregistrerDossier(employeId, saisie) {
     poste: s.poste ?? '', contrat: s.contrat ?? '', telephone: s.telephone ?? '', urgence: s.urgence ?? '', notes: s.notes ?? '',
     dateEmbauche: s.dateEmbauche || null, finContrat: s.finContrat || null, finEssai: s.finEssai || null,
     droitAnnuel: s.droitAnnuel ?? null,
+    matricule: s.matricule ?? '', numSs: s.numSs ?? '', declare: s.declare === true,
+    brutDzd: s.brutDzd ?? null, cnasDzd: s.cnasDzd ?? null, irgDzd: s.irgDzd ?? null, netDeclareDzd: s.netDeclareDzd ?? null,
   };
   const existant = await dossiers.get(employeId);
   if (existant) await dossiers.update(employeId, donnees);

@@ -150,6 +150,10 @@ export function validerDossier(s = {}) {
   if (s.droitAnnuel !== null && s.droitAnnuel !== undefined && !(entier(s.droitAnnuel) && s.droitAnnuel >= 0 && s.droitAnnuel <= 365)) erreurs.push(err('droitAnnuel', 'rh_valeur'));
   if (String(s.notes ?? '').length > 2000) erreurs.push(err('notes', 'trop_long'));
   for (const k of ['poste', 'telephone', 'urgence']) if (String(s[k] ?? '').length > 120) erreurs.push(err(k, 'trop_long'));
+  for (const k of ['matricule', 'numSs']) if (String(s[k] ?? '').length > 30) erreurs.push(err(k, 'trop_long'));
+  for (const k of ['brutDzd', 'cnasDzd', 'irgDzd', 'netDeclareDzd']) {
+    if (s[k] !== null && s[k] !== undefined && !(Number.isSafeInteger(s[k]) && s[k] >= 0 && s[k] <= 1_000_000_000)) erreurs.push(err(k, 'montant_invalide'));
+  }
   return { ok: erreurs.length === 0, erreurs };
 }
 

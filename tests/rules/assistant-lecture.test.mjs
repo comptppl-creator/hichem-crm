@@ -56,6 +56,8 @@ const COLLECTIONS = [
   ['activiteJour', 'x_2027-01-01', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   // §59 : anomalies détectées — écrites par l'équipe (création seule, anomalies.test.mjs), lues par l'admin et l'assistante seulement.
   ['anomalies', '2027-01-01_x', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
+  // « Mon salaire, ma prime » : l'employé lit seulement SON document (testé dans paie-employe.test.mjs) ; admin et assistant : tout.
+  ['paieEmploye', 'x', { equipeGet: false, equipeList: false, adminGet: true, adminList: true }],
   ['propositionsAssistant', 'pa_x1', A],
   ['compteursAssistant', 'propositions', { equipeGet: false, equipeList: false, adminGet: true, adminList: false }],
   ['auditAssistant', 'pa_x1_creation', A], ['paieAssistant', 'em1', A],
