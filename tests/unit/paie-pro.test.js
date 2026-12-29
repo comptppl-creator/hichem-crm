@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cnasPropose, chargesPatronalesEstimees, ecartSalaire, controleSalaireDeclare, jaugePrime, emojiPrime, lignePaieEmploye,
+  cnasPropose, chargesPatronalesEstimees, ecartSalaire, controleSalaireDeclare, jaugePrime, emojiPrime, lignePaieEmploye, fichePro,
 } from '../../src/core/paie-pro.js';
 
 // Montants inventés.
@@ -40,4 +40,28 @@ test('emoji : de plus en plus souriant, 5 niveaux', () => {
 test('ligne publiée : entiers positifs seulement', () => {
   const l = lignePaieEmploye({ employeId: 'emp1', mois: '2026-12', netDzd: 50000, primeDzd: -3, primeMinDzd: 2500, primeMaxDzd: 18000 });
   assert.deepEqual(l, { employeId: 'emp1', mois: '2026-12', netDzd: 50000, primeDzd: 0, primeMinDzd: 2500, primeMaxDzd: 18000 });
+});
+
+test('fiche de paie pro : employeur, salarié, salaire déclaré, congés, charges patronales ; rien d\'inventé', () => {
+  const reglages = { entreprise: { nom: 'Agence Test', adresse: '1 rue Test', adresse2: 'Alger', rc: 'RC-1', nif: 'NIF-1', nis: 'NIS-1', ai: 'AI-1', cnas: 'C-1' } };
+  const dossier = { poste: 'Monteur', matricule: 'M1', numSs: '123', contrat: 'CDI', dateEmbauche: '2026-02-01', declare: true,
+    brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDeclareDzd: 79000 };
+  const p = fichePro({ reglages, employe: { nom: 'Employé Test' }, dossier, soldeConges: { droit: 30, pris: 5, solde: 25 } });
+  assert.equal(p.employeur.raisonSociale, 'Agence Test');
+  assert.equal(p.employeur.adresse, '1 rue Test — Alger');
+  assert.deepEqual([p.employeur.rc, p.employeur.nif, p.employeur.nis, p.employeur.ai, p.employeur.cnas], ['RC-1', 'NIF-1', 'NIS-1', 'AI-1', 'C-1']);
+  assert.deepEqual(p.salarie, { nom: 'Employé Test', poste: 'Monteur', matricule: 'M1', numSs: '123', contrat: 'CDI', dateEmbauche: '2026-02-01' });
+  assert.deepEqual(p.declare, { brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDzd: 79000, complet: true, ecart: 0, coherent: true });
+  assert.deepEqual(p.conges, { droit: 30, pris: 5, solde: 25 });
+  assert.equal(p.chargesPatronalesDzd, 26000);
+  // écart signalé, jamais corrigé
+  const ko = fichePro({ reglages, employe: {}, dossier: { ...dossier, netDeclareDzd: 80000 } });
+  assert.equal(ko.declare.coherent, false);
+  assert.equal(ko.declare.netDzd, 80000);
+  // non déclaré / dossier absent : aucun montant inventé
+  const vide = fichePro({ reglages: {}, employe: { nom: 'X' }, dossier: { declare: false, brutDzd: 100000, netDeclareDzd: 79000 } });
+  assert.equal(vide.declare, null);
+  assert.equal(vide.chargesPatronalesDzd, 0);
+  assert.equal(vide.conges, null);
+  assert.equal(fichePro().declare, null);
 });

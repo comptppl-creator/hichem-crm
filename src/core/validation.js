@@ -491,7 +491,7 @@ export function validerReglages(s) {
     texte(c, 'entreprise.activite', e.activite, { max: 80 });
     texte(c, 'entreprise.email', e.email, { max: 120 });
     texte(c, 'entreprise.adresse2', e.adresse2, { max: 120 });
-    for (const k of ['nif', 'rc', 'nis', 'ai']) texte(c, `entreprise.${k}`, e[k], { max: 30 });
+    for (const k of ['nif', 'rc', 'nis', 'ai', 'cnas']) texte(c, `entreprise.${k}`, e[k], { max: 30 });
     texte(c, 'entreprise.mentionLegale', e.mentionLegale, { max: 200 });
   }
 

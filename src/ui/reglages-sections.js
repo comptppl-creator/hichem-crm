@@ -40,7 +40,7 @@ async function ecranLegal(conteneur, ctx) {
   const e = ctx.reglages.entreprise ?? {};
   const f = (nom, max, extra = {}) => C.champ({ nom, libelle: t(`reglages.legal.${nom}`), longueurMax: max, valeur: e[nom] ?? '', ...extra });
   const champs = [f('activite', 80), f('email', 120, { type: 'email', inputmode: 'email' }), f('adresse2', 120),
-    f('nif', 30), f('rc', 30), f('nis', 30), f('ai', 30), f('mentionLegale', 200, { aide: t('reglages.legal.mentionLegale_aide') })];
+    f('nif', 30), f('rc', 30), f('nis', 30), f('ai', 30), f('cnas', 30), f('mentionLegale', 200, { aide: t('reglages.legal.mentionLegale_aide') })];
   const lire = (v) => ({ entreprise: Object.fromEntries(champs.map((c) => [c.nom, String(v[c.nom] ?? '').trim()])) });
   return monter(conteneur, ctx, {
     titre: t('reglages.legal.titre'), sousTitre: t('reglages.legal.sous_titre'),

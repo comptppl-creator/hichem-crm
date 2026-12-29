@@ -59,3 +59,32 @@ export function lignePaieEmploye({ employeId, mois, netDzd, primeDzd, primeMinDz
     netDzd: posInt(netDzd), primeDzd: posInt(primeDzd), primeMinDzd: posInt(primeMinDzd), primeMaxDzd: posInt(primeMaxDzd),
   };
 }
+
+const txt = (v, max = 120) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+/**
+ * Données « fiche de paie professionnelle » : employeur (réglages), salarié (dossier RH), salaire déclaré, congés, charges
+ * patronales estimées. Pure : n'invente rien (champ absent = vide). Les montants déclarés viennent de l'admin, jamais recalculés.
+ */
+export function fichePro({ reglages, employe, dossier, soldeConges } = {}) {
+  const e = reglages?.entreprise && typeof reglages.entreprise === 'object' ? reglages.entreprise : {};
+  const d = dossier && typeof dossier === 'object' ? dossier : {};
+  const declare = d.declare === true && [d.brutDzd, d.netDeclareDzd].every((v) => Number.isSafeInteger(v) && v > 0);
+  const brut = declare ? d.brutDzd : 0;
+  return {
+    employeur: {
+      raisonSociale: txt(e.nom, 60) || txt(reglages?.nomEntreprise, 60), adresse: [txt(e.adresse), txt(e.adresse2)].filter(Boolean).join(' — '),
+      rc: txt(e.rc, 30), nif: txt(e.nif, 30), nis: txt(e.nis, 30), ai: txt(e.ai, 30), cnas: txt(e.cnas, 30),
+    },
+    salarie: {
+      nom: txt(employe?.nom, 60), poste: txt(d.poste), matricule: txt(d.matricule, 30), numSs: txt(d.numSs, 30),
+      contrat: txt(d.contrat, 30), dateEmbauche: typeof d.dateEmbauche === 'string' ? d.dateEmbauche : '',
+    },
+    declare: declare ? {
+      brutDzd: d.brutDzd, cnasDzd: posInt(d.cnasDzd), irgDzd: posInt(d.irgDzd), netDzd: d.netDeclareDzd,
+      ...controleSalaireDeclare({ brutDzd: d.brutDzd, cnasDzd: d.cnasDzd, irgDzd: d.irgDzd, netDzd: d.netDeclareDzd }),
+    } : null,
+    conges: soldeConges ? { droit: posInt(soldeConges.droit), pris: posInt(soldeConges.pris), solde: Number.isSafeInteger(soldeConges.solde) ? soldeConges.solde : 0 } : null,
+    chargesPatronalesDzd: declare ? chargesPatronalesEstimees(brut) : 0,
+  };
+}

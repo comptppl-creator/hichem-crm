@@ -18,6 +18,14 @@ export async function lirePoste(employeId) {
   try { return String((await dossiers.get(employeId))?.poste ?? ''); } catch { return ''; }
 }
 
+/** Dossier RH + solde de congés de l'année d'un employé, pour la fiche de paie (admin) ; vides si illisible : n'empêche jamais d'imprimer. */
+export async function lireDossierPourPaie(employeId) {
+  try {
+    const [dos, cg] = await Promise.all([dossiers.get(employeId), chargerCongesEmploye(employeId)]);
+    return { dossier: dos ?? null, conges: cg };
+  } catch { return { dossier: null, conges: [] }; }
+}
+
 /** Tous les dossiers (un par employé) sous forme { employeId: dossier }. */
 export async function chargerDossiers() {
   const l = await dossiers.list({ limit: 200 });

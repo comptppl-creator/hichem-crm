@@ -41,14 +41,15 @@ export function paiementsEmploye(depenses, employeId, mois) {
 /** Titre de poste (dossier RH), seulement s'il est rempli : texte nettoyé, 120 caractères au plus. */
 export const posteImprimable = (poste) => (typeof poste === 'string' ? poste.replace(/\s+/g, ' ').trim().slice(0, 120) : '');
 
-export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages, poste } = {}) {
+export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages, poste, pro = null } = {}) {
   if (!fiche || !employe || !estMois(mois) || fiche.employeId !== employe.id) return null;
   return {
     type: 'bulletin',
     numero: numeroBulletin(employe.id, mois),
     mois,
     entreprise: enteteEntreprise(reglages),
-    employe: { id: employe.id, nom: employe.nom ?? '', poste: posteImprimable(poste) },
+    employe: { id: employe.id, nom: employe.nom ?? '', poste: posteImprimable(poste || pro?.salarie?.poste) },
+    pro: pro && typeof pro === 'object' ? pro : null,
     baseDzd: entier(fiche.baseDzd),
     primeEquipeDzd: entier(fiche.primeEquipeDzd),
     primesManuellesDzd: entier(fiche.primesManuellesDzd),

@@ -15,6 +15,7 @@ export default {
   'reglages.legal.nif': 'NIF',
   'reglages.legal.rc': 'Registre de commerce (RC)',
   'reglages.legal.nis': 'NIS',
+  'reglages.legal.cnas': 'N° employeur CNAS (fiche de paie)',
   'reglages.legal.ai': 'Article d’imposition (AI)',
   'reglages.legal.mentionLegale': 'Mention en bas des documents',
   'reglages.legal.mentionLegale_aide': 'À faire valider par votre comptable.',

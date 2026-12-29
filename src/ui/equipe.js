@@ -29,6 +29,8 @@ import { indicateurs, performanceMembres } from '../core/operations.js';
 import { calculerPrimes, primeClassique, simulation, tachesParEmploye } from '../core/bonuses.js';
 import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance, totalPaye } from '../core/payroll.js';
 import { donneesBulletin, donneesRecuPaie, paiementsEmploye } from '../core/bulletin-paie.js';
+import { fichePro } from '../core/paie-pro.js';
+import { soldeConges } from '../core/rh.js';
 import { validerReclamation } from '../core/validation.js';
 import { signalement } from './signalement.js';
 import { ecranEvaluation } from './equipe-evaluation.js';
@@ -874,7 +876,9 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     // D51 : bulletin imprimable (A4) — admin seulement (cet écran l'est déjà) ; les chiffres sont ceux de la fiche ci-dessus
     C.bouton({ libelle: t('bp.bouton'), variante: 'secondaire', id: `btn-bulletin-${e.id}`, onClick: async () => {
       const [ui, rh] = await Promise.all([import('./bulletin-paie.js'), import('../data/rh.js')]);
-      ui.ouvrirBulletin(ctx, donneesBulletin({ fiche: f, employe: e, mois, depenses: lu.depenses, reglages: ctx.reglages, poste: await rh.lirePoste(e.id) }));
+      const { dossier, conges } = await rh.lireDossierPourPaie(e.id);
+      const pro = fichePro({ reglages: ctx.reglages, employe: e, dossier, soldeConges: soldeConges(dossier, conges, e.id, mois.slice(0, 4)) });
+      ui.ouvrirBulletin(ctx, donneesBulletin({ fiche: f, employe: e, mois, depenses: lu.depenses, reglages: ctx.reglages, poste: dossier?.poste ?? '', pro }));
     } }),
   ];
   const details = [];

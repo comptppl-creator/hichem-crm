@@ -28,6 +28,38 @@ function autorise(ctx) {
 const signatures = () => C.el('div', { class: 'document-signature' },
   C.el('div', { text: t('bp.signature_employe') }), C.el('div', { text: t('bp.signature_direction') }));
 
+/** Blocs « fiche de paie professionnelle » (employeur, salarié, salaire déclaré, congés, charges patronales) : seulement ce qui est rempli. */
+function blocsPro(b) {
+  const p = b.pro;
+  if (!p) return [];
+  const kv = (id, titre, lignes) => {
+    const l = lignes.filter(([, v]) => v !== '' && v !== null && v !== undefined);
+    return l.length ? C.el('div', { class: 'document-bloc', id },
+      C.el('h2', { class: 'document-sous-titre', text: titre }),
+      tableau([t('bp.pro.rubrique'), t('bp.pro.valeur')], l, { classeNum: [] })) : null;
+  };
+  const e = p.employeur;
+  const s = p.salarie;
+  const dec = p.declare;
+  return [
+    kv('bulletin-employeur', t('bp.pro.employeur'), [
+      [t('bp.pro.raison'), e.raisonSociale], [t('bp.pro.adresse'), e.adresse], [t('bp.pro.rc'), e.rc], [t('bp.pro.nif'), e.nif],
+      [t('bp.pro.nis'), e.nis], [t('bp.pro.ai'), e.ai], [t('bp.pro.cnas_employeur'), e.cnas]]),
+    kv('bulletin-salarie', t('bp.pro.salarie'), [
+      [t('bp.pro.nom'), s.nom], [t('bp.pro.poste'), s.poste], [t('bp.pro.matricule'), s.matricule], [t('bp.pro.num_ss'), s.numSs],
+      [t('bp.pro.contrat'), s.contrat], [t('bp.pro.entree'), s.dateEmbauche ? formatDate(s.dateEmbauche) : '']]),
+    dec ? C.el('div', { class: 'document-bloc', id: 'bulletin-declare' },
+      C.el('h2', { class: 'document-sous-titre', text: t('bp.pro.declare') }),
+      tableau([t('doc.col_designation'), t('doc.col_montant')], [
+        [t('bp.pro.brut'), montant(dec.brutDzd)], [t('bp.pro.cnas'), `− ${montant(dec.cnasDzd)}`], [t('bp.pro.irg'), `− ${montant(dec.irgDzd)}`],
+        [t('bp.pro.net_declare'), montant(dec.netDzd)]], { classeNum: [1] }),
+      dec.coherent ? null : C.el('p', { class: 'document-note', id: 'bulletin-ecart', text: t('bp.pro.ecart') }),
+      C.el('p', { class: 'document-note', id: 'bulletin-patronal', text: t('bp.pro.patronal', { v: montant(p.chargesPatronalesDzd) }) })) : null,
+    p.conges ? kv('bulletin-conges', t('bp.pro.conges'), [
+      [t('bp.pro.conges_droit'), String(p.conges.droit)], [t('bp.pro.conges_pris'), String(p.conges.pris)], [t('bp.pro.conges_solde'), String(p.conges.solde)]]) : null,
+  ].filter(Boolean);
+}
+
 export function ouvrirBulletin(ctx, b) {
   if (!autorise(ctx) || !b) return null;
   const titre = t('bp.titre');
@@ -46,6 +78,7 @@ export function ouvrirBulletin(ctx, b) {
       C.el('span', { id: 'bulletin-mois', text: t('bp.mois', { mois: libelleMois(b.mois) }) })),
     C.el('div', { class: 'document-meta' }, C.el('span', { id: 'bulletin-employe', text: t('bp.employe', { nom: b.employe.nom }) }),
       b.employe.poste ? C.el('span', { id: 'bulletin-poste', text: t('bp.poste', { poste: b.employe.poste }) }) : null),
+    ...blocsPro(b),
     tableau([t('doc.col_designation'), t('doc.col_montant')], lignes, { classeNum: [1] }),
     C.el('div', { class: 'document-total', id: 'bulletin-brut' }, C.el('span', { text: t('equipe.paie.brut') }), C.el('span', { text: montant(b.brutDzd) })),
     C.el('div', { class: 'document-total fort', id: 'bulletin-net' }, C.el('span', { text: t('equipe.paie.net') }), C.el('span', { text: montant(b.netDzd) })),

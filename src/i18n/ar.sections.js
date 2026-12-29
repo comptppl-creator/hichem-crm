@@ -15,6 +15,7 @@ export default {
   'reglages.legal.nif': 'NIF',
   'reglages.legal.rc': 'السجل التجاري (RC)',
   'reglages.legal.nis': 'NIS',
+  'reglages.legal.cnas': 'رقم المستخدم CNAS (كشف الراتب)',
   'reglages.legal.ai': 'مادة الإخضاع (AI)',
   'reglages.legal.mentionLegale': 'عبارة أسفل الوثائق',
   'reglages.legal.mentionLegale_aide': 'يُستحسن أن يراجعها المحاسب.',

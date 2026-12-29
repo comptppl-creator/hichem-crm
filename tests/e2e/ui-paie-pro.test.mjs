@@ -25,6 +25,9 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     const publie = serverNow ?? new Date();
     await adminSet('paieEmploye/douaa', { employeId: 'douaa', mois: '2027-01', netDzd: 50000, primeDzd: 10250, primeMinDzd: 2500, primeMaxDzd: 18000, publieLe: publie, publiePar: 'x' });
     await adminSet('paieEmploye/ryma', { employeId: 'ryma', mois: '2027-01', netDzd: 61111, primeDzd: 17000, primeMinDzd: 2500, primeMaxDzd: 18000, publieLe: publie, publiePar: 'x' });
+    await adminSet('dossiersRh/douaa', { poste: 'Monteuse', contrat: 'CDI', telephone: '', urgence: '', notes: '', dateEmbauche: '2026-02-01', finContrat: null, finEssai: null,
+      droitAnnuel: 30, matricule: 'M-12', numSs: '99887766', declare: true, brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDeclareDzd: 79000, source: 'app', ...meta });
+    await adminSet('settings/general', { entreprise: { nom: 'Agence Test', adresse: '1 rue Test', adresse2: 'Alger', rc: 'RC-123', nif: 'NIF-456', nis: 'NIS-789', ai: 'AI-1', cnas: 'CN-55' } }, { merge: true });
     serveur = await serveurStatique();
     urlBase = `http://127.0.0.1:${serveur.address().port}`;
     navigateur = await playwright.chromium.launch();
@@ -58,6 +61,30 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     assert.equal(d.primeMaxDzd > d.primeMinDzd, true);
     const r = await adminGet('paieEmploye/ryma');
     assert.equal(r.netDzd, 60000);
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
+  it('bulletin pro (admin) : employeur, salarié, salaire déclaré, congés, charges patronales ; sans dossier déclaré : aucun montant inventé', async () => {
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/equipe/paie', titre: 'Paie de l’équipe' });
+    await page.locator('#btn-bulletin-douaa').waitFor();
+    await page.locator('#btn-bulletin-douaa').click();
+    await page.locator('#bulletin-employeur').waitFor();
+    const emp = net(await page.locator('#bulletin-employeur').textContent());
+    for (const x of ['Agence Test', 'RC-123', 'NIF-456', 'NIS-789', 'AI-1', 'CN-55', '1 rue Test']) assert.ok(emp.includes(x), `employeur : « ${x} » manquant : ${emp}`);
+    const sal = net(await page.locator('#bulletin-salarie').textContent());
+    for (const x of ['Monteuse', 'M-12', '99887766', 'CDI']) assert.ok(sal.includes(x), `salarié : « ${x} » manquant : ${sal}`);
+    const dec = net(await page.locator('#bulletin-declare').textContent());
+    for (const x of ['100 000', '9 000', '12 000', '79 000', '26 000']) assert.ok(dec.includes(x), `salaire déclaré : « ${x} » manquant : ${dec}`);
+    assert.equal(await page.locator('#bulletin-ecart').count(), 0, 'cohérent : pas d\'alerte');
+    assert.match(net(await page.locator('#bulletin-conges').textContent()), /30/);
+    assert.match(net(await page.locator('#bulletin-lettres').textContent()), /Net à payer en lettres/);
+    await page.locator('#btn-doc-fermer').click();
+    // Ryma : pas de dossier → ni blocs employeur vides ni salaire déclaré
+    await page.locator('#btn-bulletin-ryma').click();
+    await page.locator('#document-feuille').waitFor();
+    assert.equal(await page.locator('#bulletin-declare').count(), 0);
+    assert.equal(await page.locator('#bulletin-salarie').count(), 1, 'le nom du salarié reste imprimé');
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });
