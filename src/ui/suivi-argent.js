@@ -9,6 +9,7 @@
 // =============================================================================
 import * as C from './composants.js';
 import { listePaginee } from './pagination.js';
+import { donneesBonPaiement } from '../core/bon-paiement.js';
 import { t, aCle, formatDate } from '../i18n/index.js';
 import { formatDzd, formatUsd } from '../core/money.js';
 import { CAISSES, CATEGORIES, CATEGORIES_PAIE } from '../core/constants.js';
@@ -182,7 +183,13 @@ function ecranFrais(ctx, d, p, codePeriode, changerPeriode) {
       id: `frais-${x.id}`, titre: x.libelle || libCategorie(x.categorie),
       detail: [formatDate(x.date), libCategorie(x.categorie), libCaisse(x.caisse), x.caisse === 'usdt' ? iso(formatUsd(x.montantUsdCents)) : null,
         x.chargeFixeId ? t('suivi.frais.charge_fixe') : null].filter(Boolean).join(' · '),
-      badge: C.badge(formatDzd(x.montantDzd), CATEGORIES_PAIE.includes(x.categorie) ? 'info' : 'alerte') }) });
+      badge: C.badge(formatDzd(x.montantDzd), CATEGORIES_PAIE.includes(x.categorie) ? 'info' : 'alerte'),
+      // Admin : bon de paiement imprimable (A4) pour tout paiement sortant, avec le cachet s'il est importé.
+      action: admin ? { libelle: t('bon.bouton'), onClick: async () => {
+        const [ui, M] = await Promise.all([import('./bulletin-paie.js'), import('../data/cachet.js')]);
+        const employe = x.employeId ? (d.employes ?? []).find((e) => e.id === x.employeId) ?? null : null;
+        ui.ouvrirBonPaiement(ctx, donneesBonPaiement({ depense: x, employe, reglages: ctx.reglages, cachet: await M.lireCachet() }));
+      } } : null }) });
 
   // Budgets mensuels : seulement quand la période est un mois entier (plafonds mensuels des Réglages).
   const budgets = () => {

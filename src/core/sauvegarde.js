@@ -13,7 +13,7 @@ export const COLLECTIONS_SAUVEGARDE = [
   'rdvStudio', 'rdvStudioJours', 'shootingsStudio', 'studioReglages', 'trackingPublic', 'trackingLiens',
   'demandesActualisation', 'demandesVerification', 'bilansJour', 'objectifsSemaine', 'comptagesCaisse', 'relances',
   'propositionsAssistant', 'compteursAssistant', 'auditAssistant', 'paieAssistant',
-  'activiteJour', 'anomalies', 'paieEmploye',
+  'activiteJour', 'anomalies', 'paieEmploye', 'cachets',
   'cloturesMois', 'cloturesMoisPrive',
   'planningSemaines', 'planningHoraires', 'planningConges', 'planningFeries', 'problemes', 'rapportsMidi', 'passationsSoir', 'fichesJour',   // lots 9, 10 et planning
   'discussions',

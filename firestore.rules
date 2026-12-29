@@ -2241,7 +2241,21 @@ service cloud.firestore {
       allow delete: if estAdmin();
     }
 
-    // paieEmploye/{employeId} — « mon salaire, ma prime » : projection écrite par l'ADMIN seul. Chaque employé ne lit
+    // cachets/entreprise — photo du cachet de l'entreprise (image réduite en data URL, ≤ 200 000 caractères). LUE et
+    // modifiée par l'ADMIN SEUL (ni équipe ni assistante), retirable (suppression). Imprimée sur fiches de paie et bons de paiement.
+    function cachetValide(d) {
+      return d.keys().hasOnly(['image', 'majLe', 'majPar']) && d.keys().hasAll(['image', 'majLe', 'majPar'])
+          && d.image is string && d.image.size() > 0 && d.image.size() <= 200000
+          && d.image.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$')
+          && d.majLe == request.time && d.majPar == request.auth.uid;
+    }
+    match /cachets/{id} {
+      allow read: if estAdmin() && id == 'entreprise';
+      allow create, update: if estAdmin() && id == 'entreprise' && cachetValide(nouv());
+      allow delete: if estAdmin() && id == 'entreprise';
+    }
+
+    // paieEmploye/{employeId} — « mon salaire, ma prime" : projection écrite par l'ADMIN seul. Chaque employé ne lit
     // QUE son propre document (le compte doit être actif, rôle equipe, rattaché à ce membre : users/{uid}.membre == id).
     // Jamais le document d'un autre, jamais d'écriture par l'employé ; l'équipe sans membre n'y a rien ; l'assistant LIT (lecture seule).
     function paieEmployeValide(id, d) {

@@ -42,7 +42,7 @@ async function ecranLegal(conteneur, ctx) {
   const champs = [f('activite', 80), f('email', 120, { type: 'email', inputmode: 'email' }), f('adresse2', 120),
     f('nif', 30), f('rc', 30), f('nis', 30), f('ai', 30), f('cnas', 30), f('mentionLegale', 200, { aide: t('reglages.legal.mentionLegale_aide') })];
   const lire = (v) => ({ entreprise: Object.fromEntries(champs.map((c) => [c.nom, String(v[c.nom] ?? '').trim()])) });
-  return monter(conteneur, ctx, {
+  const r = await monter(conteneur, ctx, {
     titre: t('reglages.legal.titre'), sousTitre: t('reglages.legal.sous_titre'),
     construire: (enregistrer) => C.formulaire({
       id: 'form-legal', champs,
@@ -50,6 +50,10 @@ async function ecranLegal(conteneur, ctx) {
       onEnvoyer: async (v) => enregistrer(lire(v)),
     }),
   });
+  // Cachet : photo importée par l'admin (stockée dans la base, jamais dans le dépôt).
+  const pile = conteneur.querySelector('.pile');
+  if (pile && ctx.estAdmin) pile.append((await import('./cachet.js')).carteCachet(ctx));
+  return r;
 }
 
 async function ecranPaiements(conteneur, ctx) {

@@ -461,6 +461,7 @@ export default {
   'import.coll.paieAssistant': 'الأجور (عرض المساعد)',
   'import.coll.activiteJour': 'نشاط اليوم',
   'import.coll.anomalies': 'أعطال مكتشفة',
+  'import.coll.cachets': 'ختم المؤسسة',
   'import.coll.paieEmploye': 'الراتب والمنحة المنشورة للعمال',
   'import.coll.cloturesMois': 'الإغلاقات الشهرية',
   'import.coll.cloturesMoisPrive': 'الإغلاقات الشهرية (تفاصيل خاصة)',

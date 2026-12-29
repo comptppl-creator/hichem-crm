@@ -25,8 +25,10 @@ function autorise(ctx) {
   return ok;
 }
 
-const signatures = () => C.el('div', { class: 'document-signature' },
-  C.el('div', { text: t('bp.signature_employe') }), C.el('div', { text: t('bp.signature_direction') }));
+const signatures = (cachet = null) => C.el('div', { class: 'document-signature' },
+  C.el('div', { text: t('bp.signature_employe') }),
+  C.el('div', {}, C.el('span', { text: t('bp.signature_direction') }),
+    cachet ? C.el('img', { class: 'document-cachet', id: 'document-cachet', attrs: { src: cachet, alt: t('cachet.alt') } }) : null));
 
 /** Blocs « fiche de paie professionnelle » (employeur, salarié, salaire déclaré, congés, charges patronales) : seulement ce qui est rempli. */
 function blocsPro(b) {
@@ -90,12 +92,12 @@ export function ouvrirBulletin(ctx, b) {
         b.paiements.map((p) => [formatDate(p.date), [t(`categorie.${p.categorie}`), p.caisse ? t(`caisse.${p.caisse}`) : null].filter(Boolean).join(' — '), montant(p.montantDzd)]),
         { classeNum: [2] })
       : C.el('p', { class: 'document-note', text: t('bp.aucun_paiement') }),
-    signatures(),
+    signatures(b.cachet),
     C.el('p', { class: 'document-pied', text: t('bp.confidentiel') }));
   return afficherDocument(feuille, { titre });
 }
 
-export function ouvrirRecuPaie(ctx, r) {
+export function ouvrirRecuPaie(ctx, r, { boutonsExtra = [] } = {}) {
   if (!autorise(ctx) || !r) return null;
   const titre = t('bp.recu_titre');
   const lettres = montantEnLettres(r.montantDzd, langue());
@@ -113,7 +115,34 @@ export function ouvrirRecuPaie(ctx, r) {
     C.el('div', { class: 'document-total fort', id: 'document-montant' }, C.el('span', { text: t('bp.recu_total') }), C.el('span', { text: montant(r.montantDzd) })),
     lettres ? C.el('p', { class: 'document-lettres', id: 'document-lettres', text: t('bp.recu_lettres', { texte: lettres }) }) : null,
     C.el('p', { class: 'document-note', text: t('bp.recu_texte', { nom: r.employe.nom }) }),
-    signatures(),
+    signatures(r.cachet),
+    C.el('p', { class: 'document-pied', text: t('bp.confidentiel') }));
+  return afficherDocument(feuille, { titre, boutonsExtra });
+}
+
+/** Bon de paiement A4 (admin) : numéro, date, bénéficiaire, montant en chiffres et en lettres, motif, mode, signatures, cachet. */
+export function ouvrirBonPaiement(ctx, bon) {
+  if (!autorise(ctx) || !bon) return null;
+  const titre = t('bon.titre');
+  const lettres = montantEnLettres(bon.montantDzd, langue());
+  const feuille = C.el('article', { class: 'document-feuille', id: 'document-feuille', data: { numero: bon.numero } },
+    enteteFeuille(bon.entreprise, ctx.reglages),
+    C.el('h1', { class: 'document-titre', text: titre }),
+    C.el('div', { class: 'document-meta' },
+      C.el('span', { id: 'document-numero', text: t('doc.numero', { numero: bon.numero }) }),
+      C.el('span', { id: 'bon-date', text: t('doc.date', { date: bon.date ? formatDate(bon.date) : '' }) })),
+    tableau([t('bon.rubrique'), t('bon.valeur')], [
+      [t('bon.beneficiaire'), bon.beneficiaire || '—'],
+      [t('bon.motif'), [bon.categorie ? t(`categorie.${bon.categorie}`) : null, bon.motif || null].filter(Boolean).join(' — ') || '—'],
+      [t('bon.mode'), bon.caisse ? t(`caisse.${bon.caisse}`) : '—'],
+      bon.periode ? [t('bon.periode'), libelleMois(bon.periode)] : null,
+    ].filter(Boolean), { classeNum: [] }),
+    C.el('div', { class: 'document-total fort', id: 'bon-montant' }, C.el('span', { text: t('bon.montant') }), C.el('span', { text: montant(bon.montantDzd) })),
+    lettres ? C.el('p', { class: 'document-lettres', id: 'bon-lettres', text: t('bon.lettres', { texte: lettres }) }) : null,
+    C.el('div', { class: 'document-signature' },
+      C.el('div', { text: t('bon.signature_beneficiaire') }),
+      C.el('div', {}, C.el('span', { text: t('bon.signature_direction') }),
+        bon.cachet ? C.el('img', { class: 'document-cachet', id: 'document-cachet', attrs: { src: bon.cachet, alt: t('cachet.alt') } }) : null)),
     C.el('p', { class: 'document-pied', text: t('bp.confidentiel') }));
   return afficherDocument(feuille, { titre });
 }

@@ -6,6 +6,7 @@
 import { entier } from './money.js';
 import { estJour, estMois } from './dates.js';
 import { codeCourt, enteteEntreprise } from './documents.js';
+import { cachetImprimable } from './cachet.js';
 
 export const CATEGORIES_PAIEMENT_SALAIRE = Object.freeze(['salaire', 'acompte', 'prime']);
 
@@ -41,7 +42,7 @@ export function paiementsEmploye(depenses, employeId, mois) {
 /** Titre de poste (dossier RH), seulement s'il est rempli : texte nettoyé, 120 caractères au plus. */
 export const posteImprimable = (poste) => (typeof poste === 'string' ? poste.replace(/\s+/g, ' ').trim().slice(0, 120) : '');
 
-export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages, poste, pro = null } = {}) {
+export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages, poste, pro = null, cachet = null } = {}) {
   if (!fiche || !employe || !estMois(mois) || fiche.employeId !== employe.id) return null;
   return {
     type: 'bulletin',
@@ -50,6 +51,7 @@ export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages,
     entreprise: enteteEntreprise(reglages),
     employe: { id: employe.id, nom: employe.nom ?? '', poste: posteImprimable(poste || pro?.salarie?.poste) },
     pro: pro && typeof pro === 'object' ? pro : null,
+    cachet: cachetImprimable(cachet),
     baseDzd: entier(fiche.baseDzd),
     primeEquipeDzd: entier(fiche.primeEquipeDzd),
     primesManuellesDzd: entier(fiche.primesManuellesDzd),
@@ -67,7 +69,7 @@ export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages,
 }
 
 /** Reçu d'un paiement de salaire (une dépense de paie). Null si ce n'est pas un paiement de salaire de cet employé. */
-export function donneesRecuPaie({ depense, employe, reglages, poste } = {}) {
+export function donneesRecuPaie({ depense, employe, reglages, poste, cachet = null } = {}) {
   if (!depense || !employe || depense.employeId !== employe.id || !CATEGORIES_PAIEMENT_SALAIRE.includes(depense.categorie)) return null;
   return {
     type: 'recu_paie',
@@ -76,6 +78,7 @@ export function donneesRecuPaie({ depense, employe, reglages, poste } = {}) {
     mois: estMois(depense.periode) ? depense.periode : '',
     entreprise: enteteEntreprise(reglages),
     employe: { id: employe.id, nom: employe.nom ?? '', poste: posteImprimable(poste) },
+    cachet: cachetImprimable(cachet),
     categorie: depense.categorie,
     caisse: depense.caisse ?? null,
     montantDzd: entier(depense.montantDzd),

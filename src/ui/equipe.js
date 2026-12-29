@@ -30,6 +30,7 @@ import { calculerPrimes, primeClassique, simulation, tachesParEmploye } from '..
 import { avertissementPaiement, ficheFigee, fichePaie, retenueAvance, totalPaye } from '../core/payroll.js';
 import { donneesBulletin, donneesRecuPaie, paiementsEmploye } from '../core/bulletin-paie.js';
 import { fichePro } from '../core/paie-pro.js';
+import { donneesBonPaiement } from '../core/bon-paiement.js';
 import { soldeConges } from '../core/rh.js';
 import { validerReclamation } from '../core/validation.js';
 import { signalement } from './signalement.js';
@@ -876,9 +877,9 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     // D51 : bulletin imprimable (A4) — admin seulement (cet écran l'est déjà) ; les chiffres sont ceux de la fiche ci-dessus
     C.bouton({ libelle: t('bp.bouton'), variante: 'secondaire', id: `btn-bulletin-${e.id}`, onClick: async () => {
       const [ui, rh] = await Promise.all([import('./bulletin-paie.js'), import('../data/rh.js')]);
-      const { dossier, conges } = await rh.lireDossierPourPaie(e.id);
+      const [{ dossier, conges }, cachet] = await Promise.all([rh.lireDossierPourPaie(e.id), import('../data/cachet.js').then((M) => M.lireCachet())]);
       const pro = fichePro({ reglages: ctx.reglages, employe: e, dossier, soldeConges: soldeConges(dossier, conges, e.id, mois.slice(0, 4)) });
-      ui.ouvrirBulletin(ctx, donneesBulletin({ fiche: f, employe: e, mois, depenses: lu.depenses, reglages: ctx.reglages, poste: dossier?.poste ?? '', pro }));
+      ui.ouvrirBulletin(ctx, donneesBulletin({ fiche: f, employe: e, mois, depenses: lu.depenses, reglages: ctx.reglages, poste: dossier?.poste ?? '', pro, cachet }));
     } }),
   ];
   const details = [];
@@ -893,8 +894,10 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     details.push(C.blocDetails(t('bp.paiements_liste', { n: paiements.length }), [C.liste(paiements.map((p) => C.ligneCliquable({
       id: `paiement-${p.id}`, titre: `${t(`categorie.${p.categorie}`)} — ${dzd(p.montantDzd)}`, detail: [formatDate(p.date), p.caisse ? t(`caisse.${p.caisse}`) : null].filter(Boolean).join(' · '),
       action: { libelle: t('bp.recu_bouton'), onClick: async () => {
-        const [ui, rh] = await Promise.all([import('./bulletin-paie.js'), import('../data/rh.js')]);
-        ui.ouvrirRecuPaie(ctx, donneesRecuPaie({ depense: lu.depenses.find((x) => x.id === p.id), employe: e, reglages: ctx.reglages, poste: await rh.lirePoste(e.id) }));
+        const [ui, rh, cachet] = await Promise.all([import('./bulletin-paie.js'), import('../data/rh.js'), import('../data/cachet.js').then((M) => M.lireCachet())]);
+        const dep = lu.depenses.find((x) => x.id === p.id);
+        const bon = C.bouton({ libelle: t('bon.bouton'), variante: 'secondaire', plein: true, id: 'btn-doc-bon', onClick: () => ui.ouvrirBonPaiement(ctx, donneesBonPaiement({ depense: dep, employe: e, reglages: ctx.reglages, cachet })) });
+        ui.ouvrirRecuPaie(ctx, donneesRecuPaie({ depense: dep, employe: e, reglages: ctx.reglages, poste: await rh.lirePoste(e.id), cachet }), { boutonsExtra: [bon] });
       } },
     })))]));
   }
