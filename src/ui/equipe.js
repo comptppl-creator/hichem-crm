@@ -822,7 +822,19 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
           ctx.toast(t('avalider.paie.retiree'), 'succes');
         } catch (e) { console.error(e); ctx.toast(C.messageErreur(e), 'erreur'); }
       } })));
-  entete.append(projection);
+  // « Mon salaire, ma prime » : l'admin publie, chaque employé lit SEUL son document (règles Firestore).
+  const pe = reglageEvaluation(ctx.reglages);
+  const publierEmployes = C.el('div', { class: 'pile', id: 'paie-employes' },
+    C.el('h3', { class: 'titre-section', text: t('mapaie.publier') }),
+    C.el('p', { class: 'texte-discret', text: t('mapaie.publier_aide') }),
+    C.bouton({ libelle: t('mapaie.publier'), variante: 'secondaire', id: 'btn-paie-employes', onClick: async () => {
+      try {
+        const api = await import('../data/paie-employe.js');
+        const n = await api.publierPaieEmployes({ mois, fiches: fiches.map((x) => x.f), primes, minDzd: pe.primeMinDzd, maxDzd: pe.primeMaxDzd });
+        ctx.toast(t('mapaie.publiee', { n }), 'succes');
+      } catch (e) { console.error(e); ctx.toast(C.messageErreur(e), 'erreur'); }
+    } }));
+  entete.append(projection, publierEmployes);
   const cartes = fiches.map(({ e, f }) => carteFiche(e, f, mois, lu, d, ctx, recharger, figee));
   return [entete, ...cartes];
 }

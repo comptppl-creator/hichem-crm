@@ -36,7 +36,7 @@ test('lecture : chaque employé lit SON document et JAMAIS celui d\'un autre', a
   await ok(lire(U.admin, chemin('ryma')));
 });
 
-test('lecture : jamais en liste par un employé, ni par un compte partagé, inactif ou sans profil (l'assistante lit, sans écrire) ; employé qui modifie : refusé', async () => {
+test('lecture : jamais en liste par un employé, ni par un compte partagé, inactif ou sans profil (assistante : lecture seule) ; employé qui modifie : refusé', async () => {
   await seed(chemin('douaa'), { ...ligne('douaa', U.admin), publieLe: new Date() });
   await ko(getDocs(collection(await db(U.douaa), 'paieEmploye')));
   await ok(getDocs(collection(await db(U.admin), 'paieEmploye')));

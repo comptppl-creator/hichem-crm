@@ -975,3 +975,10 @@ html[data-notif-site] .menu-lien[data-menu="clients"]::after, html[data-notif-si
   content: var(--notif-site-n); position: absolute; top: 2px; inset-inline-end: 4px; min-width: 20px; padding: 0 5px;
   border-radius: 10px; background: var(--danger); color: #fff; font-size: .8125rem; font-weight: 700; line-height: 20px;
 }
+
+/* Mon salaire, ma prime : jauge du minimum au maximum + emoji (aucun classement) */
+.mapaie-jauge { display: flex; align-items: center; gap: 12px; }
+.mapaie-emoji { font-size: 2rem; line-height: 1; }
+.mapaie-piste { flex: 1; height: 14px; border-radius: 999px; background: var(--bord, #e5e7eb); overflow: hidden; }
+.mapaie-barre { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #60a5fa, #6366f1); transition: width .4s ease; }
+.mapaie-bornes { display: flex; justify-content: space-between; gap: 8px; font-size: 1rem; color: var(--texte-discret, #6b7280); }

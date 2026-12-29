@@ -74,3 +74,15 @@ test('conges — modification par l\'admin autorisée, par l\'équipe refusée',
   await ok(modifier(U.admin, `conges/${id}`, { note: 'corrigé', ...maj(U.admin) }));
   await ko(modifier(U.douaa, `conges/${id}`, { note: 'x', ...maj(U.douaa) }));
 });
+
+// Paie pro : matricule, n° de sécurité sociale et salaire déclaré (brut, CNAS, IRG, net) — admin seul, entiers positifs ou absents.
+test('dossiersRh — salaire déclaré : accepté (entiers ≥ 0 ou null), refusé si négatif, décimal, texte, trop long ou champ inconnu', async () => {
+  const bon = { matricule: 'M-12', numSs: '000000000000', declare: true, brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDeclareDzd: 79000 };
+  await ok(creer(U.admin, `dossiersRh/${nid('emp')}`, dossier(U.admin, bon)));
+  await ok(creer(U.admin, `dossiersRh/${nid('emp')}`, dossier(U.admin, { declare: false, brutDzd: null, netDeclareDzd: null })));
+  for (const m of [{ brutDzd: -1 }, { cnasDzd: 1.5 }, { irgDzd: '12000' }, { netDeclareDzd: 2000000000 }, { declare: 'oui' },
+    { matricule: 'x'.repeat(31) }, { numSs: 'y'.repeat(31) }, { salaireNet: 5 }]) {
+    await ko(creer(U.admin, `dossiersRh/${nid('emp')}`, dossier(U.admin, m)), JSON.stringify(m));
+  }
+  await ko(creer(U.douaa, `dossiersRh/${nid('emp')}`, dossier(U.douaa, bon)));
+});

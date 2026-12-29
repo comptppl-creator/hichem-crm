@@ -28,6 +28,7 @@ import { preparerObjectifs, sectionObjectifs } from './objectifs-semaine.js';
 import { ROLES_DISCUSSION } from '../core/discussion.js';
 import { preparerCloture, sectionCloture, carteEcartsCaisse } from './cloture-caisse.js';
 import { feter, carteBadges } from './fete.js';
+import { carteMaPaie } from './ma-paie.js';
 
 const ACTIONS = {
   passation: { libelle: 'bouton.passation', ton: 'alerte' },
@@ -110,6 +111,7 @@ export async function afficher(conteneur, ctx) {
           sectionObjectifs(ctx, objectifs, { recharger: charger }),
           sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
             bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
+          carteMaPaie(ctx),
           carteBadges(ctx),
           // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée ») et liens.
           ctx.estAdmin ? null : blocFicheDuJour(ctx),
