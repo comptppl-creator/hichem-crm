@@ -2235,6 +2235,23 @@ service cloud.firestore {
       allow delete: if estAdmin();
     }
 
+    // paieEmploye/{employeId} — « mon salaire, ma prime » : projection écrite par l'ADMIN seul. Chaque employé ne lit
+    // QUE son propre document (le compte doit être actif, rôle equipe, rattaché à ce membre : users/{uid}.membre == id).
+    // Jamais le document d'un autre, jamais d'écriture par l'employé, l'équipe sans membre ni l'assistant n'y ont rien.
+    function paieEmployeValide(id, d) {
+      return d.keys().hasOnly(['employeId', 'mois', 'netDzd', 'primeDzd', 'primeMinDzd', 'primeMaxDzd', 'publieLe', 'publiePar'])
+          && d.keys().hasAll(['employeId', 'mois', 'netDzd', 'primeDzd', 'primeMinDzd', 'primeMaxDzd', 'publieLe', 'publiePar'])
+          && d.employeId == id && id.matches('^[A-Za-z0-9_-]{1,128}$') && estMois(d.mois)
+          && entierPos(d.netDzd) && entierPos(d.primeDzd) && entierPos(d.primeMinDzd) && entierPos(d.primeMaxDzd)
+          && d.publieLe == request.time && d.publiePar == request.auth.uid;
+    }
+    match /paieEmploye/{employeId} {
+      allow read: if estAdmin()
+                  || (actif() && roleActif() == 'equipe' && profil().get('membre', null) == employeId);
+      allow create, update: if estAdmin() && paieEmployeValide(employeId, nouv());
+      allow delete: if false;
+    }
+
     // ===== DÉBUT lots 9, 10 et planning (ARCHITECTURE : docs/integration-lot9-10.md) =====
     // Testé par tests/rules/lots-9-10-planning.test.mjs.
     function uidValide(v) { return v is string && v.size() > 0 && v.size() <= 128; }

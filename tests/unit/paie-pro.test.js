@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  cnasPropose, chargesPatronalesEstimees, ecartSalaire, controleSalaireDeclare, jaugePrime, emojiPrime, lignePaieEmploye,
+} from '../../src/core/paie-pro.js';
+
+// Montants inventés.
+test('CNAS proposée = 9 % du brut arrondi ; jamais négative', () => {
+  assert.equal(cnasPropose(100000), 9000);
+  assert.equal(cnasPropose(45555), 4100);
+  for (const v of [0, -5, null, undefined, 1.5, 'x']) assert.equal(cnasPropose(v), 0);
+  assert.equal(chargesPatronalesEstimees(100000), 26000);
+});
+
+test('écart brut − CNAS − IRG − net : 0 = cohérent, jamais recalculé à la place de l\'admin', () => {
+  assert.equal(ecartSalaire({ brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDzd: 79000 }), 0);
+  assert.equal(ecartSalaire({ brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDzd: 78000 }), 1000);
+  const ok = controleSalaireDeclare({ brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDzd: 79000 });
+  assert.deepEqual(ok, { complet: true, ecart: 0, coherent: true });
+  const ko = controleSalaireDeclare({ brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDzd: 80000 });
+  assert.deepEqual(ko, { complet: true, ecart: -1000, coherent: false });
+  assert.equal(controleSalaireDeclare({ brutDzd: 0, netDzd: 0 }).complet, false);
+  assert.equal(controleSalaireDeclare({}).coherent, false);
+});
+
+test('jauge de prime : bornée 0–100 entre minimum et maximum', () => {
+  assert.equal(jaugePrime({ primeDzd: 2500, minDzd: 2500, maxDzd: 18000 }), 0);
+  assert.equal(jaugePrime({ primeDzd: 18000, minDzd: 2500, maxDzd: 18000 }), 100);
+  assert.equal(jaugePrime({ primeDzd: 99999, minDzd: 2500, maxDzd: 18000 }), 100);
+  assert.equal(jaugePrime({ primeDzd: 10250, minDzd: 2500, maxDzd: 18000 }), 50);
+  assert.equal(jaugePrime({ primeDzd: 0, minDzd: 0, maxDzd: 0 }), 0);
+  assert.equal(jaugePrime({ primeDzd: 500, minDzd: 0, maxDzd: 0 }), 100);
+});
+
+test('emoji : de plus en plus souriant, 5 niveaux', () => {
+  assert.deepEqual([0, 10, 40, 70, 100].map(emojiPrime), ['😐', '🙂', '😊', '😄', '🤩']);
+  assert.equal(emojiPrime(NaN), '😐');
+});
+
+test('ligne publiée : entiers positifs seulement', () => {
+  const l = lignePaieEmploye({ employeId: 'emp1', mois: '2026-12', netDzd: 50000, primeDzd: -3, primeMinDzd: 2500, primeMaxDzd: 18000 });
+  assert.deepEqual(l, { employeId: 'emp1', mois: '2026-12', netDzd: 50000, primeDzd: 0, primeMinDzd: 2500, primeMaxDzd: 18000 });
+});
