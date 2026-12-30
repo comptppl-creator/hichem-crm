@@ -79,16 +79,20 @@ export function ouvrirBulletin(ctx, b) {
     [t('equipe.paie.base'), montant(b.baseDzd)],
     b.primeEquipeDzd ? [t('equipe.paie.prime_equipe'), montant(b.primeEquipeDzd)] : null,
     b.primesManuellesDzd ? [t('equipe.paie.primes_manuelles'), montant(b.primesManuellesDzd)] : null,
+    b.indemnitePanierDzd ? [t('bp.panier'), montant(b.indemnitePanierDzd)] : null,
+    b.indemniteTransportDzd ? [t('bp.transport'), montant(b.indemniteTransportDzd)] : null,
     b.joursAbsence ? [t('equipe.paie.absences', { n: b.joursAbsence }), `− ${montant(b.retenueAbsenceDzd)}`] : null,
   ].filter(Boolean);
   const retenues = [
     [t('bp.brut_soumis'), montant(b.soumisDzd)],
     [t('bp.cnas_salarie'), `− ${montant(b.cnasDzd)}`],
+    b.indemnitePanierDzd + b.indemniteTransportDzd
+      ? [t('bp.indemnites_imposables'), `+ ${montant(b.indemnitePanierDzd + b.indemniteTransportDzd)}`] : null,
     [t('bp.imposable'), montant(b.imposableDzd)],
     [t('bp.irg'), `− ${montant(b.irgDzd)}`],
     [t('bp.salaire_net'), montant(b.salaireNetDzd)],
     [t('bp.avances_deduites'), `− ${montant(b.retenueAvancesDzd)}`],
-  ];
+  ].filter(Boolean);
   const pro = blocsPro(b);
   const feuille = C.el('article', { class: 'document-feuille', id: 'document-feuille', data: { numero: b.numero, bloque: bloque ? 'oui' : 'non' } },
     enteteFeuille(b.entreprise, ctx.reglages),

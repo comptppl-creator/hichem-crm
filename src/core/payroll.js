@@ -60,7 +60,7 @@ function statutPaie(net, paye, reste) {
  * figée). La retenue du mois = échéance + report, plafonnée à ce que la paie peut absorber ; le surplus n'est jamais perdu :
  * il ressort en `avanceResteDzd` (à reporter sur le mois suivant).
  */
-export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses = [], absences = [], avances = [], avanceReporteeDzd = 0, declareCnas = false } = {}) {
+export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses = [], absences = [], avances = [], avanceReporteeDzd = 0, declareCnas = false, indemnitePanierDzd = 0, indemniteTransportDzd = 0 } = {}) {
   const base = Math.max(0, entier(salaireBaseDzd));
   const primeEquipe = Math.max(0, entier(primeEquipeDzd));
   const primesManuelles = depensesDe(depenses, employeId, mois)
@@ -73,9 +73,12 @@ export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, dep
     .filter((a) => a && a.employeId === employeId)
     .reduce((t, a) => t + retenueAvance(a, mois), 0);
   const reportee = Math.max(0, entier(avanceReporteeDzd));
-  const brut = base + primeEquipe + primesManuelles;
-  // Salarié déclaré : CNAS 9 % et IRG au barème sur le salaire soumis (brut − absences). Non déclaré : aucune retenue légale.
-  const legal = retenuesLegales(Math.max(0, brut - retenueAbsence), declareCnas === true);
+  // Indemnités de panier et de transport (montants du contrat, saisis par l'admin) : hors CNAS, imposables à l'IRG.
+  const panier = Math.max(0, entier(indemnitePanierDzd));
+  const transport = Math.max(0, entier(indemniteTransportDzd));
+  const brut = base + primeEquipe + primesManuelles + panier + transport;
+  // Salarié déclaré : CNAS 9 % sur la partie cotisable (base + primes − absences), IRG au barème sur cotisable − CNAS + indemnités.
+  const legal = retenuesLegales(Math.max(0, base + primeEquipe + primesManuelles - retenueAbsence), declareCnas === true, panier + transport);
   const dues = echeance + reportee;
   const retenueAvances = Math.min(dues, legal.salaireNetDzd);
   const avanceReste = dues - retenueAvances;
@@ -86,6 +89,8 @@ export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, dep
     baseDzd: base,
     primeEquipeDzd: primeEquipe,
     primesManuellesDzd: primesManuelles,
+    indemnitePanierDzd: panier,
+    indemniteTransportDzd: transport,
     joursAbsence,
     retenueAbsenceDzd: retenueAbsence,
     retenueAvancesDzd: retenueAvances,
@@ -114,7 +119,7 @@ export function ficheFigee(ligne, depenses) {
   let legal = {};
   if (ajout && ligne?.declareCnas === true) {
     // Salarié déclaré : la prime versée après le gel est soumise elle aussi (CNAS + IRG recalculés sur le nouveau soumis).
-    legal = retenuesLegales(entier(ligne?.soumisDzd) + ajout, true);
+    legal = retenuesLegales(entier(ligne?.soumisDzd) + ajout, true, entier(ligne?.indemnitesDzd));
     net = Math.max(0, legal.salaireNetDzd - entier(ligne?.retenueAvancesDzd));
   }
   const paye = totalPaye(depenses, ligne?.employeId, ligne?.mois);

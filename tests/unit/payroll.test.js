@@ -85,10 +85,10 @@ describe('fichePaie', () => {
       avances: [avance()],
     });
     assert.deepEqual(f, {
-      employeId: 'douaa', mois: '2026-12', baseDzd: 40000, primeEquipeDzd: 5000, primesManuellesDzd: 0,
+      employeId: 'douaa', mois: '2026-12', baseDzd: 40000, primeEquipeDzd: 5000, primesManuellesDzd: 0, indemnitePanierDzd: 0, indemniteTransportDzd: 0,
       joursAbsence: 2, retenueAbsenceDzd: 2667, retenueAvancesDzd: 10000, avanceEcheanceDzd: 10000, avanceReporteeDzd: 0, avanceResteDzd: 0, brutDzd: 45000,
       // non déclaré : aucune retenue légale (mêmes chiffres qu'avant)
-      declareCnas: false, soumisDzd: 42333, cnasDzd: 0, imposableDzd: 42333, irgDzd: 0, salaireNetDzd: 42333, chargesPatronalesDzd: 0,
+      declareCnas: false, soumisDzd: 42333, indemnitesDzd: 0, cnasDzd: 0, imposableDzd: 42333, irgDzd: 0, salaireNetDzd: 42333, chargesPatronalesDzd: 0,
       netDzd: 32333, payeDzd: 20000, resteDzd: 12333, statut: 'partiel',
     });
   });
@@ -104,6 +104,21 @@ describe('fichePaie', () => {
     assert.equal(f.chargesPatronalesDzd, 16640);
     // cohérence de bout en bout
     assert.equal(f.netDzd, f.brutDzd - f.retenueAbsenceDzd - f.cnasDzd - f.irgDzd - f.retenueAvancesDzd);
+  });
+  test('panier et transport : dans le total, HORS CNAS, mais imposables à l\'IRG (exemple : 64 000 découpés)', () => {
+    const f = fichePaie({ employeId: 'douaa', mois: '2026-12', salaireBaseDzd: 25000, primeEquipeDzd: 18000, declareCnas: true,
+      indemnitePanierDzd: 12000, indemniteTransportDzd: 9000 });
+    assert.equal(f.brutDzd, 64000);
+    assert.equal(f.soumisDzd, 43000);           // cotisable : base + prime
+    assert.equal(f.indemnitesDzd, 21000);
+    assert.equal(f.cnasDzd, 3870);              // 9 % de 43 000 seulement
+    assert.equal(f.imposableDzd, 43000 - 3870 + 21000);
+    assert.equal(f.irgDzd, 8535);               // barème sur 60 130 imposables
+    assert.equal(f.netDzd, f.brutDzd - f.cnasDzd - f.irgDzd);
+    assert.equal(f.chargesPatronalesDzd, 11180);
+    // non déclaré : aucune retenue, indemnités payées
+    const n = fichePaie({ employeId: 'douaa', mois: '2026-12', salaireBaseDzd: 25000, indemnitePanierDzd: 5000 });
+    assert.equal(n.netDzd, 30000);
   });
   test('salarié déclaré : absences et avances retenues APRÈS les retenues légales, jamais de net négatif', () => {
     const f = fichePaie({

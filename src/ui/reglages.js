@@ -574,7 +574,7 @@ async function ecranMembres(conteneur, ctx) {
           t('reglages.membres.objectif_detail', { n: e.objectifMensuel ?? 0 }), e.sansPrime ? t('reglages.membres.sans_prime') : null,
           t('reglages.membres.salaire_detail', { montant: dzd(salaire(e.id)) })].filter(Boolean).join(' — '),
         ton: e.actif === false ? 'danger' : 'neutre', badge: e.actif === false ? C.badge(t('reglages.membres.inactif'), 'danger') : null,
-        onClick: () => modifierMembre(e, employes, salaire(e.id), contrats.some((c) => c.id === e.id), d, ctx, recharger),
+        onClick: () => modifierMembre(e, employes, salaire(e.id), contrats.some((c) => c.id === e.id), d, ctx, recharger, contrats.find((c) => c.id === e.id) ?? null),
       }));
       const ajouts = manquants.map((m) => C.bouton({
         libelle: t('reglages.membres.ajouter_executant', { nom: C.libelleExecutant(m) }), variante: 'secondaire', id: `btn-ajouter-${m}`,
@@ -602,7 +602,7 @@ async function ecranMembres(conteneur, ctx) {
   });
 }
 
-async function modifierMembre(e, employes, salaireActuel, aContrat, d, ctx, recharger) {
+async function modifierMembre(e, employes, salaireActuel, aContrat, d, ctx, recharger, contrat = null) {
   const cNom = C.champ({ nom: 'nom', libelle: t('reglages.membres.nom'), requis: true, longueurMax: 60, valeur: e.nom });
   const cActif = C.champ({ nom: 'actif', libelle: t('reglages.membres.actif'), aide: t('reglages.membres.actif_aide'), type: 'select', requis: true, valeur: e.actif === false ? 'non' : 'oui', options: optionsOuiNon() });
   const cChef = C.champ({ nom: 'chefId', libelle: t('reglages.membres.chef'), aide: t('reglages.membres.chef_aide'), type: 'select', valeur: e.chefId ?? '',
@@ -611,19 +611,27 @@ async function modifierMembre(e, employes, salaireActuel, aContrat, d, ctx, rech
   const cObjectif = C.champ({ nom: 'objectifMensuel', libelle: t('reglages.membres.objectif'), aide: t('reglages.membres.objectif_aide'), requis: true, inputmode: 'numeric', valeur: String(e.objectifMensuel ?? 0) });
   const cSans = C.champ({ nom: 'sansPrime', libelle: t('reglages.membres.sans_prime_label'), aide: t('reglages.membres.sans_prime_aide'), type: 'select', requis: true, valeur: e.sansPrime ? 'oui' : 'non', options: optionsOuiNon() });
   const cSalaire = C.champ({ nom: 'salaireBaseDzd', libelle: t('reglages.membres.salaire'), aide: t('reglages.membres.salaire_aide'), requis: true, inputmode: 'numeric', valeur: String(salaireActuel) });
+  // Indemnités mensuelles de panier et de transport : hors CNAS, imposables à l'IRG. Vide = 0. Aucune valeur proposée :
+  // elles doivent correspondre aux vrais frais (à valider par le comptable).
+  const indem = (nom, v) => C.champ({ nom, libelle: t(`reglages.membres.${nom}`), aide: t('reglages.membres.indemnite_aide'), inputmode: 'numeric', valeur: v ? String(v) : '' });
+  const cPanier = indem('indemnitePanierDzd', contrat?.indemnitePanierDzd);
+  const cTransport = indem('indemniteTransportDzd', contrat?.indemniteTransportDzd);
+  const lireIndem = (x) => (String(x ?? '').trim() === '' ? 0 : lireDzd(String(x)));
   const ok = await modaleFormulaire({
-    titre: t('reglages.membres.modifier', { nom: e.nom }), champs: [cNom, cActif, cChef, cObjectif, cSans, cSalaire], ok: t('bouton.enregistrer'),
+    titre: t('reglages.membres.modifier', { nom: e.nom }), champs: [cNom, cActif, cChef, cObjectif, cSans, cSalaire, cPanier, cTransport], ok: t('bouton.enregistrer'),
     valider: (v) => {
       const err = [];
       if (!/^\d{1,5}$/.test(String(v.objectifMensuel ?? ''))) err.push({ champ: 'objectifMensuel', code: 'entier_attendu' });
       if (lireDzd(String(v.salaireBaseDzd ?? '')) === null) err.push({ champ: 'salaireBaseDzd', code: 'montant_invalide' });
+      for (const k of ['indemnitePanierDzd', 'indemniteTransportDzd']) if (lireIndem(v[k]) === null) err.push({ champ: k, code: 'montant_invalide' });
       return err;
     },
     enregistrer: async (v) => {
       await d.repos.employes.update(e.id, { nom: v.nom, actif: v.actif === 'oui', chefId: v.chefId ?? null, objectifMensuel: Number(v.objectifMensuel), sansPrime: v.sansPrime === 'oui' });
       const salaireBaseDzd = lireDzd(String(v.salaireBaseDzd));
-      if (aContrat) await d.repos.contratsPaie.update(e.id, { salaireBaseDzd });
-      else await d.repos.contratsPaie.create({ employeId: e.id, salaireBaseDzd }, { id: e.id });
+      const indemnites = { indemnitePanierDzd: lireIndem(v.indemnitePanierDzd), indemniteTransportDzd: lireIndem(v.indemniteTransportDzd) };
+      if (aContrat) await d.repos.contratsPaie.update(e.id, { salaireBaseDzd, ...indemnites });
+      else await d.repos.contratsPaie.create({ employeId: e.id, salaireBaseDzd, ...indemnites }, { id: e.id });
     },
   });
   if (ok) { ctx.toast(t('reglages.enregistre'), 'succes'); await recharger(); }

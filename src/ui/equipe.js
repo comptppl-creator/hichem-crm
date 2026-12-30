@@ -763,6 +763,8 @@ function ficheDe(e, mois, lu, primes, ctx) {
     depenses: lu.depenses, absences: lu.absences, avances: lu.avancesSalaire,
     avanceReporteeDzd: lu.paieMoisPrec?.lignes?.[e.id]?.avanceResteDzd ?? 0,
     declareCnas: lu.dossiersRh?.[e.id]?.declare === true,
+    indemnitePanierDzd: contrat?.indemnitePanierDzd ?? 0,
+    indemniteTransportDzd: contrat?.indemniteTransportDzd ?? 0,
   });
 }
 
@@ -867,6 +869,8 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     kv(t('equipe.paie.base'), dzd(f.baseDzd)),
     kv(t('equipe.paie.prime_equipe'), dzd(f.primeEquipeDzd)),
     f.primesManuellesDzd ? kv(t('equipe.paie.primes_manuelles'), dzd(f.primesManuellesDzd)) : null,
+    f.indemnitePanierDzd ? kv(t('bp.panier'), dzd(f.indemnitePanierDzd)) : null,
+    f.indemniteTransportDzd ? kv(t('bp.transport'), dzd(f.indemniteTransportDzd)) : null,
     f.joursAbsence ? kv(t('equipe.paie.absences', { n: f.joursAbsence }), `− ${dzd(f.retenueAbsenceDzd)}`) : null,
     f.avanceReporteeDzd ? kv(t('equipe.paie.avance_reportee'), dzd(f.avanceReporteeDzd), `paie-avance-reportee-${e.id}`) : null,
     f.retenueAvancesDzd ? kv(t('equipe.paie.retenue_avances'), `− ${dzd(f.retenueAvancesDzd)}`) : null,

@@ -7,7 +7,7 @@ import { entier } from './money.js';
 import { estJour, estMois } from './dates.js';
 import { codeCourt, enteteEntreprise } from './documents.js';
 import { cachetImprimable } from './cachet.js';
-import { cnasPropose, irgMensuel, congesMinimumLegal } from './paie-pro.js';
+import { cnasPropose, irgMensuel, congesMinimumLegal, SNMG_DZD } from './paie-pro.js';
 
 export const CATEGORIES_PAIEMENT_SALAIRE = Object.freeze(['salaire', 'acompte', 'prime']);
 
@@ -43,6 +43,10 @@ export function paiementsEmploye(depenses, employeId, mois) {
 /** Titre de poste (dossier RH), seulement s'il est rempli : texte nettoyé, 120 caractères au plus. */
 export const posteImprimable = (poste) => (typeof poste === 'string' ? poste.replace(/\s+/g, ' ').trim().slice(0, 120) : '');
 
+const indemnites = (f) => entier(f.indemnitePanierDzd) + entier(f.indemniteTransportDzd);
+/** Partie cotisable d'une ancienne paie figée (sans champs de retenues légales). */
+const sansRetenue = (f) => Math.max(0, entier(f.brutDzd) - indemnites(f) - entier(f.retenueAbsenceDzd));
+
 export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages, poste, pro = null, cachet = null } = {}) {
   if (!fiche || !employe || !estMois(mois) || fiche.employeId !== employe.id) return null;
   return {
@@ -60,14 +64,16 @@ export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages,
     joursAbsence: entier(fiche.joursAbsence),
     retenueAbsenceDzd: entier(fiche.retenueAbsenceDzd),
     retenueAvancesDzd: entier(fiche.retenueAvancesDzd),
+    indemnitePanierDzd: entier(fiche.indemnitePanierDzd),
+    indemniteTransportDzd: entier(fiche.indemniteTransportDzd),
     brutDzd: entier(fiche.brutDzd),
     // Un seul salaire : retenues légales de la paie elle-même (0 si le salarié n'est pas déclaré).
     declareCnas: fiche.declareCnas === true,
-    soumisDzd: entier(fiche.soumisDzd ?? Math.max(0, entier(fiche.brutDzd) - entier(fiche.retenueAbsenceDzd))),
+    soumisDzd: entier(fiche.soumisDzd ?? sansRetenue(fiche)),
     cnasDzd: entier(fiche.cnasDzd),
-    imposableDzd: entier(fiche.imposableDzd ?? Math.max(0, entier(fiche.brutDzd) - entier(fiche.retenueAbsenceDzd))),
+    imposableDzd: entier(fiche.imposableDzd ?? sansRetenue(fiche) + indemnites(fiche)),
     irgDzd: entier(fiche.irgDzd),
-    salaireNetDzd: entier(fiche.salaireNetDzd ?? Math.max(0, entier(fiche.brutDzd) - entier(fiche.retenueAbsenceDzd))),
+    salaireNetDzd: entier(fiche.salaireNetDzd ?? sansRetenue(fiche) + indemnites(fiche)),
     chargesPatronalesDzd: entier(fiche.chargesPatronalesDzd),
     netDzd: entier(fiche.netDzd),
     payeDzd: entier(fiche.payeDzd),
@@ -79,7 +85,8 @@ export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages,
 
 /**
  * Contrôle de cohérence d'un bulletin AVANT impression. Refait chaque calcul et compare :
- *   brut = base + primes ; soumis = brut − absences ; CNAS = 9 % du soumis (0 si non déclaré) ; imposable = soumis − CNAS ;
+ *   brut = base + primes + panier + transport ; soumis (cotisable) = base + primes − absences ; CNAS = 9 % du soumis
+ *   (0 si non déclaré) ; imposable = soumis − CNAS + panier + transport ; base ≥ SNMG si déclaré ;
  *   IRG = barème (0 si non déclaré) ; salaire net = imposable − IRG ; net à payer = salaire net − avances ;
  *   déjà payé = somme des paiements listés ; reste = net à payer − déjà payé ; congés : solde = droit − pris ;
  *   situation CNAS de la paie = celle du dossier RH ; pas d'ancien brut « déclaré » différent du brut de la paie.
@@ -93,10 +100,11 @@ export function verifierBulletin(b) {
   const ko = (code, attendu, trouve) => erreurs.push({ code, valeurs: { attendu, trouve } });
   const egal = (code, attendu, trouve) => { if (attendu !== trouve) ko(code, attendu, trouve); };
   egal('primes', b.primeEquipeDzd + b.primesManuellesDzd, b.primesDzd);
-  egal('brut', b.baseDzd + b.primeEquipeDzd + b.primesManuellesDzd, b.brutDzd);
-  egal('soumis', Math.max(0, b.brutDzd - b.retenueAbsenceDzd), b.soumisDzd);
+  const indem = b.indemnitePanierDzd + b.indemniteTransportDzd;
+  egal('brut', b.baseDzd + b.primeEquipeDzd + b.primesManuellesDzd + indem, b.brutDzd);
+  egal('soumis', Math.max(0, b.brutDzd - indem - b.retenueAbsenceDzd), b.soumisDzd);
   egal('cnas', b.declareCnas ? cnasPropose(b.soumisDzd) : 0, b.cnasDzd);
-  egal('imposable', b.soumisDzd - b.cnasDzd, b.imposableDzd);
+  egal('imposable', b.soumisDzd - b.cnasDzd + indem, b.imposableDzd);
   egal('irg', b.declareCnas ? irgMensuel(b.imposableDzd) : 0, b.irgDzd);
   egal('salaire_net', Math.max(0, b.imposableDzd - b.irgDzd), b.salaireNetDzd);
   egal('net', Math.max(0, b.salaireNetDzd - b.retenueAvancesDzd), b.netDzd);
@@ -114,6 +122,8 @@ export function verifierBulletin(b) {
   if (p?.declare && entier(p.declare.brutDzd) > 0 && entier(p.declare.brutDzd) !== b.brutDzd) {
     erreurs.push({ code: 'ancien_brut', valeurs: { ancien: entier(p.declare.brutDzd), paie: b.brutDzd } });
   }
+  // Salarié déclaré : le salaire de base (partie cotisable du contrat) ne descend jamais sous le SNMG.
+  if (b.declareCnas && b.baseDzd < SNMG_DZD) erreurs.push({ code: 'snmg', valeurs: { attendu: SNMG_DZD, trouve: b.baseDzd } });
   if (!b.declareCnas) avertissements.push({ code: 'non_declare', valeurs: {} });
   return { ok: erreurs.length === 0, erreurs, avertissements };
 }

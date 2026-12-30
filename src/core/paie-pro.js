@@ -134,20 +134,25 @@ export function irgMensuel(imposableDzd) {
   return Math.round(irg);
 }
 
+/** Salaire national minimum garanti (décret présidentiel 26-01, en vigueur au 1er janvier 2026). */
+export const SNMG_DZD = 24000;
+
 /**
- * Retenues légales d'un salaire soumis (brut − absences). Salarié non déclaré : aucune retenue (le bulletin le signale).
- * Renvoie { declareCnas, soumisDzd, cnasDzd, imposableDzd, irgDzd, salaireNetDzd, chargesPatronalesDzd }.
+ * Retenues légales. `soumisDzd` = partie cotisable (base + primes − absences) ; `indemnitesDzd` = panier + transport :
+ * HORS assiette CNAS mais imposables à l'IRG. Salarié non déclaré : aucune retenue (le bulletin le signale).
+ * Renvoie { declareCnas, soumisDzd, indemnitesDzd, cnasDzd, imposableDzd, irgDzd, salaireNetDzd, chargesPatronalesDzd }.
  */
-export function retenuesLegales(soumisDzd, declareCnas) {
+export function retenuesLegales(soumisDzd, declareCnas, indemnitesDzd = 0) {
   const soumis = posInt(soumisDzd);
+  const indem = posInt(indemnitesDzd);
   if (declareCnas !== true) {
-    return { declareCnas: false, soumisDzd: soumis, cnasDzd: 0, imposableDzd: soumis, irgDzd: 0, salaireNetDzd: soumis, chargesPatronalesDzd: 0 };
+    return { declareCnas: false, soumisDzd: soumis, indemnitesDzd: indem, cnasDzd: 0, imposableDzd: soumis + indem, irgDzd: 0, salaireNetDzd: soumis + indem, chargesPatronalesDzd: 0 };
   }
   const cnas = cnasPropose(soumis);
-  const imposable = soumis - cnas;
+  const imposable = soumis - cnas + indem;
   const irg = irgMensuel(imposable);
   return {
-    declareCnas: true, soumisDzd: soumis, cnasDzd: cnas, imposableDzd: imposable, irgDzd: irg,
+    declareCnas: true, soumisDzd: soumis, indemnitesDzd: indem, cnasDzd: cnas, imposableDzd: imposable, irgDzd: irg,
     salaireNetDzd: Math.max(0, imposable - irg), chargesPatronalesDzd: chargesPatronalesEstimees(soumis),
   };
 }

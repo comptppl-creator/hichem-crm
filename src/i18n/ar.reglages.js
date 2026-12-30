@@ -137,6 +137,9 @@ export default {
   'reglages.membres.sans_prime': 'بدون مكافأة',
   'reglages.membres.salaire': 'الأجر الأساسي (دج)',
   'reglages.membres.salaire_aide': 'يراه المسؤول فقط.',
+  'reglages.membres.indemnitePanierDzd': 'منحة السلة شهريا (دج)',
+  'reglages.membres.indemniteTransportDzd': 'منحة النقل شهريا (دج)',
+  'reglages.membres.indemnite_aide': 'خارج CNAS، خاضعة للضريبة IRG. فارغ = 0. يجب أن يطابق المبلغ المصاريف الحقيقية، ويُصادق عليه محاسبك.',
   'reglages.membres.salaire_detail': 'الأجر {montant}',
   'reglages.membres.modifier': 'تعديل {nom}',
 

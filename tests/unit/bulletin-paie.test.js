@@ -168,3 +168,21 @@ test('paie figée d\'un salarié déclaré : une prime versée après le gel est
   const b = donneesBulletin({ fiche: figee, employe, mois: '2026-12', depenses: apres });
   assert.deepEqual(verifierBulletin(b).erreurs, []);
 });
+
+test('bulletin avec panier et transport : total juste, CNAS sur la seule partie cotisable, contrôles verts', () => {
+  const f = fichePaie({ employeId: 'emp_a', mois: '2026-12', salaireBaseDzd: 25000, primeEquipeDzd: 18000, declareCnas: true,
+    indemnitePanierDzd: 12000, indemniteTransportDzd: 9000 });
+  const b = donneesBulletin({ fiche: f, employe, mois: '2026-12', pro: proDe({ declare: true }) });
+  assert.equal(b.brutDzd, 64000);
+  assert.equal(b.indemnitePanierDzd, 12000);
+  assert.equal(b.cnasDzd, 3870);
+  assert.deepEqual(verifierBulletin(b).erreurs, []);
+  // on ne peut pas faire passer une indemnité pour cotisable ni l'inverse sans que le contrôle le voie
+  assert.deepEqual(codes(verifierBulletin({ ...b, indemnitePanierDzd: 0 })), ['brut', 'soumis', 'imposable']);
+});
+
+test('salarié déclaré : salaire de base sous le SNMG (24 000 DA) → bulletin bloqué', () => {
+  const f = fichePaie({ employeId: 'emp_a', mois: '2026-12', salaireBaseDzd: 15000, primeEquipeDzd: 30000, declareCnas: true, indemnitePanierDzd: 19000 });
+  const r = verifierBulletin(donneesBulletin({ fiche: f, employe, mois: '2026-12', pro: proDe({ declare: true }) }));
+  assert.deepEqual(r.erreurs, [{ code: 'snmg', valeurs: { attendu: 24000, trouve: 15000 } }]);
+});

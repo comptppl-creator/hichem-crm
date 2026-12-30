@@ -144,6 +144,9 @@ export default {
   'reglages.membres.sans_prime': 'Exclu des primes',
   'reglages.membres.salaire': 'Salaire de base (DA)',
   'reglages.membres.salaire_aide': 'Visible du responsable seulement.',
+  'reglages.membres.indemnitePanierDzd': 'Indemnité de panier par mois (DA)',
+  'reglages.membres.indemniteTransportDzd': 'Indemnité de transport par mois (DA)',
+  'reglages.membres.indemnite_aide': 'Hors CNAS, imposable à l’IRG. Vide = 0. Le montant doit correspondre aux vrais frais, à faire valider par votre comptable.',
   'reglages.membres.salaire_detail': 'Salaire {montant}',
   'reglages.membres.modifier': 'Modifier {nom}',
 

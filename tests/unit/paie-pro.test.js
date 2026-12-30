@@ -84,11 +84,20 @@ test('IRG au barème (art. 104 CIDTA) : exemples publiés par la DGI', () => {
 
 test('retenues légales : déclaré = CNAS + IRG ; non déclaré = aucune retenue', () => {
   assert.deepEqual(retenuesLegales(25000, true), {
-    declareCnas: true, soumisDzd: 25000, cnasDzd: 2250, imposableDzd: 22750, irgDzd: 0, salaireNetDzd: 22750, chargesPatronalesDzd: 6500,
+    declareCnas: true, soumisDzd: 25000, indemnitesDzd: 0, cnasDzd: 2250, imposableDzd: 22750, irgDzd: 0, salaireNetDzd: 22750, chargesPatronalesDzd: 6500,
   });
   assert.deepEqual(retenuesLegales(25000, false), {
-    declareCnas: false, soumisDzd: 25000, cnasDzd: 0, imposableDzd: 25000, irgDzd: 0, salaireNetDzd: 25000, chargesPatronalesDzd: 0,
+    declareCnas: false, soumisDzd: 25000, indemnitesDzd: 0, cnasDzd: 0, imposableDzd: 25000, irgDzd: 0, salaireNetDzd: 25000, chargesPatronalesDzd: 0,
   });
+});
+
+test('retenues légales : panier et transport hors CNAS, imposables à l\'IRG', () => {
+  const r = retenuesLegales(43000, true, 21000);
+  assert.equal(r.cnasDzd, 3870);
+  assert.equal(r.imposableDzd, 60130);
+  assert.equal(r.irgDzd, irgMensuel(60130));
+  assert.equal(r.salaireNetDzd, 60130 - r.irgDzd);
+  assert.equal(retenuesLegales(25000, false, 5000).salaireNetDzd, 30000);
 });
 
 test('congés : minimum légal 2,5 jours par mois travaillé, 30 au plus', () => {
