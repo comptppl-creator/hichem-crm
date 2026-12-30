@@ -55,6 +55,16 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     await contexte.close();
   });
 
+  it('mise à jour AUTOMATIQUE : l\'admin ouvre la Paie (sans cliquer) et le salaire publié suit le calcul', async () => {
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/equipe/paie', titre: 'Paie de l’équipe' });
+    await page.locator('#paie-ryma').waitFor();
+    let r;
+    for (let i = 0; i < 40; i += 1) { r = await adminGet('paieEmploye/ryma'); if (r.netDzd === 60000) break; await page.waitForTimeout(250); }
+    assert.equal(r.netDzd, 60000, 'publié 61 111 au départ ; le calcul de la paie donne 60 000 : mise à jour sans clic');
+    assert.deepEqual(erreurs, []);
+    await contexte.close();
+  });
+
   it('admin : ne voit pas la carte « Mon salaire » ; publie depuis l\'écran Paie ; les documents publiés sont complets', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/equipe/paie', titre: 'Paie de l’équipe' });
     await page.locator('#btn-paie-employes').waitFor();

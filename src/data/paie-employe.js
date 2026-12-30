@@ -40,3 +40,29 @@ export async function lireMaPaie() {
     return snap.exists() ? versDoc(snap) : null;
   } catch (e) { throw traduireErreur(e); }
 }
+
+/**
+ * Mise à jour AUTOMATIQUE (admin) : compare ce qui est publié à ce que la paie calcule et n'écrit que les différences.
+ * Appelée à l'ouverture de l'écran Paie (sans clic). Lit la collection (≤ 100) puis écrit seulement ce qui a changé.
+ * Sans serveur : la mise à jour a lieu quand l'admin ouvre la Paie (ou clique « Publier »), pas toute seule la nuit.
+ */
+export async function synchroniserPaieEmployes({ mois, fiches, primes, minDzd, maxDzd }) {
+  const s = sessionRequise();
+  if (!s.estAdmin) return 0;
+  try {
+    const snap = await S.getDocs(S.query(S.collection(db, 'paieEmploye'), S.limit(100)));
+    const existants = new Map(snap.docs.map((d) => [d.id, d.data()]));
+    const b = S.writeBatch(db);
+    let n = 0;
+    for (const f of fiches ?? []) {
+      if (!f?.employeId) continue;
+      const l = lignePaieEmploye({ employeId: f.employeId, mois, netDzd: f.netDzd, primeDzd: primes?.get(f.employeId)?.primeDzd ?? 0, primeMinDzd: minDzd, primeMaxDzd: maxDzd });
+      const e = existants.get(f.employeId);
+      if (e && ['mois', 'netDzd', 'primeDzd', 'primeMinDzd', 'primeMaxDzd'].every((k) => e[k] === l[k])) continue;
+      b.set(S.doc(db, 'paieEmploye', f.employeId), { ...l, publieLe: S.serverTimestamp(), publiePar: s.uid });
+      n += 1;
+    }
+    if (n) await b.commit();
+    return n;
+  } catch (e) { throw traduireErreur(e); }
+}

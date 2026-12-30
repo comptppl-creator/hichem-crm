@@ -838,6 +838,9 @@ function rendrePaie(lu, mois, d, ctx, recharger) {
       } catch (e) { console.error(e); ctx.toast(C.messageErreur(e), 'erreur'); }
     } }));
   entete.append(projection, publierEmployes);
+  // Mise à jour automatique chez les employés : la paie est calculée ici, donc ce qu'ils voient suit sans clic (silencieux si échec).
+  import('../data/paie-employe.js').then((M) => M.synchroniserPaieEmployes({ mois, fiches: fiches.map((x) => x.f), primes, minDzd: pe.primeMinDzd, maxDzd: pe.primeMaxDzd }))
+    .catch((e) => console.warn('paie-employe', e));
   const cartes = fiches.map(({ e, f }) => carteFiche(e, f, mois, lu, d, ctx, recharger, figee));
   return [entete, ...cartes];
 }

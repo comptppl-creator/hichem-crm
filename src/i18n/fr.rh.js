@@ -70,7 +70,7 @@ export default {
   'mapaie.maj': 'Mis à jour par la direction le {date}',
   'mapaie.vide': 'Rien n’est encore publié pour vous. La direction publie votre salaire et votre prime chaque mois.',
   'mapaie.publier': 'Publier aux employés',
-  'mapaie.publier_aide': 'Chaque employé voit seulement SON salaire net et SA prime du mois, mis à jour quand vous publiez.',
+  'mapaie.publier_aide': 'Chaque employé voit seulement SON salaire net et SA prime du mois. La mise à jour est automatique quand vous ouvrez la Paie ; ce bouton force la publication.',
   'mapaie.publiee': '{n} employé(s) peuvent maintenant voir leur salaire et leur prime.',
   'rh.champ.matricule': 'Matricule',
   'rh.champ.num_ss': 'N° de sécurité sociale',
