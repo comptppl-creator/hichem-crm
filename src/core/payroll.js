@@ -1,6 +1,7 @@
 // Fiche de paie mensuelle, avances, absences (docs/ARCHITECTURE.md §7.14, décisions D6 et D15).
 import { entier, arrondi } from './money.js';
 import { estMois } from './dates.js';
+import { retenuesLegales } from './paie-pro.js';
 
 const CATEGORIES_PAYE = ['salaire', 'acompte', 'prime'];
 const JOURS_PAIE = 30; // décision D6 : journée = base / 30, quel que soit le mois
@@ -59,7 +60,7 @@ function statutPaie(net, paye, reste) {
  * figée). La retenue du mois = échéance + report, plafonnée à ce que la paie peut absorber ; le surplus n'est jamais perdu :
  * il ressort en `avanceResteDzd` (à reporter sur le mois suivant).
  */
-export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses = [], absences = [], avances = [], avanceReporteeDzd = 0 } = {}) {
+export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, depenses = [], absences = [], avances = [], avanceReporteeDzd = 0, declareCnas = false } = {}) {
   const base = Math.max(0, entier(salaireBaseDzd));
   const primeEquipe = Math.max(0, entier(primeEquipeDzd));
   const primesManuelles = depensesDe(depenses, employeId, mois)
@@ -73,10 +74,12 @@ export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, dep
     .reduce((t, a) => t + retenueAvance(a, mois), 0);
   const reportee = Math.max(0, entier(avanceReporteeDzd));
   const brut = base + primeEquipe + primesManuelles;
+  // Salarié déclaré : CNAS 9 % et IRG au barème sur le salaire soumis (brut − absences). Non déclaré : aucune retenue légale.
+  const legal = retenuesLegales(Math.max(0, brut - retenueAbsence), declareCnas === true);
   const dues = echeance + reportee;
-  const retenueAvances = Math.min(dues, Math.max(0, brut - retenueAbsence));
+  const retenueAvances = Math.min(dues, legal.salaireNetDzd);
   const avanceReste = dues - retenueAvances;
-  const net = Math.max(0, brut - retenueAbsence - retenueAvances);
+  const net = Math.max(0, legal.salaireNetDzd - retenueAvances);
   const reste = net - paye;
   return {
     employeId, mois,
@@ -90,6 +93,7 @@ export function fichePaie({ employeId, mois, salaireBaseDzd, primeEquipeDzd, dep
     avanceReporteeDzd: reportee,
     avanceResteDzd: avanceReste,
     brutDzd: brut,
+    ...legal,
     netDzd: net,
     payeDzd: paye,
     resteDzd: reste,
@@ -106,11 +110,17 @@ export function ficheFigee(ligne, depenses) {
     .filter((d) => d.categorie === 'prime')
     .reduce((t, d) => t + entier(d.montantDzd), 0);
   const ajout = Math.max(0, primes - entier(ligne?.primesManuellesDzd));
-  const net = entier(ligne?.netDzd) + ajout;
+  let net = entier(ligne?.netDzd) + ajout;
+  let legal = {};
+  if (ajout && ligne?.declareCnas === true) {
+    // Salarié déclaré : la prime versée après le gel est soumise elle aussi (CNAS + IRG recalculés sur le nouveau soumis).
+    legal = retenuesLegales(entier(ligne?.soumisDzd) + ajout, true);
+    net = Math.max(0, legal.salaireNetDzd - entier(ligne?.retenueAvancesDzd));
+  }
   const paye = totalPaye(depenses, ligne?.employeId, ligne?.mois);
   const reste = net - paye;
   const primesApres = ajout
-    ? { primesManuellesDzd: entier(ligne?.primesManuellesDzd) + ajout, brutDzd: entier(ligne?.brutDzd) + ajout, netDzd: net }
+    ? { primesManuellesDzd: entier(ligne?.primesManuellesDzd) + ajout, brutDzd: entier(ligne?.brutDzd) + ajout, ...legal, netDzd: net }
     : {};
   return { ...ligne, ...primesApres, payeDzd: paye, resteDzd: reste, statut: statutPaie(net, paye, reste) };
 }

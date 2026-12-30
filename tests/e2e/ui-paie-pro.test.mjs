@@ -26,7 +26,7 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     await adminSet('paieEmploye/douaa', { employeId: 'douaa', mois: '2027-01', netDzd: 50000, primeDzd: 10250, primeMinDzd: 2500, primeMaxDzd: 18000, publieLe: publie, publiePar: 'x' });
     await adminSet('paieEmploye/ryma', { employeId: 'ryma', mois: '2027-01', netDzd: 61111, primeDzd: 17000, primeMinDzd: 2500, primeMaxDzd: 18000, publieLe: publie, publiePar: 'x' });
     await adminSet('dossiersRh/douaa', { poste: 'Monteuse', contrat: 'CDI', telephone: '', urgence: '', notes: '', dateEmbauche: '2026-02-01', finContrat: null, finEssai: null,
-      droitAnnuel: 30, matricule: 'M-12', numSs: '99887766', declare: true, brutDzd: 100000, cnasDzd: 9000, irgDzd: 12000, netDeclareDzd: 79000, source: 'app', ...meta });
+      droitAnnuel: 30, matricule: 'M-12', numSs: '99887766', declare: true, brutDzd: null, cnasDzd: null, irgDzd: null, netDeclareDzd: null, source: 'app', ...meta });
     await adminSet('settings/general', { entreprise: { nom: 'Agence Test', adresse: '1 rue Test', adresse2: 'Alger', rc: 'RC-123', nif: 'NIF-456', nis: 'NIS-789', ai: 'AI-1', cnas: 'CN-55' } }, { merge: true });
     const mois = S.today.slice(0, 7);
     await adminSet('depenses/dep_sal', { date: S.today, categorie: 'salaire', libelle: 'Salaire', caisse: 'liquide', montantDzd: 20000, montantUsdCents: 0, employeId: 'douaa', periode: mois,
@@ -72,7 +72,7 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     await page.locator('.toast-succes').first().waitFor();
     const d = await adminGet('paieEmploye/douaa');
     assert.equal(d.employeId, 'douaa');
-    assert.equal(d.netDzd, 50000);
+    assert.equal(d.netDzd, 40915, 'déclarée : 50 000 − CNAS 4 500 − IRG 4 585 (un seul salaire)');
     assert.equal(d.primeMaxDzd > d.primeMinDzd, true);
     const r = await adminGet('paieEmploye/ryma');
     assert.equal(r.netDzd, 60000);
@@ -80,7 +80,7 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     await contexte.close();
   });
 
-  it('bulletin pro (admin) : employeur, salarié, salaire déclaré, congés, charges patronales ; sans dossier déclaré : aucun montant inventé', async () => {
+  it('bulletin pro (admin) : un seul salaire (brut, CNAS, IRG, net), congés, charges patronales ; non déclaré : aucune retenue', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/equipe/paie', titre: 'Paie de l’équipe' });
     await page.locator('#btn-bulletin-douaa').waitFor();
     await page.locator('#btn-bulletin-douaa').click();
@@ -89,17 +89,33 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     for (const x of ['Agence Test', 'RC-123', 'NIF-456', 'NIS-789', 'AI-1', 'CN-55', '1 rue Test']) assert.ok(emp.includes(x), `employeur : « ${x} » manquant : ${emp}`);
     const sal = net(await page.locator('#bulletin-salarie').textContent());
     for (const x of ['Monteuse', 'M-12', '99887766', 'CDI']) assert.ok(sal.includes(x), `salarié : « ${x} » manquant : ${sal}`);
-    const dec = net(await page.locator('#bulletin-declare').textContent());
-    for (const x of ['100 000', '9 000', '12 000', '79 000', '26 000']) assert.ok(dec.includes(x), `salaire déclaré : « ${x} » manquant : ${dec}`);
-    assert.equal(await page.locator('#bulletin-ecart').count(), 0, 'cohérent : pas d\'alerte');
+    assert.equal(await page.locator('#bulletin-declare').count(), 0, 'plus de second salaire « déclaré »');
+    assert.equal(await page.locator('#bulletin-bloque').count(), 0, 'cohérent : pas de blocage');
+    assert.equal(await page.locator('#btn-doc-imprimer').count(), 1);
+    const ret = net(await page.locator('#bulletin-retenues').textContent());
+    for (const x of ['50 000', '4 500', '45 500', '4 585', '40 915']) assert.ok(ret.includes(x), `retenues : « ${x} » manquant : ${ret}`);
+    assert.match(net(await page.locator('#bulletin-net').textContent()), /40 915/);
+    assert.match(net(await page.locator('#bulletin-reste').textContent()), /20 915/);
+    assert.match(net(await page.locator('#bulletin-patronal').textContent()), /13 000/);
     assert.match(net(await page.locator('#bulletin-conges').textContent()), /30/);
-    assert.match(net(await page.locator('#bulletin-lettres').textContent()), /Net à payer en lettres/);
+    assert.match(net(await page.locator('#bulletin-lettres').textContent()), /Net à payer en lettres : quarante mille neuf cent quinze/);
     await page.locator('#btn-doc-fermer').click();
-    // Ryma : pas de dossier → ni blocs employeur vides ni salaire déclaré
+    // Ryma : pas de dossier → non déclarée : aucune retenue, signalé ; net = brut
     await page.locator('#btn-bulletin-ryma').click();
     await page.locator('#document-feuille').waitFor();
-    assert.equal(await page.locator('#bulletin-declare').count(), 0);
     assert.equal(await page.locator('#bulletin-salarie').count(), 1, 'le nom du salarié reste imprimé');
+    await page.locator('#bulletin-note-non_declare').waitFor();
+    assert.match(net(await page.locator('#bulletin-net').textContent()), /60 000/);
+    await page.locator('#btn-doc-fermer').click();
+    // ancienne saisie « déclarée » différente du vrai salaire → bulletin bloqué, pas de bouton Imprimer
+    await adminSet('dossiersRh/douaa', { brutDzd: 25000, cnasDzd: 2250, irgDzd: 200, netDeclareDzd: 22550 }, { merge: true });
+    await page.locator('#btn-bulletin-douaa').click();
+    await page.locator('#bulletin-bloque').waitFor();
+    assert.match(net(await page.locator('#bulletin-bloque').textContent()), /ancien brut/);
+    assert.equal(await page.locator('#btn-doc-imprimer').count(), 0);
+    assert.equal(await page.locator('#document-cachet').count(), 0);
+    await page.locator('#btn-doc-fermer').click();
+    await adminSet('dossiersRh/douaa', { brutDzd: null, cnasDzd: null, irgDzd: null, netDeclareDzd: null }, { merge: true });
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

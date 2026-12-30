@@ -12,7 +12,7 @@ import * as C from './composants.js';
 import { t, formatDate, langue } from '../i18n/index.js';
 import { formatDzd } from '../core/money.js';
 import { montantEnLettres } from '../core/montant-lettres.js';
-import { peutOuvrirBulletin } from '../core/bulletin-paie.js';
+import { peutOuvrirBulletin, verifierBulletin } from '../core/bulletin-paie.js';
 import { afficherDocument, enteteFeuille, tableau } from './documents.js';
 
 const montant = (n) => C.isoler(formatDzd(n));
@@ -30,10 +30,10 @@ const signatures = (cachet = null) => C.el('div', { class: 'document-signature' 
   C.el('div', {}, C.el('span', { text: t('bp.signature_direction') }),
     cachet ? C.el('img', { class: 'document-cachet', id: 'document-cachet', attrs: { src: cachet, alt: t('cachet.alt') } }) : null));
 
-/** Blocs « fiche de paie professionnelle » (employeur, salarié, salaire déclaré, congés, charges patronales) : seulement ce qui est rempli. */
+/** Blocs « fiche de paie professionnelle » (employeur, salarié, congés) : seulement ce qui est rempli. Plus aucun « salaire déclaré » à part. */
 function blocsPro(b) {
   const p = b.pro;
-  if (!p) return [];
+  if (!p) return { avant: [], apres: [] };
   const kv = (id, titre, lignes) => {
     const l = lignes.filter(([, v]) => v !== '' && v !== null && v !== undefined);
     return l.length ? C.el('div', { class: 'document-bloc', id },
@@ -42,47 +42,74 @@ function blocsPro(b) {
   };
   const e = p.employeur;
   const s = p.salarie;
-  const dec = p.declare;
-  return [
-    kv('bulletin-employeur', t('bp.pro.employeur'), [
-      [t('bp.pro.raison'), e.raisonSociale], [t('bp.pro.adresse'), e.adresse], [t('bp.pro.rc'), e.rc], [t('bp.pro.nif'), e.nif],
-      [t('bp.pro.nis'), e.nis], [t('bp.pro.ai'), e.ai], [t('bp.pro.cnas_employeur'), e.cnas]]),
-    kv('bulletin-salarie', t('bp.pro.salarie'), [
-      [t('bp.pro.nom'), s.nom], [t('bp.pro.poste'), s.poste], [t('bp.pro.matricule'), s.matricule], [t('bp.pro.num_ss'), s.numSs],
-      [t('bp.pro.contrat'), s.contrat], [t('bp.pro.entree'), s.dateEmbauche ? formatDate(s.dateEmbauche) : '']]),
-    dec ? C.el('div', { class: 'document-bloc', id: 'bulletin-declare' },
-      C.el('h2', { class: 'document-sous-titre', text: t('bp.pro.declare') }),
-      tableau([t('doc.col_designation'), t('doc.col_montant')], [
-        [t('bp.pro.brut'), montant(dec.brutDzd)], [t('bp.pro.cnas'), `− ${montant(dec.cnasDzd)}`], [t('bp.pro.irg'), `− ${montant(dec.irgDzd)}`],
-        [t('bp.pro.net_declare'), montant(dec.netDzd)]], { classeNum: [1] }),
-      dec.coherent ? null : C.el('p', { class: 'document-note', id: 'bulletin-ecart', text: t('bp.pro.ecart') }),
-      C.el('p', { class: 'document-note', id: 'bulletin-patronal', text: t('bp.pro.patronal', { v: montant(p.chargesPatronalesDzd) }) })) : null,
-    p.conges ? kv('bulletin-conges', t('bp.pro.conges'), [
-      [t('bp.pro.conges_droit'), String(p.conges.droit)], [t('bp.pro.conges_pris'), String(p.conges.pris)], [t('bp.pro.conges_solde'), String(p.conges.solde)]]) : null,
-  ].filter(Boolean);
+  return {
+    avant: [
+      kv('bulletin-employeur', t('bp.pro.employeur'), [
+        [t('bp.pro.raison'), e.raisonSociale], [t('bp.pro.adresse'), e.adresse], [t('bp.pro.rc'), e.rc], [t('bp.pro.nif'), e.nif],
+        [t('bp.pro.nis'), e.nis], [t('bp.pro.ai'), e.ai], [t('bp.pro.cnas_employeur'), e.cnas]]),
+      kv('bulletin-salarie', t('bp.pro.salarie'), [
+        [t('bp.pro.nom'), s.nom], [t('bp.pro.poste'), s.poste], [t('bp.pro.matricule'), s.matricule], [t('bp.pro.num_ss'), s.numSs],
+        [t('bp.pro.contrat'), s.contrat], [t('bp.pro.entree'), s.dateEmbauche ? formatDate(s.dateEmbauche) : ''],
+        [t('bp.cnas_situation'), t(b.declareCnas ? 'bp.cnas_oui' : 'bp.cnas_non')]]),
+    ].filter(Boolean),
+    apres: [
+      p.conges ? kv('bulletin-conges', t('bp.pro.conges'), [
+        [t('bp.pro.conges_droit'), String(p.conges.droit)], [t('bp.pro.conges_pris'), String(p.conges.pris)], [t('bp.pro.conges_solde'), String(p.conges.solde)]]) : null,
+    ].filter(Boolean),
+  };
+}
+
+/** Texte lisible d'un contrôle (erreur ou avertissement). */
+function texteControle(c) {
+  const v = c.valeurs ?? {};
+  const fmt = (x) => (Number.isFinite(x) ? formatDzd(x) : String(x ?? ''));
+  return t(`bp.ctrl.${c.code}`, { attendu: fmt(v.attendu), trouve: fmt(v.trouve), ancien: fmt(v.ancien), paie: fmt(v.paie), droit: v.droit ?? '', minimum: v.minimum ?? '' });
 }
 
 export function ouvrirBulletin(ctx, b) {
   if (!autorise(ctx) || !b) return null;
   const titre = t('bp.titre');
-  const lignes = [
-    [t('equipe.paie.base'), montant(b.baseDzd)],
-    [t('bp.primes'), montant(b.primesDzd)],
-    b.joursAbsence ? [t('equipe.paie.absences', { n: b.joursAbsence }), `− ${montant(b.retenueAbsenceDzd)}`] : null,
-    [t('bp.avances_deduites'), `− ${montant(b.retenueAvancesDzd)}`],
-  ].filter(Boolean);
   const lettres = montantEnLettres(b.netDzd, langue());
-  const feuille = C.el('article', { class: 'document-feuille', id: 'document-feuille', data: { numero: b.numero } },
+  const controle = verifierBulletin(b);
+  // Montant en lettres = même nombre que le net à payer (calculé ici, sur la même valeur) ; vide = bloqué.
+  if (b.netDzd > 0 && !lettres) controle.erreurs.push({ code: 'lettres', valeurs: {} });
+  const bloque = controle.erreurs.length > 0;
+  // UN SEUL salaire : gains → brut → CNAS → imposable → IRG → salaire net → avances → net à payer.
+  const gains = [
+    [t('equipe.paie.base'), montant(b.baseDzd)],
+    b.primeEquipeDzd ? [t('equipe.paie.prime_equipe'), montant(b.primeEquipeDzd)] : null,
+    b.primesManuellesDzd ? [t('equipe.paie.primes_manuelles'), montant(b.primesManuellesDzd)] : null,
+    b.joursAbsence ? [t('equipe.paie.absences', { n: b.joursAbsence }), `− ${montant(b.retenueAbsenceDzd)}`] : null,
+  ].filter(Boolean);
+  const retenues = [
+    [t('bp.brut_soumis'), montant(b.soumisDzd)],
+    [t('bp.cnas_salarie'), `− ${montant(b.cnasDzd)}`],
+    [t('bp.imposable'), montant(b.imposableDzd)],
+    [t('bp.irg'), `− ${montant(b.irgDzd)}`],
+    [t('bp.salaire_net'), montant(b.salaireNetDzd)],
+    [t('bp.avances_deduites'), `− ${montant(b.retenueAvancesDzd)}`],
+  ];
+  const pro = blocsPro(b);
+  const feuille = C.el('article', { class: 'document-feuille', id: 'document-feuille', data: { numero: b.numero, bloque: bloque ? 'oui' : 'non' } },
     enteteFeuille(b.entreprise, ctx.reglages),
     C.el('h1', { class: 'document-titre', text: titre }),
+    bloque ? C.el('div', { class: 'document-bloc texte-alerte', id: 'bulletin-bloque', attrs: { role: 'alert' } },
+      C.el('h2', { class: 'document-sous-titre', text: t('bp.bloque_titre') }),
+      C.el('p', { text: t('bp.bloque_texte') }),
+      C.el('ul', {}, controle.erreurs.map((c) => C.el('li', { text: texteControle(c) })))) : null,
     C.el('div', { class: 'document-meta' },
       C.el('span', { id: 'document-numero', text: t('doc.numero', { numero: b.numero }) }),
       C.el('span', { id: 'bulletin-mois', text: t('bp.mois', { mois: libelleMois(b.mois) }) })),
     C.el('div', { class: 'document-meta' }, C.el('span', { id: 'bulletin-employe', text: t('bp.employe', { nom: b.employe.nom }) }),
       b.employe.poste ? C.el('span', { id: 'bulletin-poste', text: t('bp.poste', { poste: b.employe.poste }) }) : null),
-    ...blocsPro(b),
-    tableau([t('doc.col_designation'), t('doc.col_montant')], lignes, { classeNum: [1] }),
-    C.el('div', { class: 'document-total', id: 'bulletin-brut' }, C.el('span', { text: t('equipe.paie.brut') }), C.el('span', { text: montant(b.brutDzd) })),
+    ...pro.avant,
+    C.el('div', { class: 'document-bloc', id: 'bulletin-gains' },
+      C.el('h2', { class: 'document-sous-titre', text: t('bp.gains') }),
+      tableau([t('doc.col_designation'), t('doc.col_montant')], gains, { classeNum: [1] })),
+    C.el('div', { class: 'document-total', id: 'bulletin-brut' }, C.el('span', { text: t('bp.brut') }), C.el('span', { text: montant(b.brutDzd) })),
+    C.el('div', { class: 'document-bloc', id: 'bulletin-retenues' },
+      C.el('h2', { class: 'document-sous-titre', text: t('bp.retenues') }),
+      tableau([t('doc.col_designation'), t('doc.col_montant')], retenues, { classeNum: [1] })),
     C.el('div', { class: 'document-total fort', id: 'bulletin-net' }, C.el('span', { text: t('equipe.paie.net') }), C.el('span', { text: montant(b.netDzd) })),
     lettres ? C.el('p', { class: 'document-lettres', id: 'bulletin-lettres', text: t('bp.lettres', { texte: lettres }) }) : null,
     C.el('div', { class: 'document-total', id: 'bulletin-paye' }, C.el('span', { text: t('equipe.paie.paye') }), C.el('span', { text: montant(b.payeDzd) })),
@@ -92,9 +119,13 @@ export function ouvrirBulletin(ctx, b) {
         b.paiements.map((p) => [formatDate(p.date), [t(`categorie.${p.categorie}`), p.caisse ? t(`caisse.${p.caisse}`) : null].filter(Boolean).join(' — '), montant(p.montantDzd)]),
         { classeNum: [2] })
       : C.el('p', { class: 'document-note', text: t('bp.aucun_paiement') }),
-    signatures(b.cachet),
+    ...pro.apres,
+    b.declareCnas ? C.el('p', { class: 'document-note', id: 'bulletin-patronal', text: t('bp.pro.patronal', { v: montant(b.chargesPatronalesDzd) }) }) : null,
+    ...controle.avertissements.map((c) => C.el('p', { class: 'document-note', id: `bulletin-note-${c.code}`, text: texteControle(c) })),
+    bloque ? null : signatures(b.cachet),
     C.el('p', { class: 'document-pied', text: t('bp.confidentiel') }));
-  return afficherDocument(feuille, { titre });
+  if (bloque) ctx?.toast?.(t('bp.bloque_titre'), 'erreur');
+  return afficherDocument(feuille, { titre, imprimable: !bloque });
 }
 
 export function ouvrirRecuPaie(ctx, r, { boutonsExtra = [] } = {}) {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cnasPropose, chargesPatronalesEstimees, ecartSalaire, controleSalaireDeclare, jaugePrime, emojiPrime, lignePaieEmploye, fichePro,
+  irgMensuel, retenuesLegales, congesMinimumLegal,
 } from '../../src/core/paie-pro.js';
 
 // Montants inventés.
@@ -64,4 +65,38 @@ test('fiche de paie pro : employeur, salarié, salaire déclaré, congés, charg
   assert.equal(vide.chargesPatronalesDzd, 0);
   assert.equal(vide.conges, null);
   assert.equal(fichePro().declare, null);
+});
+
+test('IRG au barème (art. 104 CIDTA) : exemples publiés par la DGI', () => {
+  assert.equal(irgMensuel(0), 0);
+  assert.equal(irgMensuel(22750), 0);     // 25 000 brut : exonéré
+  assert.equal(irgMensuel(30000), 0);     // seuil d'exonération
+  assert.equal(irgMensuel(32000), 958);   // lissage : 1 656 × 137/51 − 27 925/8 = 957,8
+  assert.equal(irgMensuel(35000), 2070);  // fin du lissage
+  assert.equal(irgMensuel(45500), 4585);  // 50 000 brut
+  assert.equal(irgMensuel(58240), 8025);  // 64 000 brut
+  assert.equal(irgMensuel(-5), 0);
+  assert.equal(irgMensuel('x'), 0);
+  // jamais de saut à la baisse quand l'imposable monte
+  let avant = 0;
+  for (let r = 29000; r <= 90000; r += 10) { const i = irgMensuel(r); assert.ok(i >= avant, `IRG décroissant à ${r}`); avant = i; }
+});
+
+test('retenues légales : déclaré = CNAS + IRG ; non déclaré = aucune retenue', () => {
+  assert.deepEqual(retenuesLegales(25000, true), {
+    declareCnas: true, soumisDzd: 25000, cnasDzd: 2250, imposableDzd: 22750, irgDzd: 0, salaireNetDzd: 22750, chargesPatronalesDzd: 6500,
+  });
+  assert.deepEqual(retenuesLegales(25000, false), {
+    declareCnas: false, soumisDzd: 25000, cnasDzd: 0, imposableDzd: 25000, irgDzd: 0, salaireNetDzd: 25000, chargesPatronalesDzd: 0,
+  });
+});
+
+test('congés : minimum légal 2,5 jours par mois travaillé, 30 au plus', () => {
+  assert.equal(congesMinimumLegal({ mois: '2026-12' }), 30);
+  assert.equal(congesMinimumLegal({ mois: '2026-12', dateEmbauche: '2024-03-10' }), 30);
+  assert.equal(congesMinimumLegal({ mois: '2026-12', dateEmbauche: '2026-07-01' }), 15);
+  assert.equal(congesMinimumLegal({ mois: '2026-12', dateEmbauche: '2026-07-15' }), 12);  // juillet incomplet
+  assert.equal(congesMinimumLegal({ mois: '2026-06' }), 15);
+  assert.equal(congesMinimumLegal({ mois: '2026-12', dateEmbauche: '2027-01-01' }), 0);
+  assert.equal(congesMinimumLegal({ mois: 'x' }), 0);
 });

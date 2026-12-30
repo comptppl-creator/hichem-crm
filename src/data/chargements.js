@@ -413,6 +413,9 @@ export async function chargerEquipe(mois) {
     // Primes évaluées du mois (§7.20) : lues pour la paie (option « utiliser pour la paie »).
     // Une erreur de lecture (règles pas encore republiées) ne bloque pas la paie : null.
     res.evaluationPrimes = await repos.evaluationsPrimes.get(mois).catch(() => null);
+    // Situation CNAS de chaque salarié (dossiers RH, une seule lecture) : décide des retenues légales (CNAS 9 %, IRG).
+    // Illisible → null : l'écran Paie refuse alors de calculer (jamais un net sans CNAS « par défaut »).
+    res.dossiersRh = await import('./rh.js').then((M) => M.chargerDossiers()).catch((e) => { console.warn('dossiersRh', e); return null; });
   }
   return res;
 }

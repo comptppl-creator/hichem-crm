@@ -42,7 +42,7 @@ export function piedReglages(reglages) {
 }
 
 /** Affiche `feuille` dans l'écran d'impression, avec la barre de boutons ; renvoie la fonction de fermeture. */
-export function afficherDocument(feuille, { titre, boutonsExtra = [] } = {}) {
+export function afficherDocument(feuille, { titre, boutonsExtra = [], imprimable = true } = {}) {
   document.getElementById(ID)?.remove();
   const avant = document.activeElement;
   let ferme = false;
@@ -57,13 +57,14 @@ export function afficherDocument(feuille, { titre, boutonsExtra = [] } = {}) {
   };
   const surTouche = (ev) => { if (ev.key === 'Escape') fermer(); };
   const imprimer = C.bouton({ libelle: t('doc.imprimer'), icone: 'check', plein: true, id: 'btn-doc-imprimer', onClick: () => window.print() });
+  // imprimable: false — document bloqué par ses contrôles (ex. bulletin incohérent) : pas de bouton Imprimer.
   const barre = C.el('div', { class: 'document-barre no-print' },
-    imprimer, ...boutonsExtra,
+    imprimable ? imprimer : null, ...boutonsExtra,
     C.bouton({ libelle: t('doc.fermer'), variante: 'discret', plein: true, id: 'btn-doc-fermer', onClick: fermer }));
   const ecran = C.el('div', { id: ID, class: 'document-ecran', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': titre } }, barre, feuille);
   document.body.append(ecran);
   document.addEventListener('keydown', surTouche);
-  imprimer.focus();
+  if (imprimable) imprimer.focus();
   return fermer;
 }
 

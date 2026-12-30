@@ -86,9 +86,36 @@ describe('fichePaie', () => {
     });
     assert.deepEqual(f, {
       employeId: 'douaa', mois: '2026-12', baseDzd: 40000, primeEquipeDzd: 5000, primesManuellesDzd: 0,
-      joursAbsence: 2, retenueAbsenceDzd: 2667, retenueAvancesDzd: 10000, avanceEcheanceDzd: 10000, avanceReporteeDzd: 0, avanceResteDzd: 0, brutDzd: 45000, netDzd: 32333,
-      payeDzd: 20000, resteDzd: 12333, statut: 'partiel',
+      joursAbsence: 2, retenueAbsenceDzd: 2667, retenueAvancesDzd: 10000, avanceEcheanceDzd: 10000, avanceReporteeDzd: 0, avanceResteDzd: 0, brutDzd: 45000,
+      // non déclaré : aucune retenue légale (mêmes chiffres qu'avant)
+      declareCnas: false, soumisDzd: 42333, cnasDzd: 0, imposableDzd: 42333, irgDzd: 0, salaireNetDzd: 42333, chargesPatronalesDzd: 0,
+      netDzd: 32333, payeDzd: 20000, resteDzd: 12333, statut: 'partiel',
     });
+  });
+  test('salarié déclaré : un seul salaire — brut, CNAS 9 %, imposable, IRG au barème, net, avances, net à payer', () => {
+    const f = fichePaie({ employeId: 'douaa', mois: '2026-12', salaireBaseDzd: 46000, primeEquipeDzd: 18000, declareCnas: true });
+    assert.equal(f.brutDzd, 64000);
+    assert.equal(f.soumisDzd, 64000);
+    assert.equal(f.cnasDzd, 5760);
+    assert.equal(f.imposableDzd, 58240);
+    assert.equal(f.irgDzd, 8025);
+    assert.equal(f.salaireNetDzd, 50215);
+    assert.equal(f.netDzd, 50215);
+    assert.equal(f.chargesPatronalesDzd, 16640);
+    // cohérence de bout en bout
+    assert.equal(f.netDzd, f.brutDzd - f.retenueAbsenceDzd - f.cnasDzd - f.irgDzd - f.retenueAvancesDzd);
+  });
+  test('salarié déclaré : absences et avances retenues APRÈS les retenues légales, jamais de net négatif', () => {
+    const f = fichePaie({
+      employeId: 'douaa', mois: '2026-12', salaireBaseDzd: 30000, declareCnas: true,
+      absences: [abs('2026-12-03')], avances: [{ id: 'av', employeId: 'douaa', actif: true, montantDzd: 100000, mois: 1, debut: '2026-12' }],
+    });
+    assert.equal(f.soumisDzd, 29000);
+    assert.equal(f.cnasDzd, 2610);
+    assert.equal(f.irgDzd, 0);           // 26 390 imposables : exonéré (≤ 30 000)
+    assert.equal(f.retenueAvancesDzd, 26390);
+    assert.equal(f.avanceResteDzd, 100000 - 26390);
+    assert.equal(f.netDzd, 0);
   });
   test('base/30 même en février (décision D6) et en mois de 31 jours', () => {
     const fev = fichePaie({ employeId: 'douaa', mois: '2027-02', salaireBaseDzd: 30000, absences: [abs('2027-02-10')] });

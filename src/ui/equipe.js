@@ -762,6 +762,7 @@ function ficheDe(e, mois, lu, primes, ctx) {
     employeId: e.id, mois, salaireBaseDzd: contrat?.salaireBaseDzd ?? 0, primeEquipeDzd: primes.get(e.id)?.primeDzd ?? 0,
     depenses: lu.depenses, absences: lu.absences, avances: lu.avancesSalaire,
     avanceReporteeDzd: lu.paieMoisPrec?.lignes?.[e.id]?.avanceResteDzd ?? 0,
+    declareCnas: lu.dossiersRh?.[e.id]?.declare === true,
   });
 }
 
@@ -769,6 +770,8 @@ const TON_STATUT = { rien: 'neutre', non_paye: 'alerte', partiel: 'info', trop_p
 
 function rendrePaie(lu, mois, d, ctx, recharger) {
   const figee = !!lu.paieMois;
+  // Sans la situation CNAS des salariés, le net serait faux pour un salarié déclaré : on ne calcule rien (bouton Réessayer).
+  if (!figee && !lu.dossiersRh) throw Object.assign(new Error('dossiers_illisibles'), { code: 'dossiers_illisibles' });
   const { du, au } = bornesMois(mois);
   const taches = tachesParEmploye(lu.operations, lu.tachesPerf, du, au);
   const primes = calculerPrimes({ employes: lu.employes, taches, primes: ctx.reglages.primes });
@@ -869,6 +872,9 @@ function carteFiche(e, f, mois, lu, d, ctx, recharger, figee) {
     f.retenueAvancesDzd ? kv(t('equipe.paie.retenue_avances'), `− ${dzd(f.retenueAvancesDzd)}`) : null,
     f.avanceResteDzd ? kv(t('equipe.paie.avance_reste'), dzd(f.avanceResteDzd), `paie-avance-reste-${e.id}`) : null,
     kv(t('equipe.paie.brut'), dzd(f.brutDzd)),
+    // Salarié déclaré : mêmes retenues légales que sur le bulletin (un seul salaire, mêmes chiffres partout).
+    f.declareCnas ? kv(t('bp.cnas_salarie'), `− ${dzd(f.cnasDzd)}`, `paie-cnas-${e.id}`) : null,
+    f.declareCnas ? kv(t('bp.irg'), `− ${dzd(f.irgDzd)}`, `paie-irg-${e.id}`) : null,
     kv(t('equipe.paie.net'), dzd(f.netDzd), `paie-net-${e.id}`),
     kv(t('equipe.paie.paye'), dzd(f.payeDzd), `paie-paye-${e.id}`),
     kv(t('equipe.paie.reste'), dzd(f.resteDzd), `paie-reste-${e.id}`),

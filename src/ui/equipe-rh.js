@@ -13,7 +13,6 @@ import {
   CONTRATS, TYPES_CONGE, alertesEquipe, alertesEmploye, absencesDuMois, filtrerEmployes, soldeConges, verifierSolde,
   chevauche, joursOuvres, validerDossier, validerConge, droitAnnuel, historiqueAbsences,
 } from '../core/rh.js';
-import { controleSalaireDeclare, cnasPropose } from '../core/paie-pro.js';
 import { formatDzd } from '../core/money.js';
 
 const dzd = (n) => C.isoler(formatDzd(n));
@@ -173,34 +172,20 @@ async function ecranFiche(conteneur, ctx, empId) {
         C.champ({ nom: 'numSs', libelle: t('rh.champ.num_ss'), inputmode: 'numeric', valeur: dos.numSs ?? '', longueurMax: 30 }),
         C.champ({ nom: 'notes', libelle: t('rh.champ.notes'), type: 'textarea', valeur: dos.notes ?? '', lignes: 4, longueurMax: 2000 }),
       ];
-      // Salaire déclaré (salariés déclarés CNAS) : saisi par l'admin ; la CNAS (9 % du brut) est seulement PROPOSÉE ;
-      // le net n'est jamais recalculé : une alerte signale brut − CNAS − IRG ≠ net.
-      const mnt = (nom, valeur) => C.champ({ nom, libelle: t(`rh.paie.${nom}`), type: 'text', inputmode: 'numeric', valeur: valeur ?? '' });
+      // Situation CNAS seulement : la CNAS (9 %) et l'IRG (barème) sont CALCULÉS par la paie sur le vrai salaire du mois
+      // (un seul salaire par bulletin, 30/12/2026). L'ancienne saisie manuelle brut/CNAS/IRG/net est montée en lecture seule
+      // et retirée à l'enregistrement (elle faisait apparaître un second salaire sur la fiche de paie).
       const cDeclare = C.champ({ nom: 'declare', libelle: t('rh.paie.declare'), aide: t('rh.paie.declare_aide'), type: 'select', valeur: dos.declare ? 'oui' : 'non',
         options: [{ valeur: 'non', libelle: t('bouton.non') }, { valeur: 'oui', libelle: t('bouton.oui') }] });
-      const cBrut = mnt('brutDzd', dos.brutDzd);
-      const cCnas = mnt('cnasDzd', dos.cnasDzd);
-      const cIrg = mnt('irgDzd', dos.irgDzd);
-      const cNet = mnt('netDeclareDzd', dos.netDeclareDzd);
-      const alerteSalaire = C.el('p', { class: 'texte-discret', id: 'rh-salaire-controle', attrs: { role: 'status' } });
-      const num = (c) => { const x = String(c.lire() ?? '').replace(/\s/g, ''); return /^\d{1,10}$/.test(x) ? Number(x) : null; };
-      const majSalaire = () => {
-        const r = controleSalaireDeclare({ brutDzd: num(cBrut), cnasDzd: num(cCnas), irgDzd: num(cIrg), netDzd: num(cNet) });
-        alerteSalaire.className = r.complet && !r.coherent ? 'texte-alerte' : 'texte-discret';
-        alerteSalaire.textContent = !r.complet ? t('rh.paie.controle_incomplet')
-          : r.coherent ? t('rh.paie.controle_ok')
-            : t('rh.paie.controle_ecart', { ecart: dzd(Math.abs(r.ecart)), sens: t(r.ecart > 0 ? 'rh.paie.sens_haut' : 'rh.paie.sens_bas') });
-      };
-      cBrut.input.addEventListener('change', () => {
-        if (!String(cCnas.lire() ?? '').trim() && num(cBrut) !== null) cCnas.input.value = String(cnasPropose(num(cBrut)));
-        majSalaire();
-      });
-      for (const c of [cBrut, cCnas, cIrg, cNet]) c.input.addEventListener('input', majSalaire);
-      majSalaire();
-      champs.push(cDeclare, cBrut, cCnas, cIrg, cNet);
+      const ancienne = ['brutDzd', 'cnasDzd', 'irgDzd', 'netDeclareDzd'].some((k) => Number.isSafeInteger(dos[k]) && dos[k] > 0);
+      const noteSalaire = C.el('div', { class: 'pile', id: 'rh-salaire-controle' },
+        C.el('p', { class: 'texte-discret', text: t('rh.paie.calcul_auto') }),
+        ancienne ? C.el('p', { class: 'texte-alerte', id: 'rh-ancienne-saisie', attrs: { role: 'status' }, text: t('rh.paie.ancienne_saisie', {
+          brut: dzd(dos.brutDzd ?? 0), cnas: dzd(dos.cnasDzd ?? 0), irg: dzd(dos.irgDzd ?? 0), net: dzd(dos.netDeclareDzd ?? 0) }) }) : null);
+      champs.push(cDeclare);
       const lireDossier = (v) => ({
         ...v, droitAnnuel: v.droitAnnuel === null || v.droitAnnuel === '' ? null : Number(v.droitAnnuel),
-        declare: v.declare === 'oui', brutDzd: num(cBrut), cnasDzd: num(cCnas), irgDzd: num(cIrg), netDeclareDzd: num(cNet),
+        declare: v.declare === 'oui', brutDzd: null, cnasDzd: null, irgDzd: null, netDeclareDzd: null,
       });
       const formDossier = C.formulaire({
         id: 'form-rh-dossier', champs, libelleEnvoyer: t('rh.enregistrer_dossier'),
@@ -301,7 +286,7 @@ async function ecranFiche(conteneur, ctx, empId) {
             alertes.length ? C.liste(alertes.map((a) => C.ligneCliquable({ titre: texteAlerte(a, employe.nom || empId), ton: tonAlerte(a) })), { etiquette: t('rh.alertes') }) : null,
           ] }),
         C.carte({ id: 'rh-carte-absences', titre: t('rh.absences.titre'), enfants: [zoneAbs] }),
-        C.carte({ id: 'rh-carte-dossier', titre: t('rh.dossier'), enfants: [formDossier.el, alerteSalaire] }),
+        C.carte({ id: 'rh-carte-dossier', titre: t('rh.dossier'), enfants: [formDossier.el, noteSalaire] }),
         C.carte({ id: 'rh-carte-conge', titre: t('rh.conge.nouveau'), enfants: [formConge.el] }),
         C.carte({ id: 'rh-carte-histo', titre: t('rh.conge.historique'), enfants: [C.el('div', { class: 'formulaire' }, fAnnee.el, fType.el), histo.el] }),
         C.lienBouton({ libelle: t('rh.raccourci_paie'), lien: '#/equipe/paie', variante: 'secondaire', plein: true, id: 'rh-lien-paie' }),

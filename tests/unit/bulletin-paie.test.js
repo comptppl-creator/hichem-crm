@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  peutOuvrirBulletin, numeroBulletin, numeroRecuPaie, paiementsEmploye, donneesBulletin, donneesRecuPaie, posteImprimable,
+  peutOuvrirBulletin, numeroBulletin, numeroRecuPaie, paiementsEmploye, donneesBulletin, donneesRecuPaie, posteImprimable, verifierBulletin,
 } from '../../src/core/bulletin-paie.js';
 import { fichePaie, ficheFigee } from '../../src/core/payroll.js';
+import { fichePro } from '../../src/core/paie-pro.js';
 
 // Données inventées.
 const employe = { id: 'emp_a', nom: 'Employé Test' };
@@ -90,4 +91,80 @@ test('reçu de paiement de salaire : paiement de CET employé seulement, catégo
   assert.equal(donneesRecuPaie({ depense: depenses[5], employe }), null);          // avance sur salaire : pas un paiement de salaire
   assert.equal(donneesRecuPaie({ employe }), null);
   assert.equal(donneesRecuPaie({ depense: depenses[0] }), null);
+});
+
+// ---------------------------------------------------------------------------
+// Bulletin unique et cohérent (30/12/2026) : un seul salaire, contrôles avant impression.
+// ---------------------------------------------------------------------------
+const codes = (r) => r.erreurs.map((e) => e.code);
+const proDe = (dossier, conges = { droit: 30, pris: 0, solde: 30 }) => fichePro({ employe, dossier, soldeConges: conges });
+
+test('bulletin déclaré : un seul salaire, cohérent de bout en bout, contrôles verts', () => {
+  const f = fichePaie({ employeId: 'emp_a', mois: '2026-12', salaireBaseDzd: 46000, primeEquipeDzd: 18000, depenses: [], declareCnas: true });
+  const b = donneesBulletin({ fiche: f, employe, mois: '2026-12', depenses: [], pro: proDe({ declare: true, dateEmbauche: '2025-01-05' }) });
+  assert.equal(b.brutDzd, 64000);
+  assert.equal(b.cnasDzd, 5760);
+  assert.equal(b.irgDzd, 8025);
+  assert.equal(b.netDzd, 50215);
+  assert.equal(b.resteDzd, 50215);
+  const r = verifierBulletin(b);
+  assert.deepEqual(r.erreurs, []);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.avertissements, []);
+});
+
+test('bulletin non déclaré : aucune retenue légale, signalé en avertissement (pas inventé)', () => {
+  const b = donneesBulletin({ fiche, employe, mois: '2026-12', depenses, pro: proDe({}) });
+  const r = verifierBulletin(b);
+  assert.equal(r.ok, true, JSON.stringify(r.erreurs));
+  assert.deepEqual(r.avertissements.map((a) => a.code), ['non_declare']);
+  assert.equal(b.cnasDzd, 0);
+  assert.equal(b.irgDzd, 0);
+});
+
+test('contrôles : bloquent un bulletin dont un chiffre ne suit pas le calcul', () => {
+  const f = fichePaie({ employeId: 'emp_a', mois: '2026-12', salaireBaseDzd: 46000, primeEquipeDzd: 18000, depenses, declareCnas: true });
+  const ok = donneesBulletin({ fiche: f, employe, mois: '2026-12', depenses });
+  assert.equal(verifierBulletin(ok).ok, true);
+  assert.deepEqual(codes(verifierBulletin({ ...ok, irgDzd: 200 })), ['irg', 'salaire_net']);
+  assert.deepEqual(codes(verifierBulletin({ ...ok, netDzd: ok.netDzd + 1 })), ['net', 'reste']);
+  assert.deepEqual(codes(verifierBulletin({ ...ok, brutDzd: 25000 })), ['brut', 'soumis']);
+  assert.deepEqual(codes(verifierBulletin({ ...ok, payeDzd: 0 })), ['paye', 'reste']);
+  assert.deepEqual(codes(verifierBulletin({ ...ok, cnasDzd: 0 })), ['cnas', 'imposable']);
+  assert.equal(verifierBulletin(null).ok, false);
+});
+
+test('contrôles : situation CNAS du dossier ≠ paie, ou ancien brut « déclaré » différent → bloqué', () => {
+  // la paie a été calculée sans CNAS alors que le dossier dit « déclaré » (paie figée avant, par exemple)
+  const b = donneesBulletin({ fiche, employe, mois: '2026-12', depenses, pro: proDe({ declare: true }) });
+  assert.deepEqual(codes(verifierBulletin(b)), ['cnas_dossier']);
+  // l'ancienne saisie du dossier (25 000 « déclarés ») ne correspond pas au salaire réellement calculé (64 000)
+  const f = fichePaie({ employeId: 'emp_a', mois: '2026-12', salaireBaseDzd: 46000, primeEquipeDzd: 18000, declareCnas: true });
+  const ancien = proDe({ declare: true, brutDzd: 25000, cnasDzd: 2250, irgDzd: 200, netDeclareDzd: 22550 });
+  const r = verifierBulletin(donneesBulletin({ fiche: f, employe, mois: '2026-12', pro: ancien }));
+  assert.deepEqual(r.erreurs, [{ code: 'ancien_brut', valeurs: { ancien: 25000, paie: 64000 } }]);
+});
+
+test('congés : solde = droit − pris ; droit sous le minimum légal = avertissement', () => {
+  const f = fichePaie({ employeId: 'emp_a', mois: '2026-12', salaireBaseDzd: 46000, declareCnas: true });
+  const b = donneesBulletin({ fiche: f, employe, mois: '2026-12', pro: proDe({ declare: true, droitAnnuel: 15 }, { droit: 15, pris: 0, solde: 15 }) });
+  const r = verifierBulletin(b);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.avertissements, [{ code: 'conges_minimum', valeurs: { droit: 15, minimum: 30 } }]);
+  // embauchée le 1er juillet : 15 jours acquis, pas d'avertissement
+  const b2 = donneesBulletin({ fiche: f, employe, mois: '2026-12', pro: proDe({ declare: true, dateEmbauche: '2026-07-01' }, { droit: 15, pris: 0, solde: 15 }) });
+  assert.deepEqual(verifierBulletin(b2).avertissements, []);
+  const b3 = { ...b, pro: { ...b.pro, conges: { droit: 30, pris: 4, solde: 30 } } };
+  assert.deepEqual(codes(verifierBulletin(b3)), ['conges']);
+});
+
+test('paie figée d\'un salarié déclaré : une prime versée après le gel est soumise (bulletin toujours cohérent)', () => {
+  const f = fichePaie({ employeId: 'emp_a', mois: '2026-12', salaireBaseDzd: 46000, declareCnas: true });
+  const apres = [{ id: 'p1', employeId: 'emp_a', periode: '2026-12', categorie: 'prime', caisse: 'liquide', montantDzd: 18000, date: '2026-12-30' }];
+  const figee = ficheFigee(f, apres);
+  assert.equal(figee.brutDzd, 64000);
+  assert.equal(figee.cnasDzd, 5760);
+  assert.equal(figee.netDzd, 50215);
+  const b = donneesBulletin({ fiche: figee, employe, mois: '2026-12', depenses: apres });
+  assert.deepEqual(verifierBulletin(b).erreurs, []);
 });

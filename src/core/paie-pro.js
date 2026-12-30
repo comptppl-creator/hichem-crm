@@ -80,6 +80,9 @@ export function fichePro({ reglages, employe, dossier, soldeConges } = {}) {
       nom: txt(employe?.nom, 60), poste: txt(d.poste), matricule: txt(d.matricule, 30), numSs: txt(d.numSs, 30),
       contrat: txt(d.contrat, 30), dateEmbauche: typeof d.dateEmbauche === 'string' ? d.dateEmbauche : '',
     },
+    // Situation CNAS du dossier : décide des retenues légales de la paie (le bulletin vérifie que les deux concordent).
+    declareCnas: d.declare === true,
+    // Ancienne saisie manuelle (brut/CNAS/IRG/net « déclarés ») : n'est plus imprimée ; gardée seulement pour signaler un écart.
     declare: declare ? {
       brutDzd: d.brutDzd, cnasDzd: posInt(d.cnasDzd), irgDzd: posInt(d.irgDzd), netDzd: d.netDeclareDzd,
       ...controleSalaireDeclare({ brutDzd: d.brutDzd, cnasDzd: d.cnasDzd, irgDzd: d.irgDzd, netDzd: d.netDeclareDzd }),
@@ -87,4 +90,82 @@ export function fichePro({ reglages, employe, dossier, soldeConges } = {}) {
     conges: soldeConges ? { droit: posInt(soldeConges.droit), pris: posInt(soldeConges.pris), solde: Number.isSafeInteger(soldeConges.solde) ? soldeConges.solde : 0 } : null,
     chargesPatronalesDzd: declare ? chargesPatronalesEstimees(brut) : 0,
   };
+}
+
+// -----------------------------------------------------------------------------
+// Retenues légales calculées (bulletin unique et cohérent, 30/12/2026).
+// UN SEUL salaire par bulletin : brut = base + primes (− absences), puis CNAS salarié 9 %, imposable, IRG au barème,
+// salaire net, avances, net à payer. Aucun montant « déclaré » séparé du salaire réellement payé.
+// IRG : barème mensuel de l'article 104 du CIDTA (loi de finances 2022), abattement de 40 % (1 000 à 1 500 DA par mois),
+// exonération jusqu'à 30 000 DA imposables, lissage entre 30 001 et 35 000 DA (× 137/51 − 27 925/8).
+// À FAIRE VALIDER par le comptable (arrondi, primes non soumises, régimes particuliers non gérés ici).
+// -----------------------------------------------------------------------------
+
+/** Tranches mensuelles : [plafond de la tranche (DA), taux %]. */
+export const BAREME_IRG_MENSUEL = Object.freeze([[20000, 0], [40000, 23], [80000, 27], [160000, 30], [320000, 33], [Infinity, 35]]);
+export const SEUIL_EXONERATION_IRG = 30000;
+export const FIN_LISSAGE_IRG = 35000;
+export const ABATTEMENT_IRG = Object.freeze({ pct: 40, minDzd: 1000, maxDzd: 1500 });
+
+/** Imposable arrondi à la dizaine de dinars inférieure (pratique des tables de la DGI). */
+export const imposableArrondi = (imposableDzd) => Math.floor(posInt(imposableDzd) / 10) * 10;
+
+/** Impôt du barème (avant abattement), en DA, non arrondi. */
+export function irgBareme(imposableDzd) {
+  const r = imposableArrondi(imposableDzd);
+  let bas = 0;
+  let impot = 0;
+  for (const [plafond, taux] of BAREME_IRG_MENSUEL) {
+    if (r <= bas) break;
+    impot += (Math.min(r, plafond) - bas) * taux / 100;
+    bas = plafond;
+  }
+  return impot;
+}
+
+/** IRG mensuel retenu sur un salaire imposable (DA entiers, jamais négatif). */
+export function irgMensuel(imposableDzd) {
+  const r = imposableArrondi(imposableDzd);
+  if (r <= SEUIL_EXONERATION_IRG) return 0;
+  const bareme = irgBareme(r);
+  const abattement = Math.min(ABATTEMENT_IRG.maxDzd, Math.max(ABATTEMENT_IRG.minDzd, bareme * ABATTEMENT_IRG.pct / 100));
+  let irg = Math.max(0, bareme - abattement);
+  if (r <= FIN_LISSAGE_IRG) irg = Math.max(0, irg * 137 / 51 - 27925 / 8);
+  return Math.round(irg);
+}
+
+/**
+ * Retenues légales d'un salaire soumis (brut − absences). Salarié non déclaré : aucune retenue (le bulletin le signale).
+ * Renvoie { declareCnas, soumisDzd, cnasDzd, imposableDzd, irgDzd, salaireNetDzd, chargesPatronalesDzd }.
+ */
+export function retenuesLegales(soumisDzd, declareCnas) {
+  const soumis = posInt(soumisDzd);
+  if (declareCnas !== true) {
+    return { declareCnas: false, soumisDzd: soumis, cnasDzd: 0, imposableDzd: soumis, irgDzd: 0, salaireNetDzd: soumis, chargesPatronalesDzd: 0 };
+  }
+  const cnas = cnasPropose(soumis);
+  const imposable = soumis - cnas;
+  const irg = irgMensuel(imposable);
+  return {
+    declareCnas: true, soumisDzd: soumis, cnasDzd: cnas, imposableDzd: imposable, irgDzd: irg,
+    salaireNetDzd: Math.max(0, imposable - irg), chargesPatronalesDzd: chargesPatronalesEstimees(soumis),
+  };
+}
+
+/**
+ * Jours de congé annuel acquis au minimum légal (loi 90-11, art. 41 : 2,5 jours par mois de travail, 30 jours au plus),
+ * de janvier (ou du mois d'embauche) jusqu'au mois du bulletin inclus. Sert seulement à AVERTIR si le droit saisi est plus bas.
+ */
+export function congesMinimumLegal({ mois, dateEmbauche } = {}) {
+  if (typeof mois !== 'string' || !/^\d{4}-\d{2}$/.test(mois)) return 0;
+  const annee = Number(mois.slice(0, 4));
+  const fin = Number(mois.slice(5, 7));
+  let debut = 1;
+  if (typeof dateEmbauche === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateEmbauche)) {
+    const a = Number(dateEmbauche.slice(0, 4));
+    if (a > annee) return 0;
+    if (a === annee) debut = Number(dateEmbauche.slice(5, 7)) + (Number(dateEmbauche.slice(8, 10)) > 1 ? 1 : 0);
+  }
+  const moisTravailles = Math.max(0, fin - debut + 1);
+  return Math.min(30, Math.floor(moisTravailles * 2.5));
 }

@@ -200,6 +200,7 @@ export default {
   'equipe.paie.avance_reportee': 'سلفة مرحَّلة من الشهر السابق',
   'equipe.paie.avance_reste': 'باقي السلفة المرحَّل إلى الشهر التالي',
   'equipe.paie.brut': 'المجموع قبل الخصم',
+  'erreur.dossiers_illisibles': 'تعذّرت قراءة ملفات الموارد البشرية (وضعية CNAS) : لم تُحسب الأجور لتفادي صافٍ خاطئ. أعد المحاولة.',
   'equipe.paie.net': 'الصافي المستحق',
   'equipe.paie.paye': 'المدفوع',
   'equipe.paie.reste': 'المتبقي للدفع',

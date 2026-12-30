@@ -7,6 +7,7 @@ import { entier } from './money.js';
 import { estJour, estMois } from './dates.js';
 import { codeCourt, enteteEntreprise } from './documents.js';
 import { cachetImprimable } from './cachet.js';
+import { cnasPropose, irgMensuel, congesMinimumLegal } from './paie-pro.js';
 
 export const CATEGORIES_PAIEMENT_SALAIRE = Object.freeze(['salaire', 'acompte', 'prime']);
 
@@ -60,12 +61,61 @@ export function donneesBulletin({ fiche, employe, mois, depenses = [], reglages,
     retenueAbsenceDzd: entier(fiche.retenueAbsenceDzd),
     retenueAvancesDzd: entier(fiche.retenueAvancesDzd),
     brutDzd: entier(fiche.brutDzd),
+    // Un seul salaire : retenues légales de la paie elle-même (0 si le salarié n'est pas déclaré).
+    declareCnas: fiche.declareCnas === true,
+    soumisDzd: entier(fiche.soumisDzd ?? Math.max(0, entier(fiche.brutDzd) - entier(fiche.retenueAbsenceDzd))),
+    cnasDzd: entier(fiche.cnasDzd),
+    imposableDzd: entier(fiche.imposableDzd ?? Math.max(0, entier(fiche.brutDzd) - entier(fiche.retenueAbsenceDzd))),
+    irgDzd: entier(fiche.irgDzd),
+    salaireNetDzd: entier(fiche.salaireNetDzd ?? Math.max(0, entier(fiche.brutDzd) - entier(fiche.retenueAbsenceDzd))),
+    chargesPatronalesDzd: entier(fiche.chargesPatronalesDzd),
     netDzd: entier(fiche.netDzd),
     payeDzd: entier(fiche.payeDzd),
     resteDzd: entier(fiche.resteDzd),
     statut: fiche.statut ?? 'rien',
     paiements: paiementsEmploye(depenses, employe.id, mois),
   };
+}
+
+/**
+ * Contrôle de cohérence d'un bulletin AVANT impression. Refait chaque calcul et compare :
+ *   brut = base + primes ; soumis = brut − absences ; CNAS = 9 % du soumis (0 si non déclaré) ; imposable = soumis − CNAS ;
+ *   IRG = barème (0 si non déclaré) ; salaire net = imposable − IRG ; net à payer = salaire net − avances ;
+ *   déjà payé = somme des paiements listés ; reste = net à payer − déjà payé ; congés : solde = droit − pris ;
+ *   situation CNAS de la paie = celle du dossier RH ; pas d'ancien brut « déclaré » différent du brut de la paie.
+ * `erreurs` bloquent l'impression ; `avertissements` s'impriment en note (ex. droit à congé sous le minimum légal).
+ * Chaque entrée : { code, valeurs } (les textes sont traduits par l'écran).
+ */
+export function verifierBulletin(b) {
+  const erreurs = [];
+  const avertissements = [];
+  if (!b || b.type !== 'bulletin') return { ok: false, erreurs: [{ code: 'absent', valeurs: {} }], avertissements };
+  const ko = (code, attendu, trouve) => erreurs.push({ code, valeurs: { attendu, trouve } });
+  const egal = (code, attendu, trouve) => { if (attendu !== trouve) ko(code, attendu, trouve); };
+  egal('primes', b.primeEquipeDzd + b.primesManuellesDzd, b.primesDzd);
+  egal('brut', b.baseDzd + b.primeEquipeDzd + b.primesManuellesDzd, b.brutDzd);
+  egal('soumis', Math.max(0, b.brutDzd - b.retenueAbsenceDzd), b.soumisDzd);
+  egal('cnas', b.declareCnas ? cnasPropose(b.soumisDzd) : 0, b.cnasDzd);
+  egal('imposable', b.soumisDzd - b.cnasDzd, b.imposableDzd);
+  egal('irg', b.declareCnas ? irgMensuel(b.imposableDzd) : 0, b.irgDzd);
+  egal('salaire_net', Math.max(0, b.imposableDzd - b.irgDzd), b.salaireNetDzd);
+  egal('net', Math.max(0, b.salaireNetDzd - b.retenueAvancesDzd), b.netDzd);
+  egal('paye', (b.paiements ?? []).reduce((t, p) => t + entier(p.montantDzd), 0), b.payeDzd);
+  egal('reste', b.netDzd - b.payeDzd, b.resteDzd);
+  const p = b.pro;
+  if (p?.conges) {
+    egal('conges', p.conges.droit - p.conges.pris, p.conges.solde);
+    const minimum = congesMinimumLegal({ mois: b.mois, dateEmbauche: p.salarie?.dateEmbauche });
+    if (p.conges.droit < minimum) avertissements.push({ code: 'conges_minimum', valeurs: { droit: p.conges.droit, minimum } });
+  }
+  if (p && typeof p.declareCnas === 'boolean' && p.declareCnas !== b.declareCnas) {
+    erreurs.push({ code: 'cnas_dossier', valeurs: { dossier: p.declareCnas, paie: b.declareCnas } });
+  }
+  if (p?.declare && entier(p.declare.brutDzd) > 0 && entier(p.declare.brutDzd) !== b.brutDzd) {
+    erreurs.push({ code: 'ancien_brut', valeurs: { ancien: entier(p.declare.brutDzd), paie: b.brutDzd } });
+  }
+  if (!b.declareCnas) avertissements.push({ code: 'non_declare', valeurs: {} });
+  return { ok: erreurs.length === 0, erreurs, avertissements };
 }
 
 /** Reçu d'un paiement de salaire (une dépense de paie). Null si ce n'est pas un paiement de salaire de cet employé. */

@@ -207,6 +207,7 @@ export default {
   'equipe.paie.avance_reportee': 'Avance reportée du mois précédent',
   'equipe.paie.avance_reste': 'Reste d’avance reporté au mois suivant',
   'equipe.paie.brut': 'Total avant retenues',
+  'erreur.dossiers_illisibles': 'Les dossiers RH (situation CNAS) n’ont pas pu être lus : la paie n’est pas calculée pour éviter un net faux. Réessayez.',
   'equipe.paie.net': 'Net à payer',
   'equipe.paie.paye': 'Déjà payé',
   'equipe.paie.reste': 'Reste à payer',
