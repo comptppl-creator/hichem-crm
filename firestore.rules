@@ -2250,7 +2250,8 @@ service cloud.firestore {
           && d.majLe == request.time && d.majPar == request.auth.uid;
     }
     match /cachets/{id} {
-      allow read: if estAdmin() && id == 'entreprise';
+      allow get: if estAdmin() && id == 'entreprise';
+      allow list: if estAdmin();   // la sauvegarde complète lit la collection (admin seul)
       allow create, update: if estAdmin() && id == 'entreprise' && cachetValide(nouv());
       allow delete: if estAdmin() && id == 'entreprise';
     }

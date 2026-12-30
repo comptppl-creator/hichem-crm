@@ -1,6 +1,6 @@
 // Règles cachets/entreprise : l'ADMIN seul lit, écrit et retire. Ni équipe, ni assistante, ni comptable, ni inactif.
 import { test } from 'node:test';
-import { env, U, ROLES, ROLE_UID, ok, ko, seed, creer, modifier, lire, supprimer } from './helpers.mjs';
+import { env, U, ROLES, ROLE_UID, ok, ko, seed, creer, modifier, lire, supprimer, db, getDocs, collection } from './helpers.mjs';
 import { serverTimestamp } from 'firebase/firestore';
 
 await env();
@@ -21,6 +21,8 @@ test('écriture : admin seul, id « entreprise », data URL d\'image bornée, he
 test('lecture et retrait : admin seul ; équipe, assistante, comptable, inactifs, sans profil : refusé', async () => {
   await seed('cachets/entreprise', { image: IMG, majLe: new Date(), majPar: U.admin });
   await ok(lire(U.admin, 'cachets/entreprise'));
+  await ok(getDocs(collection(await db(U.admin), 'cachets')));
+  for (const u of [U.douaa, U.assistant]) await ko(getDocs(collection(await db(u), 'cachets')), `liste ${u}`);
   for (const u of [U.douaa, U.ryma, U.partage, U.assistant, U.assistantInactif, U.inactif, U.adminInactif, U.sansProfil]) await ko(lire(u, 'cachets/entreprise'), u);
   for (const u of [U.douaa, U.assistant, U.inactif]) await ko(supprimer(u, 'cachets/entreprise'), u);
   await ok(supprimer(U.admin, 'cachets/entreprise'));
