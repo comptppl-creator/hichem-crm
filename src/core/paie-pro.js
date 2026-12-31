@@ -42,14 +42,22 @@ export function jaugePrime({ primeDzd, minDzd, maxDzd } = {}) {
   return Math.round(((p - mn) / (mx - mn)) * 100);
 }
 
-/** Emoji de plus en plus souriant quand la prime monte (aucun classement, aucune comparaison). */
-export function emojiPrime(pct) {
-  const x = Number.isFinite(pct) ? pct : 0;
-  if (x >= 90) return '🤩';
-  if (x >= 60) return '😄';
-  if (x >= 30) return '😊';
-  if (x > 0) return '🙂';
-  return '😐';
+/** Prime à partir de laquelle l'employé est « extrêmement heureux » (🤩), quels que soient le minimum et le maximum. */
+export const PRIME_JOIE_MAX_DZD = 7000;
+
+/**
+ * Emoji de plus en plus souriant quand la prime monte (aucun classement, aucune comparaison).
+ * 🤩 dès PRIME_JOIE_MAX_DZD ; en dessous, la progression va du minimum jusqu'à ce seuil.
+ */
+export function emojiPrime({ primeDzd, minDzd } = {}) {
+  const p = posInt(primeDzd);
+  if (p >= PRIME_JOIE_MAX_DZD) return '🤩';
+  if (p <= 0) return '😐';
+  const mn = Math.min(posInt(minDzd), PRIME_JOIE_MAX_DZD - 1);
+  const f = p <= mn ? 0 : (p - mn) / (PRIME_JOIE_MAX_DZD - mn);
+  if (f >= 2 / 3) return '😄';
+  if (f >= 1 / 3) return '😊';
+  return '🙂';
 }
 
 /** Ligne publiée pour UN employé (collection paieEmploye/{employeId}). Pure : l'horodatage est ajouté par l'écriture. */

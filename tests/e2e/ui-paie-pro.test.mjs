@@ -39,17 +39,17 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
   });
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
-  it('employé : voit SON net, SA prime, la jauge (50 %) et un emoji — jamais ceux d\'un autre', async () => {
+  it('employé : voit SON net, SA prime, la jauge (50 %) sans minimum ni maximum, et un emoji 🤩 — jamais ceux d\'un autre', async () => {
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/aujourdhui', titre: 'Aujourd’hui' });
     await page.locator('#mapaie-net').waitFor();
     assert.match(net(await page.locator('#mapaie-net').textContent()), /50\s?000/);
     assert.match(net(await page.locator('#mapaie-prime').textContent()), /10\s?250/);
     assert.equal(await page.locator('#mapaie-barre').evaluate((n) => n.style.width), '50%');
-    assert.equal((await page.locator('#mapaie-emoji').textContent()).trim(), '😊');
+    assert.equal((await page.locator('#mapaie-emoji').textContent()).trim(), '🤩');
     const corps = net(await page.locator('#ma-paie').textContent());
     assert.ok(!/61\s?111|17\s?000/.test(corps), 'les chiffres d\'un autre employé ne doivent jamais apparaître');
-    assert.match(corps, /Minimum/);
-    assert.match(corps, /Maximum/);
+    assert.ok(!/Minimum|Maximum/.test(corps), 'ni minimum ni maximum affichés : seulement la jauge');
+    assert.equal(await page.locator('#mapaie-min, #mapaie-max').count(), 0);
     await controlesMiseEnPage(page);
     assert.deepEqual(erreurs, []);
     await contexte.close();

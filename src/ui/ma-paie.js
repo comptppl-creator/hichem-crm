@@ -1,5 +1,6 @@
-// « Mon salaire, ma prime » (accueil employé) : le net et la prime du mois, publiés par l'admin, avec une jauge du minimum
-// au maximum de la prime et un emoji qui sourit de plus en plus. Aucun classement, aucun score, aucune comparaison.
+// « Mon salaire, ma prime » (accueil employé) : le net et la prime du mois, publiés par l'admin, avec une jauge (sans
+// minimum ni maximum affichés) qui se remplit vite puis ralentit, et un emoji qui sourit de plus en plus (🤩 dès 7 000 DA).
+// Aucun classement, aucun score, aucune comparaison.
 // Un seul `get` (son propre document) ; une panne de lecture ne bloque jamais l'accueil.
 import * as C from './composants.js';
 import { t, formatDate } from '../i18n/index.js';
@@ -25,12 +26,9 @@ export function contenuMaPaie(p) {
       C.el('dt', { text: t('mapaie.salaire') }), C.el('dd', { id: 'mapaie-net', text: dzd(p.netDzd) }),
       C.el('dt', { text: t('mapaie.prime') }), C.el('dd', { id: 'mapaie-prime', text: dzd(p.primeDzd) })),
     C.el('div', { class: 'mapaie-jauge', id: 'mapaie-jauge' },
-      C.el('span', { class: 'mapaie-emoji', id: 'mapaie-emoji', attrs: { 'aria-hidden': 'true' }, text: emojiPrime(pct) }),
+      C.el('span', { class: 'mapaie-emoji', id: 'mapaie-emoji', attrs: { 'aria-hidden': 'true' }, text: emojiPrime({ primeDzd: p.primeDzd, minDzd: p.primeMinDzd }) }),
       C.el('div', { class: 'mapaie-piste', attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct),
         'aria-label': t('mapaie.jauge_label') } }, barre)),
-    C.el('div', { class: 'mapaie-bornes' },
-      C.el('span', { id: 'mapaie-min', text: t('mapaie.min', { v: dzd(p.primeMinDzd) }) }),
-      C.el('span', { id: 'mapaie-max', text: t('mapaie.max', { v: dzd(p.primeMaxDzd) }) })),
     publie ? C.el('p', { class: 'texte-discret', id: 'mapaie-maj', text: t('mapaie.maj', { date: publie }) }) : null,
   ].filter(Boolean);
 }

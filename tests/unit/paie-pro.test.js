@@ -33,9 +33,14 @@ test('jauge de prime : bornée 0–100 entre minimum et maximum', () => {
   assert.equal(jaugePrime({ primeDzd: 500, minDzd: 0, maxDzd: 0 }), 100);
 });
 
-test('emoji : de plus en plus souriant, 5 niveaux', () => {
-  assert.deepEqual([0, 10, 40, 70, 100].map(emojiPrime), ['😐', '🙂', '😊', '😄', '🤩']);
-  assert.equal(emojiPrime(NaN), '😐');
+test('emoji : de plus en plus souriant, extrêmement heureux dès 7 000 DA', () => {
+  const e = (primeDzd) => emojiPrime({ primeDzd, minDzd: 2500 });
+  assert.deepEqual([0, 2500, 4000, 5500, 7000, 7020, 18000].map(e), ['😐', '🙂', '😊', '😄', '🤩', '🤩', '🤩']);
+  assert.equal(e(6999), '😄');
+  assert.equal(emojiPrime({ primeDzd: 7000, minDzd: 9000 }), '🤩');
+  assert.equal(emojiPrime({ primeDzd: 3000, minDzd: 9000 }), '🙂');
+  assert.equal(emojiPrime({ primeDzd: NaN }), '😐');
+  assert.equal(emojiPrime(), '😐');
 });
 
 test('ligne publiée : entiers positifs seulement', () => {
