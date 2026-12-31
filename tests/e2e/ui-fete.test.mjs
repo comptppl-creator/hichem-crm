@@ -64,7 +64,7 @@ describe('Gamification (navigateur + émulateurs)', { skip: SAUTER, timeout: 600
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
   it('employé, téléphone : tâche puis journée bouclée, badges, son, Échap', async () => {
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'journee' });
     await page.locator('#mon-tableau').waitFor();
     assert.equal(await page.locator('#fete').count(), 0, 'rien à fêter à l’ouverture');
     await premiereTache(page, 'tel');
@@ -104,7 +104,7 @@ describe('Gamification (navigateur + émulateurs)', { skip: SAUTER, timeout: 600
     const { uids, today, now } = S;
     const semaine = semaineObjectifs(today).id;
     await adminSet(`objectifsSemaine/${semaine}_${uids.douaa}`, { semaine, uid: uids.douaa, sponsors: 2, encaisseDzd: 0, relances: 0, clients: 0, majPar: uids.admin, majLe: now });
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui', viewport: PC });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui', viewport: PC, ongletAccueil: 'journee' });
     await fete(page, 'semaine').waitFor();
     await page.waitForTimeout(1800);
     assert.match(await page.locator('#fete').textContent(), /Objectif atteint/);
@@ -134,7 +134,7 @@ describe('Gamification (navigateur + émulateurs)', { skip: SAUTER, timeout: 600
       nom: 'Client Paie', nomRecherche: 'client paie', telephone: '', telKey: '', instagram: '', notes: '', studio: false, archive: false,
       soldeOuvertureDzd: 5000, soldeDzd: 5000, detteDepuis: now, creditMaxDzd: null, promesse: null, derniereRelance: null, source: 'app', ...meta,
     });
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'journee' });
     // Autre appareil (stockage neuf) : les badges gagnés plus tôt reviennent du compte.
     await page.waitForFunction(() => document.querySelector('#fete-grille > li[data-badge="journee-bouclee"]')?.dataset.obtenu === 'true');
     // Sur ce nouvel appareil, l'objectif de la semaine est fêté une fois : on ferme la carte avant de continuer.

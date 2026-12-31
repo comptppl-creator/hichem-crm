@@ -54,7 +54,7 @@ describe('Objectifs de la semaine (navigateur + émulateurs)', { skip: SAUTER, t
   it('admin : règle l\'objectif global et celui de Douaa, voit la progression globale et par employé', async () => {
     const { uids, today } = S;
     const sem = semaineObjectifs(today).id;
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'objectifs' });
     await page.locator('#objectifs-semaine').waitFor();
     assert.ok(await page.locator('#objectifs-vide').isVisible(), 'aucun objectif au départ');
     await page.locator('#objectifs-regler').click();
@@ -93,7 +93,7 @@ describe('Objectifs de la semaine (navigateur + émulateurs)', { skip: SAUTER, t
 
   it('employé : voit SES objectifs seulement ; la progression bouge après une relance tracée ; rien du global', async () => {
     const { uids } = S;
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'objectifs' });
     await page.locator('#objectifs-semaine').waitFor();
     const carte = page.locator('#objectifs-semaine');
     assert.ok((await carte.textContent()).includes('Mes objectifs de la semaine'));
@@ -127,7 +127,7 @@ describe('Objectifs de la semaine (navigateur + émulateurs)', { skip: SAUTER, t
     const { uids, now, meta } = S;
     // Douaa passe en arabe : la carte garde ses chiffres, les textes changent
     await adminSet(`users/${uids.douaa}`, { nom: 'Douaa', email: 'douaa@test.dz', role: 'equipe', membre: 'douaa', actif: true, langue: 'ar', ...meta, updatedAt: now });
-    const { page, contexte } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: /.+/ });
+    const { page, contexte } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: /.+/, ongletAccueil: 'objectifs' });
     await page.locator('#objectifs-semaine').waitFor();
     assert.ok((await page.locator('#objectifs-semaine').textContent()).includes('أهدافي لهذا الأسبوع'));
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
@@ -154,7 +154,7 @@ describe('Objectifs de la semaine (navigateur + émulateurs)', { skip: SAUTER, t
       createdAt: dansSemaine, createdBy: uids.douaa, updatedAt: dansSemaine, updatedBy: uids.douaa,
     });
     const ouvrir = async (email) => {
-      const o = await nouvellePage(navigateur, urlBase, { width: 390, height: 844 });
+      const o = await nouvellePage(navigateur, urlBase, { width: 390, height: 844 }, { ongletAccueil: 'objectifs' });
       await o.contexte.clock.setFixedTime(msDe(jour, '10:00'));
       await o.aller('#/');
       await seConnecter(o.page, email);

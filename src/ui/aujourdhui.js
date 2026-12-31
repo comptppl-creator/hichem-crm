@@ -9,6 +9,10 @@
 //   - « À faire » : core/dashboard.aFaire, chaque ligne porte son action directe
 //     (Lancer, Vérifier, Clôturer ici même ; Relancer, Payer, Passation → écran concerné).
 //   - « Détails » replié : chiffres secondaires.
+// Page courte (demande de Hichem, 31/12/2026 : « pas de page trop longue ») : en haut, toujours visibles, le bouton
+// « Nouveau sponsoring », les raccourcis (2 par ligne) et les chiffres compacts ; le reste est rangé dans des onglets
+// internes (À faire · Ma journée · Objectifs/Ma prime · Plus) : un seul onglet affiché à la fois, l'onglet choisi est
+// gardé pendant la session (même après une action qui recharge l'accueil). Les listes longues sont paginées.
 // Données : src/data/chargements.chargerAccueil ; écritures : src/data/metier.changerStatut.
 // =============================================================================
 import { blocFicheDuJour, liensOrganisation } from './journee.js'; // lots 9, 10
@@ -29,6 +33,7 @@ import { ROLES_DISCUSSION } from '../core/discussion.js';
 import { preparerCloture, sectionCloture, carteEcartsCaisse } from './cloture-caisse.js';
 import { feter, carteBadges } from './fete.js';
 import { carteMaPaie } from './ma-paie.js';
+import { listePaginee } from './pagination.js';
 
 const ACTIONS = {
   passation: { libelle: 'bouton.passation', ton: 'alerte' },
@@ -52,6 +57,7 @@ export async function afficher(conteneur, ctx) {
   let actif = true;
   let metier = null;
   const memoiresTableau = {}; // pages de « Mon tableau du jour », gardées quand l’accueil se recharge après une action
+  const memoiresListes = { afaire: {}, decider: {} }; // pages de « À faire » et « À décider », gardées de même
   const charger = async () => {
     if (!actif) return;
     C.vider(conteneur).append(entete(ctx, charger), boutonNouveau(), C.chargement());
@@ -95,34 +101,36 @@ export async function afficher(conteneur, ctx) {
       const ligneStudio = alertes ? tacheStudio(alertesStudio({ today, ...alertes })) : null;
       if (ligneStudio) taches.push(ligneStudio);
       // (Node.append écrirait « null » : on filtre les sections absentes.)
-      // PC : deux colonnes (assets/app.css) ; sur téléphone ces enveloppes sont transparentes (display: contents).
-      const colonne = (classe, ...x) => C.el('div', { class: `jour-col ${classe}` }, ...x.filter(Boolean));
+      const panneaux = {
+        afaire: [
+          ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d, { ctx, recharger: charger, memoire: memoiresListes.decider }) : null,
+          sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes), memoiresListes.afaire)],
+        journee: [
+          sectionCloture(ctx, cloture, { recharger: charger }),
+          sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
+            bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
+          // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée »).
+          ctx.estAdmin ? null : blocFicheDuJour(ctx),
+          // FIN lots 9, 10
+          ctx.estAdmin ? carteFinDeJournee(ctx) : null,
+          carteEcartsCaisse(ctx, cloture)],
+        objectifs: [
+          sectionObjectifs(ctx, objectifs, { recharger: charger }),
+          carteMaPaie(ctx),
+          carteBadges(ctx)],
+        plus: [
+          liensOrganisation({ admin: ctx.estAdmin }),
+          sectionDetails(ctx, chiffres, d, now)],
+      };
+      const compteurs = { afaire: taches.length + aDecider.length, journee: tableauJour.total ?? 0 };
+      const onglets = ongletsAccueil(ctx, panneaux, compteurs);
       C.vider(conteneur).append(...[
         entete(ctx, charger),
         boutonNouveau(),
-        boutonAlertes(nbUrgentes),
-        ROLES_DISCUSSION.includes(ctx.session?.role)
-          ? C.lienBouton({ libelle: t('discu.bouton'), lien: '#/assistante', variante: 'secondaire', plein: true, id: 'btn-assistante' }) : null,
-        ctx.estAdmin ? C.lienBouton({ libelle: t('dirigeant.bouton'), lien: '#/tableau', variante: 'secondaire', plein: true, id: 'btn-tableau' }) : null,
-        C.lienBouton({ libelle: t('ctl.bouton'), lien: '#/controle', variante: 'secondaire', plein: true, id: 'btn-controle' }),
-        sectionChiffres(ctx, chiffres),
-        colonne('jour-col-a',
-          sectionCloture(ctx, cloture, { recharger: charger }),
-          sectionObjectifs(ctx, objectifs, { recharger: charger }),
-          sectionMonTableau(ctx, tableauJour, { metier: () => metier, recharger: charger, memoires: memoiresTableau,
-            bilan: ctx.estAdmin ? null : blocTerminerJournee(ctx, tableauJour, { aujourdhui: bilans.aujourdhui, today, recharger: charger }) }),
-          carteMaPaie(ctx),
-          carteBadges(ctx),
-          // DÉBUT lots 9, 10 : fiche du jour (à côté de « Terminer ma journée ») et liens.
-          ctx.estAdmin ? null : blocFicheDuJour(ctx),
-          liensOrganisation({ admin: ctx.estAdmin }),
-          // FIN lots 9, 10
-          ctx.estAdmin ? carteFinDeJournee(ctx) : null,
-          carteEcartsCaisse(ctx, cloture)),
-        colonne('jour-col-b',
-          ctx.estAdmin && aDecider.length ? sectionDecider(aDecider, d, { ctx, recharger: charger }) : null,
-          sectionAFaire(ctx, taches, d, () => metier, charger, ligneAlertesUrgentes(nbUrgentes)),
-          sectionDetails(ctx, chiffres, d, now)),
+        raccourcis(ctx, nbUrgentes),
+        sectionChiffres(ctx, chiffres, onglets.montrer),
+        onglets.barre,
+        ...onglets.panneaux,
       ].filter(Boolean));
       // Gamification : journée bouclée (tableau vidé) et objectifs de la semaine, à partir de ce qui est DÉJÀ lu.
       feter(ctx, { type: 'tableau', total: tableauJour.total });
@@ -135,6 +143,88 @@ export async function afficher(conteneur, ctx) {
   };
   await charger();
   return () => { actif = false; };
+}
+
+/** Lignes par page dans « À faire » et « À décider » (assez pour l'essentiel, sans allonger la page). */
+const TAILLE_LISTE = 6;
+const ORDRE_ONGLETS = ['afaire', 'journee', 'objectifs', 'plus'];
+const CLE_ONGLET = 'hs.accueil.onglet';
+let ongletMemo = null; // onglet choisi, gardé pendant la session (navigation et rechargements de l'accueil)
+
+function lireOnglet() {
+  if (ongletMemo) return ongletMemo;
+  try { return globalThis.sessionStorage?.getItem(CLE_ONGLET) || null; } catch { return null; }
+}
+function noterOnglet(k) {
+  ongletMemo = k;
+  try { globalThis.sessionStorage?.setItem(CLE_ONGLET, k); } catch { /* stockage indisponible : mémoire seule */ }
+}
+
+/**
+ * Onglets internes de l'accueil. `panneaux` : { cle: [Node|null…] } ; un onglet sans contenu n'est pas affiché.
+ * → { barre, panneaux: [section…], montrer(cle, idCible?) }. Tous les panneaux sont construits (les identifiants
+ * restent dans la page pour la visite guidée), un seul est visible.
+ */
+function ongletsAccueil(ctx, contenus, compteurs = {}) {
+  const ordre = ORDRE_ONGLETS.filter((k) => (contenus[k] ?? []).some(Boolean));
+  if (ordre.length === 0) return { barre: null, panneaux: [], montrer: () => {} };
+  const boutons = {};
+  const sections = {};
+  const libelle = (k) => t(k === 'objectifs' && !ctx.estAdmin && ctx.session?.membre ? 'accueil.onglet.prime' : `accueil.onglet.${k}`);
+  const montrer = (k, idCible = null) => {
+    if (!sections[k]) k = ordre[0];
+    noterOnglet(k);
+    for (const cle of ordre) {
+      const oui = cle === k;
+      const b = boutons[cle];
+      b.className = b.className.replace(/btn-(principal|secondaire)/, oui ? 'btn-principal' : 'btn-secondaire');
+      b.setAttribute('aria-selected', String(oui));
+      b.tabIndex = oui ? 0 : -1;
+      sections[cle].hidden = !oui;
+    }
+    sections[k].dispatchEvent(new CustomEvent('onglet-visible', { bubbles: true }));
+    if (idCible) document.getElementById(idCible)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const barre = C.el('div', { class: 'accueil-onglets', id: 'accueil-onglets', attrs: { role: 'tablist', 'aria-label': t('accueil.onglets') } },
+    ordre.map((k) => {
+      const b = C.bouton({ libelle: libelle(k), variante: 'secondaire', id: `accueil-onglet-${k}`, onClick: () => montrer(k) });
+      // Compteur en pastille dans le coin (il ne prend pas de place dans le libellé)
+      const n = compteurs[k];
+      if (Number.isFinite(n) && n > 0) {
+        b.append(C.el('span', { class: 'accueil-onglet-nb', id: `accueil-onglet-${k}-nb`, text: n > 99 ? '99+' : String(n) }));
+        b.setAttribute('aria-label', `${libelle(k)} (${n})`);
+      }
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-controls', `accueil-panneau-${k}`);
+      b.addEventListener('keydown', (ev) => {
+        const pas = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+        if (!pas) return;
+        const sensRtl = document.documentElement.dir === 'rtl' ? -1 : 1;
+        const suivant = ordre[(ordre.indexOf(k) + pas * sensRtl + ordre.length) % ordre.length];
+        montrer(suivant); boutons[suivant].focus(); ev.preventDefault();
+      });
+      boutons[k] = b;
+      return b;
+    }));
+  for (const k of ordre) {
+    sections[k] = C.el('section', { class: 'accueil-panneau pile', id: `accueil-panneau-${k}`,
+      data: { ongletPanneau: k, ongletBouton: `accueil-onglet-${k}` },
+      attrs: { role: 'tabpanel', 'aria-labelledby': `accueil-onglet-${k}` } }, ...contenus[k].filter(Boolean));
+  }
+  montrer(ordre.includes(lireOnglet()) ? lireOnglet() : ordre[0]);
+  return { barre, panneaux: ordre.map((k) => sections[k]), montrer };
+}
+
+/** Raccourcis de l'accueil : 2 par ligne sur téléphone (au lieu d'un bouton pleine largeur chacun). */
+function raccourcis(ctx, nbUrgentes) {
+  const liens = [
+    boutonAlertes(nbUrgentes),
+    ROLES_DISCUSSION.includes(ctx.session?.role)
+      ? C.lienBouton({ libelle: t('discu.bouton'), lien: '#/assistante', variante: 'secondaire', plein: true, id: 'btn-assistante' }) : null,
+    ctx.estAdmin ? C.lienBouton({ libelle: t('dirigeant.bouton'), lien: '#/tableau', variante: 'secondaire', plein: true, id: 'btn-tableau' }) : null,
+    C.lienBouton({ libelle: t('ctl.bouton'), lien: '#/controle', variante: 'secondaire', plein: true, id: 'btn-controle' }),
+  ].filter(Boolean);
+  return C.el('div', { class: 'accueil-raccourcis' }, liens);
 }
 
 function entete(ctx, recharger) {
@@ -150,7 +240,7 @@ function boutonNouveau() {
   return C.lienBouton({ libelle: t('bouton.nouveau_sponsoring'), lien: '#/nouveau-sponsoring', taille: 'geant', icone: 'plus', plein: true, id: 'btn-nouveau-sponsoring' });
 }
 
-function sectionChiffres(ctx, ch) {
+function sectionChiffres(ctx, ch, montrer = () => {}) {
   const tuiles = [
     C.grosChiffre({ id: 'chiffre-encaisse', libelle: t(ctx.estAdmin ? 'accueil.encaisse' : 'accueil.mon_encaisse'), valeur: formatDzd(ch.encaisse.jourDzd),
       detail: t('accueil.encaisse_detail', { montant: C.isoler(formatDzd(ch.encaisse.moisDzd)) }), ton: 'bon', lien: '#/argent', large: true }),
@@ -159,16 +249,16 @@ function sectionChiffres(ctx, ch) {
       ton: ch.aEncaisser.nbARelancer > 0 ? 'alerte' : 'neutre', lien: '#/clients?filtre=dettes', large: true }),
     C.grosChiffre({ id: 'chiffre-lances', libelle: t('accueil.lances'), valeur: String(ch.sponsoring.lancesAujourdhui),
       detail: t('accueil.lances_detail', { n: ch.sponsoring.enAttente }), ton: ch.sponsoring.enAttente > 0 ? 'info' : 'neutre',
-      onClick: () => document.getElementById('a-faire')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }),
+      onClick: () => montrer('afaire', 'a-faire') }),
     C.grosChiffre({ id: 'chiffre-pub', libelle: t('accueil.pub'), valeur: String(ch.pub.nbAlerte),
       detail: t('accueil.pub_detail'), ton: ch.pub.nbAlerte > 0 ? 'danger' : 'neutre', lien: '#/pub' }),
   ];
   if (ctx.estAdmin) {
     tuiles.push(C.grosChiffre({ id: 'chiffre-decider', libelle: t('accueil.decider'), valeur: String(ch.aDecider.nb),
       detail: t('accueil.decider_detail'), ton: ch.aDecider.nb > 0 ? 'danger' : 'neutre',
-      onClick: ch.aDecider.nb > 0 ? () => document.getElementById('a-decider')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : null }));
+      onClick: ch.aDecider.nb > 0 ? () => montrer('afaire', 'a-decider') : null }));
   }
-  return C.el('section', { class: 'section', aria: { label: t('accueil.chiffres') } }, C.grilleChiffres(tuiles));
+  return C.el('section', { class: 'section accueil-chiffres', aria: { label: t('accueil.chiffres') } }, C.grilleChiffres(tuiles));
 }
 
 /** Lien vers la fiche client d'une référence {col, id}, si on peut la retrouver. */
@@ -209,10 +299,10 @@ function clientEnAvanceDuCas(c, d) {
   return (d.clients ?? []).find((x) => x.id === op?.clientId) ?? null;
 }
 
-function sectionDecider(cas, d, { ctx = null, recharger = null } = {}) {
+function sectionDecider(cas, d, { ctx = null, recharger = null, memoire = null } = {}) {
   return C.carte({
     id: 'a-decider', titre: t('accueil.a_decider_titre'), ton: 'danger',
-    enfants: [C.liste(cas.map((c) => {
+    enfants: [listePaginee({ id: 'decider', taille: TAILLE_LISTE, memoire, etiquette: t('accueil.a_decider_titre'), items: cas, rendreLigne: (c) => {
       const { titre, detail } = texteDecider(c);
       const client = ctx ? clientEnAvanceDuCas(c, d) : null;   // D61 : l'employé peut rendre l'avance aussi
       return C.ligneCliquable({
@@ -222,7 +312,7 @@ function sectionDecider(cas, d, { ctx = null, recharger = null } = {}) {
           await m.rendreAvance(ctx, { client, apres: async (message) => { if (message) ctx.toast(message, 'succes'); if (recharger) await recharger(); } });
         } } : undefined,
       });
-    }), { etiquette: t('accueil.a_decider_titre') })],
+    } }).el],
   });
 }
 
@@ -242,7 +332,7 @@ function texteTache(tache) {
   return { titre: t(tache.cle, vars), detail: t(cleDetail, vars) + campagne };
 }
 
-function sectionAFaire(ctx, taches, d, metier, recharger, enTete = null) {
+function sectionAFaire(ctx, taches, d, metier, recharger, enTete = null, memoire = null) {
   const lignes = taches.map((tache) => {
     const { titre, detail } = texteTache(tache);
     const conf = ACTIONS[tache.type] ?? { libelle: 'bouton.voir', ton: 'neutre' };
@@ -259,10 +349,10 @@ function sectionAFaire(ctx, taches, d, metier, recharger, enTete = null) {
   if (enTete) lignes.unshift(enTete); // « Alertes urgentes : n » (« Alertes et suivi »), une seule ligne
   return C.carte({
     id: 'a-faire', titre: t('accueil.a_faire_titre'),
-    enfants: [C.liste(lignes, {
+    enfants: [listePaginee({ id: 'afaire', taille: TAILLE_LISTE, memoire, items: lignes, rendreLigne: (x) => x,
       etiquette: t('accueil.a_faire_titre'),
       vide: C.etatVide({ titre: t('accueil.a_faire_vide'), texte: t('accueil.a_faire_vide_detail'), icone: 'check' }),
-    })],
+    }).el],
   });
 }
 

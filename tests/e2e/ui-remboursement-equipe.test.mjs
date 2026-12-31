@@ -42,7 +42,7 @@ async function semer() {
 }
 
 async function ouvrirHeure(navigateur, email, instant, hash = '#/aujourdhui') {
-  const o = await nouvellePage(navigateur, urlBase, { width: 390, height: 844 });
+  const o = await nouvellePage(navigateur, urlBase, { width: 390, height: 844 }, { ongletAccueil: 'journee' });
   await o.contexte.clock.setFixedTime(instant);
   await o.aller(hash);
   await seConnecter(o.page, email);

@@ -75,7 +75,7 @@ describe('Relances tracées (navigateur + émulateurs)', { skip: SAUTER, timeout
 
   it('employé : retour à 48 h avec badge, promesse du jour, résolue/trop récente/autre employé absentes, marquer l\'issue une fois', async () => {
     const { today, uids } = S;
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'journee' });
     await page.locator('#tableau-retours').waitFor();
     assert.ok((await page.locator('#tableau-retours h3').textContent()).includes('(2)'));
     assert.equal(await lignes(page, 'retours').count(), 2);
@@ -204,7 +204,7 @@ describe('Relances tracées (navigateur + émulateurs)', { skip: SAUTER, timeout
   });
 
   it('admin : retours de toute l\'équipe, bouton d\'issue sur la relance d\'une collègue, arabe RTL', async () => {
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'journee' });
     await page.locator('#tableau-retours').waitFor();
     const txt = await page.locator('#tableau-retours').textContent();
     assert.match(txt, /Client Autre/);

@@ -61,7 +61,7 @@ describe('Mon tableau du jour (navigateur + émulateurs)', { skip: SAUTER, timeo
 
   it('employé : ses sponsors seulement, lignes cliquables, 5 par page + pages numérotées, relance, rappels, ≤ 5 chiffres, arabe', async () => {
     const avant = (await adminList('operations')).length + (await adminList('alertes')).length + (await adminList('clients')).length;
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'journee' });
     await page.locator('#mon-tableau').waitFor();
     assert.match(await page.locator('#mon-tableau h2').textContent(), /Mon tableau du jour/);
     assert.ok(await page.locator('.chiffre').count() <= 5, 'plus de 5 chiffres en tête');
@@ -116,7 +116,7 @@ describe('Mon tableau du jour (navigateur + émulateurs)', { skip: SAUTER, timeo
   });
 
   it('admin : tout le monde (sponsors d\'Ali, rappel d\'Ali), titre « toute l\'équipe »', async () => {
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'journee' });
     await page.locator('#mon-tableau').waitFor();
     assert.match(await page.locator('#mon-tableau h2').textContent(), /toute l’équipe/);
     assert.equal(await lignesDe(page, 'fins').count(), 3); // + Sponsor Ali (fin aujourd'hui)

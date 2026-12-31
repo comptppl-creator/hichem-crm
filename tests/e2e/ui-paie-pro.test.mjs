@@ -40,7 +40,7 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
   after(async () => { await navigateur?.close(); serveur?.close(); });
 
   it('employé : voit SON net, SA prime, la jauge (50 %) sans minimum ni maximum, et un emoji 🤩 — jamais ceux d\'un autre', async () => {
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/aujourdhui', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/aujourdhui', titre: 'Aujourd’hui', ongletAccueil: 'objectifs' });
     await page.locator('#mapaie-net').waitFor();
     assert.match(net(await page.locator('#mapaie-net').textContent()), /50\s?000/);
     assert.match(net(await page.locator('#mapaie-prime').textContent()), /10\s?250/);

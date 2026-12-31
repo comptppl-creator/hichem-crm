@@ -158,6 +158,12 @@ export default {
   'tableau.rappels.niveau.urgent': 'عاجل',
   'tableau.rappels.niveau.attention': 'للمتابعة',
   'tableau.rappels.niveau.info': 'للعلم',
+  'accueil.onglets': 'أقسام الصفحة الرئيسية',
+  'accueil.onglet.afaire': 'للقيام به',
+  'accueil.onglet.journee': 'يومي',
+  'accueil.onglet.objectifs': 'الأهداف',
+  'accueil.onglet.prime': 'منحتي',
+  'accueil.onglet.plus': 'المزيد',
   'accueil.details': 'التفاصيل',
 
   'accueil.pub_detail': '80 % من السقف أو أكثر',

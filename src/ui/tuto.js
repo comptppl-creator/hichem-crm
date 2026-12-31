@@ -32,6 +32,11 @@ function visible(n) {
   }
   return true;
 }
+/** Cible rangée dans un onglet caché (onglets internes de l'accueil) : on ouvre cet onglet pour la montrer. */
+function ouvrirOngletDe(n) {
+  const panneau = n?.isConnected ? n.closest('[data-onglet-panneau][hidden]') : null;
+  if (panneau?.dataset.ongletBouton) document.getElementById(panneau.dataset.ongletBouton)?.click();
+}
 const chargementEnCours = () => !!document.querySelector('#contenu .etat-chargement, #contenu .roue');
 
 /** Attend la cible : arrêt si elle apparaît, ou si l'écran a fini de charger sans elle (étape absente), ou après `max` ms. */
@@ -40,6 +45,7 @@ async function attendre(selecteur, max = 6000) { // `max` court si l'écran est 
   for (;;) {
     const n = document.querySelector(selecteur);
     if (visible(n)) return n;
+    ouvrirOngletDe(n);
     calmes = chargementEnCours() ? 0 : calmes + 1;
     if (Date.now() - debut >= max || (calmes >= 3 && Date.now() - debut >= 450)) return null;
     await attendreMs(100);

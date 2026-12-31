@@ -49,7 +49,7 @@ describe('Fin de journée (navigateur + émulateurs)', { skip: SAUTER, timeout: 
 
   it('employé : badge « reportée hier », Fait / Reporté + raison, enregistrement, badge « fait », arabe', async () => {
     const { uids, today } = S;
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'douaa@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'journee' });
     await page.locator('#mon-tableau').waitFor();
     // Reportée hier : la ligne « Fin deux » porte le badge et la raison
     const fins = await page.locator('#tableau-fins').textContent();
@@ -98,7 +98,7 @@ describe('Fin de journée (navigateur + émulateurs)', { skip: SAUTER, timeout: 
 
   it('admin : une ligne par personne, détail au toucher, jour choisi, « bilan non fait », pas de bouton employé', async () => {
     const { today } = S;
-    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui' });
+    const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/', titre: 'Aujourd’hui', ongletAccueil: 'journee' });
     await page.locator('#fin-journee-admin').waitFor();
     assert.equal(await page.locator('#fin-ouvrir').count(), 0);
     await page.locator('#fin-personne-' + S.uids.douaa).waitFor();

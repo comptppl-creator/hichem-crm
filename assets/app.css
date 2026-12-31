@@ -992,3 +992,40 @@ html[data-notif-site] .menu-lien[data-menu="clients"]::after, html[data-notif-si
 .cachet-apercu { max-width: 160px; max-height: 160px; object-fit: contain; border: 1px solid var(--bord, #e5e7eb); border-radius: 12px; padding: 8px; background: #fff; }
 .cachet-fichier { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .document-cachet { display: block; margin: 8px auto 0; max-width: 140px; max-height: 140px; object-fit: contain; }
+
+/* ---- Accueil court (31/12/2026 : « pas de page trop longue ») -------------------------------------------------
+   Toujours visibles : nouveau sponsoring, raccourcis 2 par ligne, chiffres compacts, onglets internes ; un seul
+   panneau d'onglet à la fois (src/ui/aujourdhui.js). */
+.ecran[data-route="aujourdhui"] { gap: 12px; }
+.accueil-raccourcis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.accueil-raccourcis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.accueil-raccourcis .btn { min-height: 48px; padding: 6px 10px; line-height: 1.2; text-align: center; white-space: normal; }
+.accueil-onglets { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.accueil-onglets .btn { min-height: 48px; padding: 6px 4px; line-height: 1.15; text-align: center; white-space: normal; }
+.accueil-onglets { padding-top: 8px; }
+.accueil-onglets .btn { position: relative; overflow: visible; }
+.accueil-onglet-nb { position: absolute; top: -10px; inset-inline-end: -4px; min-width: 26px; height: 26px; padding: 0 6px;
+  display: inline-grid; place-items: center; border-radius: 999px; background: var(--danger); color: #fff;
+  font-size: 1rem; font-weight: 800; line-height: 1; box-shadow: 0 1px 3px rgba(15, 23, 42, .25); }
+.accueil-panneau[hidden] { display: none; }
+@media (max-width: 699px) {
+  /* chiffres en bande qu'on fait glisser du doigt (une seule ligne au lieu de trois) ; le 3e dépasse pour le montrer */
+  .accueil-chiffres .grille-chiffres { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory;
+    margin-inline: calc(-1 * var(--marge)); padding: 2px var(--marge) 6px; scroll-padding-inline: var(--marge); scrollbar-width: none; }
+  .accueil-chiffres .grille-chiffres::-webkit-scrollbar { display: none; }
+  .accueil-chiffres .chiffre { flex: 0 0 42%; min-height: 0; padding: 8px 10px; border-inline-start-width: 5px; scroll-snap-align: start; }
+  .accueil-chiffres .chiffre-valeur { font-size: clamp(1.125rem, 11cqi, 1.5rem); margin-top: 0; }
+  .accueil-chiffres .chiffre-detail { line-height: 1.25; }
+  .ecran[data-route="aujourdhui"] > #btn-nouveau-sponsoring { min-height: 60px; padding-block: 10px; }
+  .accueil-raccourcis .btn { padding-inline: 6px; }
+  .accueil-raccourcis .btn .icone { width: 18px; height: 18px; }
+}
+@media (min-width: 700px) {
+  .accueil-raccourcis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .accueil-raccourcis > :last-child:nth-child(odd) { grid-column: auto; }
+  .accueil-onglets { max-width: 760px; }
+}
+@media (min-width: 1024px) {
+  .ecran .accueil-raccourcis .btn-plein { width: 100%; min-width: 0; }
+  .accueil-panneau:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 18px; align-items: start; }
+}
