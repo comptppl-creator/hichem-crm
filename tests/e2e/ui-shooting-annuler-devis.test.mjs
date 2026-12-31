@@ -12,6 +12,7 @@ const fauxSite = () => {
   window.__HICHEM_SITE__ = { creer() { return { ecouter(cb) { cbs.push(cb); diffuser(); return () => { cbs = cbs.filter((x) => x !== cb); }; }, async connecter() { return { ok: true }; }, async deconnecter() {}, async arreter() { cbs = []; } }; } };
 };
 
+const memeMois = (today, n) => { const d = ajouterJours(today, n); return d.slice(0, 7) === today.slice(0, 7) ? d : today; }; // évite que « demain » tombe dans le mois suivant (dernier jour du mois)
 describe('Studio : annuler un shooting, acompte sur devis (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 }, () => {
   let navigateur, serveur, urlBase, S;
   before(async () => {
@@ -19,7 +20,7 @@ describe('Studio : annuler un shooting, acompte sur devis (navigateur + émulate
     S = await semerBase({ reglages: { siteStudio: SITE } });
     await adminSet('clients/cli_a', { nom: 'Client Alpha', nomRecherche: 'client alpha', telephone: '0666000111', telKey: '666000111', soldeDzd: -3000, studio: true, archive: false, notes: '', ...S.meta, source: 'app' });
     await adminSet('shootingsStudio/sht_a', { clientId: 'cli_a', clientNom: 'Client Alpha', telephone: '0666000111', produit: 'Flacons', dateShooting: null,
-      dateRemise: ajouterJours(S.today, 3), prixDzd: 10000, versements: [{ encaissementId: 'enc_a', montantDzd: 3000, caisse: 'liquide', date: S.today }],
+      dateRemise: memeMois(S.today, 3), prixDzd: 10000, versements: [{ encaissementId: 'enc_a', montantDzd: 3000, caisse: 'liquide', date: S.today }],
       statut: 'a_faire', livreLe: null, venteId: null, note: '', ...S.meta, source: 'app' });
     serveur = await serveurStatique();
     urlBase = `http://127.0.0.1:${serveur.address().port}`;

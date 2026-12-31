@@ -109,11 +109,13 @@ describe('Objectifs de la semaine (navigateur + émulateurs)', { skip: SAUTER, t
 
     // Action : relance de paiement tracée → relances 1/2, clients 1/1 (atteint)
     await contexte.route('https://wa.me/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: 'ok' }));
+    await page.locator('#accueil-onglet-journee').click();
     await page.locator('#tableau-relances').getByRole('button', { name: 'Relancer' }).first().click();
     await page.locator('#message-whatsapp').waitFor();
     const [popup] = await Promise.all([contexte.waitForEvent('page'), page.locator('#btn-relance-whatsapp').click()]);
     await popup.close();
     await page.locator('#message-whatsapp').waitFor({ state: 'detached' });
+    await page.locator('#accueil-onglet-objectifs').click();
     await page.locator('#obj-relances-detail', { hasText: '1 sur 2 · reste 1' }).waitFor();
     assert.match(await page.locator('#obj-clients-detail').textContent(), /1 sur 1 · objectif atteint/);
     assert.equal(await page.locator('#obj-relances [role="progressbar"]').getAttribute('aria-valuenow'), '50');

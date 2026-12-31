@@ -12,6 +12,7 @@ let S;
 let urlBase;
 const net = (s) => String(s).replace(/[\s\u00a0\u202f]/g, ' ').trim();
 
+let DOSSIER;
 describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 }, () => {
   let navigateur, serveur;
   before(async () => {
@@ -25,8 +26,9 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     const publie = serverNow ?? new Date();
     await adminSet('paieEmploye/douaa', { employeId: 'douaa', mois: '2027-01', netDzd: 50000, primeDzd: 10250, primeMinDzd: 2500, primeMaxDzd: 18000, publieLe: publie, publiePar: 'x' });
     await adminSet('paieEmploye/ryma', { employeId: 'ryma', mois: '2027-01', netDzd: 61111, primeDzd: 17000, primeMinDzd: 2500, primeMaxDzd: 18000, publieLe: publie, publiePar: 'x' });
-    await adminSet('dossiersRh/douaa', { poste: 'Monteuse', contrat: 'CDI', telephone: '', urgence: '', notes: '', dateEmbauche: '2026-02-01', finContrat: null, finEssai: null,
-      droitAnnuel: 30, matricule: 'M-12', numSs: '99887766', declare: true, brutDzd: null, cnasDzd: null, irgDzd: null, netDeclareDzd: null, source: 'app', ...meta });
+    DOSSIER = { poste: 'Monteuse', contrat: 'CDI', telephone: '', urgence: '', notes: '', dateEmbauche: '2026-02-01', finContrat: null, finEssai: null,
+      droitAnnuel: 30, matricule: 'M-12', numSs: '99887766', declare: true, brutDzd: null, cnasDzd: null, irgDzd: null, netDeclareDzd: null, source: 'app', ...meta };
+    await adminSet('dossiersRh/douaa', DOSSIER);
     await adminSet('settings/general', { entreprise: { nom: 'Agence Test', adresse: '1 rue Test', adresse2: 'Alger', rc: 'RC-123', nif: 'NIF-456', nis: 'NIS-789', ai: 'AI-1', cnas: 'CN-55' } }, { merge: true });
     const mois = S.today.slice(0, 7);
     await adminSet('depenses/dep_sal', { date: S.today, categorie: 'salaire', libelle: 'Salaire', caisse: 'liquide', montantDzd: 20000, montantUsdCents: 0, employeId: 'douaa', periode: mois,
@@ -108,14 +110,14 @@ describe('Paie pro — mon salaire, ma prime (navigateur + émulateurs)', { skip
     assert.match(net(await page.locator('#bulletin-net').textContent()), /60 000/);
     await page.locator('#btn-doc-fermer').click();
     // ancienne saisie « déclarée » différente du vrai salaire → bulletin bloqué, pas de bouton Imprimer
-    await adminSet('dossiersRh/douaa', { brutDzd: 25000, cnasDzd: 2250, irgDzd: 200, netDeclareDzd: 22550 }, { merge: true });
+    await adminSet('dossiersRh/douaa', { ...DOSSIER, brutDzd: 25000, cnasDzd: 2250, irgDzd: 200, netDeclareDzd: 22550 });
     await page.locator('#btn-bulletin-douaa').click();
     await page.locator('#bulletin-bloque').waitFor();
     assert.match(net(await page.locator('#bulletin-bloque').textContent()), /ancien brut/);
     assert.equal(await page.locator('#btn-doc-imprimer').count(), 0);
     assert.equal(await page.locator('#document-cachet').count(), 0);
     await page.locator('#btn-doc-fermer').click();
-    await adminSet('dossiersRh/douaa', { brutDzd: null, cnasDzd: null, irgDzd: null, netDeclareDzd: null }, { merge: true });
+    await adminSet('dossiersRh/douaa', DOSSIER);
     assert.deepEqual(erreurs, []);
     await contexte.close();
   });

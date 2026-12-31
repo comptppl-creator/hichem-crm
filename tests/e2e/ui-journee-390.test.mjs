@@ -30,7 +30,9 @@ describe('Journée à 390 px (navigateur + émulateurs)', { skip: SAUTER, timeou
 
   it('employé sans planning : la fiche dit pourquoi elle manque ; la journée ne renvoie pas vers elle-même', async () => {
     const o = await ouvrir('douaa@test.dz', '#/aujourdhui', 'Aujourd’hui');
+    await o.page.locator('#accueil-onglet-journee').click();
     await o.page.locator('#fiche-absente').waitFor();
+    await o.page.locator('#accueil-onglet-plus').click();
     await o.page.locator('#lien-journee').click();
     await o.page.getByRole('heading', { level: 1, name: 'Ma journée' }).waitFor();
     await o.page.locator('#lien-problemes').waitFor();

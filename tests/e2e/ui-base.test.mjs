@@ -290,6 +290,7 @@ describe('UI de base (navigateur + émulateurs)', { skip: SAUTER, timeout: 180_0
     await page.getByText('Vérification enregistrée.').waitFor();
 
     // « Détails » replié puis ouvert
+    await page.locator('#accueil-onglet-plus').click();
     const details = page.locator('details.details:not(#fete-badges)');
     assert.equal(await details.getAttribute('open'), null);
     await details.locator('summary').click();

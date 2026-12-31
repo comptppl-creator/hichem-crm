@@ -46,7 +46,7 @@ const refusCreation = [
   ['statut inconnu', (u) => operation(u, { statut: 'payee' })],
   ['lancée sans dateExecution', (u) => operation(u, { statut: 'lance' })],
   ['dateExecution sans jourExecution', (u) => operation(u, { dateExecution: MS_LANCE })],
-  ['jourExecution incohérent avec dateExecution', (u) => operationLancee(u, { jourExecution: '2026-12-31' })],
+  ['jourExecution incohérent avec dateExecution', (u) => operationLancee(u, { jourExecution: '2020-01-01' })],
   ['dateExecution dans le futur (> 5 min)', (u) => operationLancee(u, { dateExecution: NOW + 3_600_000, jourExecution: jourDe(NOW + 3_600_000) })],
   ['dateExecution avant le verrou', (u) => operationLancee(u, { dateExecution: MS_AVANT_VERROU, jourExecution: jourDe(MS_AVANT_VERROU) })],
   ['statut verifie à la création', (u) => operationLancee(u, { statut: 'verifie', verifiePar: 'ryma', verifieParUid: U.ryma, verifieLe: NOW })],
@@ -142,7 +142,7 @@ test('déplacer le jour d\'exécution avant le verrou : refusé (admin compris)'
 });
 test('jourExecution modifié seul (incohérent) : refusé', async () => {
   const p = await seedOp(operationLancee(U.douaa));
-  await ko(modifier(U.douaa, p, { jourExecution: '2026-12-31', ...maj(U.douaa) }));
+  await ko(modifier(U.douaa, p, { jourExecution: '2020-01-01', ...maj(U.douaa) }));
 });
 test('problème sans motif : refusé', async () => {
   const p = await seedOp(operationLancee(U.douaa));

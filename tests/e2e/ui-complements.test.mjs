@@ -235,6 +235,7 @@ describe('Compléments : reçus, relevés, CSV, renouvellements, budgets (naviga
     const { page, contexte, erreurs } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/aujourdhui', titre: 'Aujourd’hui' });
     await page.locator('#a-faire').waitFor();
     assert.equal(await page.locator('.grille-chiffres .chiffre').count(), 5, 'jamais plus de 5 chiffres');
+    await page.locator('#afaire-page-2').click(); // 8 tâches, 6 par page : la ligne récapitulative est en page 2
     const lignes = page.locator('#a-faire .ligne', { hasText: 'Campagnes à renouveler' });
     assert.equal(await lignes.count(), 1);
     assert.match(net(await lignes.first().textContent()), /Campagnes à renouveler : 2/);

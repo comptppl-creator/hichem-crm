@@ -87,6 +87,7 @@ describe('Gamification (navigateur + émulateurs)', { skip: SAUTER, timeout: 600
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#fete').count(), 0);
 
+    await page.locator('#accueil-onglet-objectifs').click();
     await page.locator('#fete-badges summary').click();
     assert.equal(await page.locator('#fete-grille > li').count(), 7);
     assert.equal(await page.locator('#fete-grille > li[data-obtenu="true"]').count(), 2);

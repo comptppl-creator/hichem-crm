@@ -42,6 +42,7 @@ async function semer() {
   });
 }
 
+const memeMois = (today, n) => { const d = ajouterJours(today, n); return d.slice(0, 7) === today.slice(0, 7) ? d : today; }; // évite que « demain » tombe dans le mois suivant (dernier jour du mois)
 describe('Clients › Studio (navigateur + émulateurs)', { skip: SAUTER, timeout: 600_000 }, () => {
   let navigateur, serveur;
   before(async () => {
@@ -128,7 +129,7 @@ describe('Clients › Studio (navigateur + émulateurs)', { skip: SAUTER, timeou
     await m.locator('[data-champ="clientId"] [role="combobox"]').fill('beta');
     await m.getByRole('option', { name: 'Client Beta', exact: true }).click();
     await m.locator('[name="dateShooting"]').fill(ajouterJours(S.today, 5));
-    await m.locator('[name="dateRemise"]').fill(ajouterJours(S.today, 1));
+    await m.locator('[name="dateRemise"]').fill(memeMois(S.today, 1));
     await m.locator('[name="prix"]').fill('8000');
     await m.getByRole('button', { name: 'Créer la fiche' }).click();
     await m.getByText('La remise doit être après le shooting (ou le même jour).').waitFor();

@@ -119,6 +119,7 @@ describe('Planning, problèmes, fiche, passation (navigateur + émulateurs)', { 
   it('équipe : la fiche suit le poste du jour, se coche et garde « qui répond »', async () => {
     const o = await ouvrir('douaa@test.dz', '#/aujourdhui', 'Aujourd’hui');
     const { page } = o;
+    await page.locator('#accueil-onglet-journee').click();
     await page.locator('#fiche-comptes_pub').click();
     await page.locator('#fiche-note').fill('Douaa puis Ryma');
     await page.locator('#fiche-note').blur();
