@@ -1,0 +1,58 @@
+# CONTRÔLE de la base new-crm-2027 : LECTURE SEULE. Compte les documents de chaque collection et affiche
+# UNIQUEMENT ces nombres (jamais un nom, un montant ni un contenu). Ne modifie rien.
+# Lancement manuel par le propriétaire du dépôt. Utilise le secret FIREBASE_SERVICE_ACCOUNT déjà configuré
+# (comme « Remise à zéro »). Coût : une requête de comptage par collection (très peu de lectures).
+name: Contrôler la base (lecture seule)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controle-base
+  cancel-in-progress: false
+
+jobs:
+  compter:
+    if: github.repository == 'comptppl-creator/hichem-crm' && github.actor == 'comptppl-creator'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      PROJET: new-crm-2027
+    steps:
+      - name: Vérifier le secret
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::secret FIREBASE_SERVICE_ACCOUNT absent."
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Compter (lecture seule)
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/ctl" && cd "$RUNNER_TEMP/ctl"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > cle.json
+          npm init -y >/dev/null && npm i --no-save --silent firebase-admin
+          cat > compter.mjs <<'JS'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          import admin from 'firebase-admin';
+          const cle = JSON.parse(readFileSync('cle.json', 'utf8'));
+          if (cle.project_id !== process.env.PROJET) { console.error(`La clé vise un autre projet (${cle.project_id}).`); process.exit(1); }
+          admin.initializeApp({ credential: admin.credential.cert(cle) });
+          const db = admin.firestore();
+          const noms = (await db.listCollections()).map((c) => c.id).sort();
+          let total = 0; const lignes = [];
+          for (const n of noms) { const c = (await db.collection(n).count().get()).data().count; total += c; lignes.push(`| ${n} | ${c} |`); }
+          const sortie = ['### Contrôle de la base ' + cle.project_id + ' (lecture seule)', '', '| Collection | Documents |', '|---|---|', ...lignes, '', `**Total : ${total} documents**`].join('\n');
+          console.log(sortie);
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, sortie + '\n');
+          JS
+          PROJET="$PROJET" GOOGLE_APPLICATION_CREDENTIALS=cle.json node compter.mjs
+      - name: Effacer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ctl/cle.json"
