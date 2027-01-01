@@ -22,6 +22,7 @@ import { formatDzd } from '../core/money.js';
 import { chiffresAccueil, casADecider, aFaire } from '../core/dashboard.js';
 import { encaissementsDe } from '../core/mon-encaisse.js';
 import { comptesEnAlerte } from '../core/ad-accounts.js';
+import { lancementParDefaut, lireDateLancement } from '../core/date-lancement.js';
 import { boutonAlertes, ligneAlertesUrgentes } from './alertes.js';
 import { alertesStudio, tacheStudio } from '../core/studio.js';
 import { sectionMonTableau } from './mon-tableau.js';
@@ -361,12 +362,14 @@ async function agir(ctx, tache, d, metier, recharger, lien) {
   const vars = { client: op?.clientNom ?? tache.vars.client ?? '', libelle: op?.libelle ?? tache.vars.libelle ?? '' };
   try {
     switch (tache.type) {
-      case 'lancer':
-        if (!(await ctx.confirmer(t('accueil.lancer_confirmer', vars), { titre: t('bouton.lancer'), ok: t('bouton.lancer') }))) return;
-        await metier.changerStatut(tache.ref.id, 'lance', { dateExecution: ctx.now() });
+      case 'lancer': {
+        const dateExecution = await choisirDateLancement(ctx, vars);   // « Lancé le » : maintenant par défaut, antidatable
+        if (dateExecution === null) return;
+        await metier.changerStatut(tache.ref.id, 'lance', { dateExecution });
         ctx.toast(t('accueil.lancer_ok'), 'succes');
         feter(ctx, { type: 'tache', cle: `lancer:${tache.ref.id}`, genre: 'lancer' });
         break;
+      }
       case 'verifier': {
         const verifiePar = await choisirVerificateur(ctx, op ?? { executePar: tache.vars.executePar }, vars);
         if (!verifiePar) return;
@@ -390,6 +393,44 @@ async function agir(ctx, tache, d, metier, recharger, lien) {
     return;
   }
   await recharger();
+}
+
+/**
+ * Demande « Lancé le » (jour + heure, Alger), pré-rempli avec maintenant. Toute l'équipe peut antidater, jamais avant le
+ * départ des caisses ni dans un mois clôturé, jamais dans le futur (mêmes bornes que metier.changerStatut et les règles).
+ * → instant en ms, ou null si annulé.
+ */
+async function choisirDateLancement(ctx, vars) {
+  const now = ctx.now();
+  const depuis = ctx.reglages?.caisses?.depuis ?? null;
+  const verrou = ctx.reglages?.verrouCompta ?? null;
+  const defaut = lancementParDefaut(now);
+  const min = [depuis, verrou].filter(Boolean).sort().pop();
+  const jour = C.champ({ nom: 'lanceLeJour', libelle: t('accueil.lancer_le'), type: 'date', valeur: defaut.jour, requis: true,
+    aide: min ? t('accueil.lancer_le_aide', { depuis: formatDate(min) }) : undefined, min, max: defaut.jour });
+  const heure = C.champ({ nom: 'lanceLeHeure', libelle: t('accueil.lancer_heure'), type: 'time', valeur: defaut.heure, requis: true });
+  let resultat = null;
+  const ok = await C.ouvrirModale({
+    titre: t('bouton.lancer'),
+    contenu: [C.el('p', { class: 'modale-texte', text: t('accueil.lancer_question', vars) }), jour.el, heure.el],
+    boutons: [
+      { libelle: t('bouton.lancer'), variante: 'principal', valeur: 'ok',
+        avant: async () => {
+          const r = lireDateLancement({ jour: jour.lire(), heure: heure.lire() }, { now: ctx.now(), depuis, verrou });
+          if (r.erreur) {
+            const v = { depuis: r.vars.depuis ? formatDate(r.vars.depuis) : '', verrou: r.vars.verrou ? formatDate(r.vars.verrou) : '' };
+            const cible = r.champ === 'heure' ? heure : jour;
+            cible.erreur(t(`erreur.${r.erreur}`, v));
+            cible.focus();
+            return false;
+          }
+          resultat = r.ms;
+          return true;
+        } },
+      { libelle: t('bouton.annuler'), valeur: null, variante: 'discret' },
+    ],
+  });
+  return ok === 'ok' ? resultat : null;
 }
 
 /**
