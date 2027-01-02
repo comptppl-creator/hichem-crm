@@ -69,12 +69,20 @@ export async function afficher(conteneur, ctx) {
       const now = ctx.now();
       // Studio : une seule ligne « À faire » de plus ; une panne de lecture ne bloque pas l'accueil.
       const studio = import('../data/studio.js').then((M) => M.chargerAlertesStudio(today)).catch(() => null);
-      const d = await chargerAccueil(today, ctx.session.membre ?? null);
-      const alertes = await studio;
-      // Lot 27 : une lecture bornée de plus (rappels actifs), jamais bloquante ; le reste vient de ce qui est déjà lu.
-      const rappels = (await import('../data/alertes.js')).chargerRappelsActifs();
+      // Vitesse (02/01/2027) : toutes les lectures « jamais bloquantes » partent EN MÊME TEMPS que chargerAccueil,
+      // au lieu d'attendre l'une après l'autre. Mêmes lectures, mêmes replis qu'avant.
+      // Lot 27 : rappels actifs (lecture bornée) ; la même lecture sert au nombre d'alertes urgentes.
+      const alertesLues = import('../data/alertes.js').then((M) => ({ M, ...M.lireAlertesUrgentes({ today, now }) }));
+      alertesLues.catch(() => {});
+      const rappels = alertesLues.then((x) => x.rappels).catch(() => []);
       // D43 : relances tracées des 22 derniers jours (employé : les siennes ; admin : toutes), jamais bloquant.
       const relancesLues = import('../data/relances.js').then((M) => M.chargerRelancesRecentes({ uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin, today })).catch(() => []);
+      const bilansLus = ctx.estAdmin ? Promise.resolve({ hier: null, aujourdhui: null })
+        : import('../data/bilans-jour.js').then((M) => M.lireBilansProches(ctx.session?.uid ?? null, today)).catch(() => ({ hier: null, aujourdhui: null }));
+      const objectifsLus = relancesLues.then((relances) => preparerObjectifs(ctx, { today, relances }));
+      const clotureLue = preparerCloture(ctx, { today, now });
+      const d = await chargerAccueil(today, ctx.session.membre ?? null);
+      const alertes = await studio;
       if (!actif) return;
       const aDecider = ctx.estAdmin
         ? casADecider({ today, operations: d.operations, clients: d.clients, reclamations: d.reclamations, services: d.services, reglages: ctx.reglages,
@@ -87,14 +95,15 @@ export async function afficher(conteneur, ctx) {
       const tableau = tableauDuJour({ today, membre: ctx.session.membre ?? null, uid: ctx.session?.uid ?? null, estAdmin: !!ctx.estAdmin,
         operations: d.operations, clients: d.clients, alertes: await rappels, reglages: ctx.reglages, relances: await relancesLues, now });
       // Fin de journée (D41) : 2 lectures d'un document chacune (hier, aujourd'hui) pour l'employé seulement ; jamais bloquant.
-      const bilans = ctx.estAdmin ? { hier: null, aujourdhui: null }
-        : await import('../data/bilans-jour.js').then((M) => M.lireBilansProches(ctx.session?.uid ?? null, today)).catch(() => ({ hier: null, aujourdhui: null }));
+      const bilans = await bilansLus;
       const tableauJour = annoterTableau(tableau, bilans);
       // D54 : objectifs de la semaine (lecture bornée, calcul à l'ouverture, jamais bloquant : null en cas de panne).
-      const objectifs = await preparerObjectifs(ctx, { today, relances: await relancesLues });
+      const objectifs = await objectifsLus;
       // D55 : clôture de caisse (2 lectures d'un document ; admin : + écarts des 7 derniers jours), jamais bloquant.
-      const cloture = await preparerCloture(ctx, { today, now });
-      const nbUrgentes = await (await import('../data/alertes.js')).nbAlertesUrgentes({ today, now, d, reglages: ctx.reglages });
+      const cloture = await clotureLue;
+      const nbUrgentes = await alertesLues
+        .then((x) => x.M.nbAlertesUrgentes({ today, now, d, reglages: ctx.reglages, lues: x.lectures }))
+        .catch(async () => (await import('../data/alertes.js')).nbAlertesUrgentes({ today, now, d, reglages: ctx.reglages }));
       if (!actif) return;
       const taches = aFaire({ now, today, membre: ctx.session.membre ?? null, operations: d.operations, clients: d.clients,
         comptesPub: d.comptesPub, servicesDuJour: d.servicesDuJour, reglages: ctx.reglages,

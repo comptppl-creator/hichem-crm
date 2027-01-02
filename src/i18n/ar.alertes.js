@@ -159,4 +159,18 @@ export default {
   'controle.offre_inconnue.regle': 'السعر والميزانية الإجمالية بالدولار والمدة لا تطابق أي عرض نشط في القائمة. قد يكون مقصودًا.',
   'controle.budget_par_jour': 'الميزانية أُدخلت على الأرجح في اليوم',
   'controle.budget_par_jour.regle': 'الميزانية × المدة (أو ÷ المدة) تطابق عرضًا: الميزانية مجموع إجمالي وليست مبلغًا في اليوم.',
+  // المعالجة دفعة واحدة (02/01/2027)
+  'alertes.lot.titre': 'المعالجة دفعة واحدة ({n})',
+  'alertes.lot.aide': '{n} تنبيه للمعالجة، مجمّعة حسب النوع. المس نوعًا لعرضه وحده.',
+  'alertes.lot.nb': '{n} تنبيه',
+  'alertes.lot.tout_resoudre': 'حلّ الكل',
+  'alertes.lot.autres': 'و{n} نوع آخر في القائمة.',
+  'alertes.lot.tous_types': 'عرض كل الأنواع',
+  'alertes.lot.resoudre_affichees': 'حلّ {n} تنبيه من هذه الأنواع',
+  'alertes.lot.affichees': 'كل التنبيهات المعروضة',
+  'alertes.lot.confirmer_titre': 'حلّ {n} تنبيه؟',
+  'alertes.lot.confirmer_texte': '« {type} »: {n} تنبيه تصبح « محلولة ». لا يُحذف شيء: تبقى في « المغلقة » ويمكن إعادة فتح كل واحد منها.',
+  'alertes.lot.confirmer_ok': 'حلّ الـ {n}',
+  'alertes.lot.ok': 'تم حلّ {n} تنبيه.',
+  'alertes.lot.partiel': 'تم حلّ {n} من {total}، والباقي لم يُحلّ. أعد المحاولة.',
 };

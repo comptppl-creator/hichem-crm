@@ -326,3 +326,27 @@ export function alertesAutomatiques({ today, now, clients, operations, comptesPu
   void now;
   return r;
 }
+
+// -----------------------------------------------------------------------------
+// Traitement par lot (02/01/2027) : regrouper les alertes À TRAITER par type pour les résoudre en une fois.
+// Seules les alertes stockées et actives comptent (une alerte automatique disparaît d'elle-même quand le problème est traité).
+// -----------------------------------------------------------------------------
+/** Clé de type d'une alerte : contrôle → son intitulé sans le client (« Incohérence · Doublon possible ») ; sinon source + catégorie. */
+export function cleTypeAlerte(a) {
+  if (a?.source === 'controle') return `controle:${String(a.titre ?? '').split(' — ')[0].trim()}`;
+  if (a?.source === 'auto') return `auto:${a.cleTexte ?? a.type ?? ''}`;
+  return `${a?.source ?? ''}:${a?.categorie ?? ''}`;
+}
+export const estResolvableEnLot = (a) => !!a && a.source !== 'auto' && estActive(a) && typeof a.id === 'string' && a.id !== '';
+/** → [{ cle, alertes }] du plus nombreux au moins nombreux (puis clé), alertes résolvables seulement. */
+export function groupesATraiter(alertes) {
+  const m = new Map();
+  for (const a of liste(alertes)) {
+    if (!estResolvableEnLot(a)) continue;
+    const k = cleTypeAlerte(a);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(a);
+  }
+  return [...m.entries()].map(([cle, l]) => ({ cle, alertes: l }))
+    .sort((x, y) => y.alertes.length - x.alertes.length || x.cle.localeCompare(y.cle));
+}

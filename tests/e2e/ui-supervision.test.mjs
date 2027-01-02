@@ -59,7 +59,9 @@ describe('Supervision admin (navigateur + émulateurs)', { skip: SAUTER, timeout
   it('admin : ouvrir Alertes trace le contrôle ; la supervision l\'affiche', async () => {
     const { page, contexte } = await ouvrirEcran(navigateur, urlBase, { email: 'admin@test.dz', hash: '#/alertes', titre: 'Alertes et suivi' });
     await page.locator('#alertes-liste').waitFor();
-    const c = await adminGet('settings/controle');
+    // Le contrôle tourne après l'affichage (02/01/2027) : on attend sa trace.
+    let c = null;
+    for (let i = 0; i < 50 && !Number.isSafeInteger(c?.dernierLe); i += 1) { c = await adminGet('settings/controle'); if (!Number.isSafeInteger(c?.dernierLe)) await page.waitForTimeout(200); }
     assert.ok(Number.isSafeInteger(c.dernierLe) && c.nbErreurs === 0 && Number.isSafeInteger(c.nbConstats));
     assert.equal(c.seuilAssistantHeures, 12, 'le seuil réglé est conservé');
     await page.locator('#btn-supervision').click();

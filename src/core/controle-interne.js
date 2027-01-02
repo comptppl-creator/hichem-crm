@@ -279,9 +279,17 @@ export function contenuAlerte(c) {
 }
 
 /**
+ * Texte d'alerte sans la « Période : du JJ/MM/AAAA au JJ/MM/AAAA » finale (fenêtre glissante de 30 jours, qui change chaque jour).
+ * Sans cela, chaque alerte Contrôle était réécrite chaque jour et, résolue ou ignorée, rouverte le lendemain.
+ * Seule la comparaison l'ignore : le texte enregistré et affiché garde sa période.
+ */
+const RE_PERIODE_FIN = /\d{2}\/\d{2}\/\d{4}\s+\S+\s+\d{2}\/\d{2}\/\d{4}\.?\s*$/u;
+export const texteComparable = (texte) => String(texte ?? '').replace(RE_PERIODE_FIN, '');
+
+/**
  * Plan d'écriture. `existantes` = alertes déjà stockées de source 'controle'.
  *  - absente → création (statut 'nouvelle', visibilité 'admin', source 'controle') ;
- *  - présente et même texte → RIEN (une alerte ignorée ou résolue le reste) ;
+ *  - présente et même texte (période glissante mise à part, voir texteComparable) → RIEN (une alerte ignorée ou résolue le reste) ;
  *  - présente et texte différent (la valeur a changé) → mise à jour du contenu ; clôturée → rouverte ; active → statut gardé.
  * → { creations: [{id, doc}], majs: [{id, patch}], inchanges: n }
  */
@@ -303,7 +311,7 @@ export function planifierPublication(constats, existantes, { uid, now, today } =
         ...(k.auteurNom ? { auteurNom: k.auteurNom } : {}), createdAt: now, createdBy: uid, updatedAt: now, updatedBy: uid } });
       continue;
     }
-    if (ex.texte === k.texte) { inchanges += 1; continue; }
+    if (texteComparable(ex.texte) === texteComparable(k.texte)) { inchanges += 1; continue; }
     const close = ['ignoree', 'resolue', 'regle'].includes(ex.statut);
     majs.push({ id, patch: { titre: k.titre, texte: k.texte, niveau: k.niveau, categorie: k.categorie, lien: k.lien, date: jour,
       ...(close ? { statut: 'nouvelle', resoluPar: null, resoluLe: null, resoluParNom: null } : {}), updatedAt: now, updatedBy: uid } });

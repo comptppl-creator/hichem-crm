@@ -45,16 +45,27 @@ export async function executerControle({ today, now, clients, seuils } = {}) {
     where: [['clientId', '==', id]], orderBy: [['date', 'desc']], limit: MAX_HISTORIQUE })));
   const historiqueParClient = new Map(ids.map((id, i) => [id, historiques[i]]));
   const constats = controlerPeriode({ today, operations, historiqueParClient, clients, offres, encaissements, seuils, remboursements, auteurs });
-  const plan = planifierPublication(constats, existantes, { uid: s.uid, now, today });
-  let ecrites = 0;
-  for (const { id, doc } of plan.creations) {
-    if (ecrites++ >= MAX_ECRITURES) break;
-    try { await S.setDoc(S.doc(db, 'alertes', id), versFirestore(doc)); } catch (e) { throw traduireErreur(e); }
+  let plan = planifierPublication(constats, existantes, { uid: s.uid, now, today });
+  // Plus de MAX_ALERTES_CONTROLE alertes lues : une alerte « absente » de la lecture peut exister (et être résolue).
+  // On relit alors chaque création prévue avant de l'écrire, pour ne jamais remettre une alerte résolue en « nouvelle ».
+  let verifiees = null;
+  if (existantes.length >= MAX_ALERTES_CONTROLE && plan.creations.length) {
+    const aVoir = plan.creations.slice(0, MAX_ECRITURES).map((c) => c.id);
+    const lues = await Promise.all(aVoir.map(async (id) => {
+      try { const snap = await S.getDoc(S.doc(db, 'alertes', id)); return snap.exists() ? versDoc(snap) : null; } catch (e) { throw traduireErreur(e); }
+    }));
+    verifiees = new Set(aVoir);
+    plan = planifierPublication(constats, [...existantes, ...lues.filter(Boolean)], { uid: s.uid, now, today });
   }
-  for (const { id, patch } of plan.majs) {
-    if (ecrites++ >= MAX_ECRITURES) break;
-    try { await S.updateDoc(S.doc(db, 'alertes', id), versFirestore(patch)); } catch (e) { throw traduireErreur(e); }
-  }
+  // Écritures EN PARALLÈLE (avant : une par une, chacune attendant le serveur), au plus MAX_ECRITURES par ouverture.
+  const creations = (verifiees ? plan.creations.filter((c) => verifiees.has(c.id)) : plan.creations).slice(0, MAX_ECRITURES);
+  const majs = plan.majs.slice(0, Math.max(0, MAX_ECRITURES - creations.length));
+  try {
+    await Promise.all([
+      ...creations.map(({ id, doc }) => S.setDoc(S.doc(db, 'alertes', id), versFirestore(doc))),
+      ...majs.map(({ id, patch }) => S.updateDoc(S.doc(db, 'alertes', id), versFirestore(patch))),
+    ]);
+  } catch (e) { throw traduireErreur(e); }
   // Supervision (lot 21) : trace de l'exécution (date, nombre de constats, 0 erreur) ; n'échoue jamais.
   await noterControle({ now, nbConstats: constats.length, nbErreurs: 0 });
   return { constats, creations: plan.creations.length, majs: plan.majs.length, inchanges: plan.inchanges };

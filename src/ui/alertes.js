@@ -17,9 +17,13 @@ import { jourDe } from '../core/dates.js';
 import {
   NIVEAUX_ALERTE, CATEGORIES_ALERTE, STATUTS_ALERTE, STATUTS_ACTIFS, TYPES_LIEN_ALERTE, VISIBILITES_ALERTE, LIMITES_ALERTE,
   alertesAutomatiques, trierParUrgence, filtrerAlertes, compterAlertes, statutNormalise, estActive, validerAlerte,
+  cleTypeAlerte, groupesATraiter,
 } from '../core/alertes.js';
 
 const TON_NIVEAU = { urgent: 'danger', attention: 'alerte', info: 'info' };
+// Contrôle interne en cours (un seul à la fois, même si l'écran est rouvert ou actualisé pendant qu'il tourne).
+let controleEnVol = null;
+const MAX_GROUPES_LOT = 5;   // types montrés dans « Traiter en une fois » (page courte)
 const FILTRES_STATUT = ['actives', 'closes', ...STATUTS_ALERTE, 'tous'];
 
 // -----------------------------------------------------------------------------
@@ -104,7 +108,7 @@ export async function afficher(conteneur, ctx) {
   let api = null;
   let donnees = null;
   let toutes = [];
-  const filtres = { statut: 'actives', niveau: 'tous', categorie: 'tous', source: 'tous', q: '' };
+  const filtres = { statut: 'actives', niveau: 'tous', categorie: 'tous', source: 'tous', q: '', type: 'tous' };
   // Bouton « À valider (N) » (admin) : N = propositions de l'assistant en attente (aggrégat count, sans bloquer l'écran).
   const boutonAValider = ctx.estAdmin ? C.bouton({ libelle: t('avalider.bouton'), variante: 'principal', icone: 'check', id: 'btn-a-valider',
     onClick: () => ctx.aller('#/alertes/a-valider') }) : null;
@@ -127,11 +131,59 @@ export async function afficher(conteneur, ctx) {
 
   // `garder` : la liste est rechargée après une action sur une ligne → on reste sur la même page ; sinon (filtre / recherche) page 1.
   const appliquer = ({ garder = false } = {}) => {
-    const l = trierParUrgence(filtrerAlertes(toutes, filtres));
+    const l = trierParUrgence(filtrerAlertes(toutes, filtres).filter((a) => filtres.type === 'tous' || cleTypeAlerte(a) === filtres.type));
     const n = compterAlertes(l);
     resume.textContent = t('alertes.resume', { ouvertes: n.ouvertes, urgentes: n.urgentes, total: n.total });
     if (garder) liste.majDonnees(l); else liste.definir(l);
+    majLot(l);
   };
+
+  // ----- traiter en une fois (admin) : les alertes à traiter regroupées par type, résolues d'un seul geste -----
+  const lot = C.el('div', { id: 'alertes-lot' });
+  function sectionLot() { return lot; }
+  function libelleType(cle, exemple) {
+    if (cle.startsWith('controle:')) return cle.slice('controle:'.length) || t('alertes.source.controle');
+    return [t(`alertes.source.${exemple.source}`), exemple.categorie ? t(`alertes.categorie.${exemple.categorie}`) : ''].filter(Boolean).join(' · ');
+  }
+  function majLot(affichees) {
+    C.vider(lot);
+    if (!ctx.estAdmin) return;
+    const groupes = groupesATraiter(affichees);
+    const total = groupes.reduce((n, g) => n + g.alertes.length, 0);
+    if (total < 2 && filtres.type === 'tous') return;
+    const lignes = groupes.slice(0, MAX_GROUPES_LOT).map((g, i) => C.ligneCliquable({
+      id: `lot-groupe-${i}`, titre: libelleType(g.cle, g.alertes[0]), detail: t('alertes.lot.nb', { n: g.alertes.length }),
+      onClick: filtres.type === g.cle ? undefined : () => { filtres.type = g.cle; appliquer(); },
+      action: { libelle: t('alertes.lot.tout_resoudre'), onClick: () => resoudreLot(g.alertes, libelleType(g.cle, g.alertes[0])) } }));
+    const reste = groupes.length - MAX_GROUPES_LOT;
+    const contenu = [
+      C.el('p', { class: 'texte-discret', text: t('alertes.lot.aide', { n: total }) }),
+      ...lignes,
+      reste > 0 ? C.el('p', { class: 'texte-discret', text: t('alertes.lot.autres', { n: reste }) }) : null,
+      filtres.type !== 'tous' ? C.bouton({ libelle: t('alertes.lot.tous_types'), variante: 'discret', id: 'btn-lot-tous-types',
+        onClick: () => { filtres.type = 'tous'; appliquer(); } }) : null,
+      groupes.length > 1 ? C.bouton({ libelle: t('alertes.lot.resoudre_affichees', { n: total }), variante: 'secondaire', plein: true, id: 'btn-lot-affichees',
+        onClick: () => resoudreLot(groupes.flatMap((g) => g.alertes), t('alertes.lot.affichees')) }) : null,
+    ].filter(Boolean);
+    lot.append(C.blocDetails(t('alertes.lot.titre', { n: total }), contenu, { ouvert: total >= 20 || filtres.type !== 'tous' }));
+  }
+  async function resoudreLot(alertes, libelle) {
+    const n = alertes.length;
+    if (!n) return;
+    const champ = C.champ({ nom: 'resolution-lot', libelle: t('alertes.regler_note'), type: 'textarea', lignes: 2, longueurMax: LIMITES_ALERTE.resolution });
+    const ok = await C.ouvrirModale({ titre: t('alertes.lot.confirmer_titre', { n }),
+      contenu: [C.el('p', { class: 'modale-texte', text: t('alertes.lot.confirmer_texte', { n, type: libelle }) }), champ.el],
+      boutons: [{ libelle: t('alertes.lot.confirmer_ok', { n }), valeur: true, variante: 'principal' }, { libelle: t('bouton.annuler'), valeur: false, variante: 'discret' }] });
+    if (!ok) return;
+    try {
+      const faites = await api.resoudreParLot(alertes, champ.lire() ?? '');
+      ctx.toast(t('alertes.lot.ok', { n: faites }), 'succes');
+    } catch (e) {
+      ctx.toast(Number.isInteger(e?.faites) && e.faites > 0 ? t('alertes.lot.partiel', { n: e.faites, total: n }) : C.messageErreur(e), 'erreur');
+    }
+    filtres.type = 'tous';
+    await charger();
+  }
 
   // Site de réservation (§39) : alertes calculées à l'ouverture depuis l'état du pont (jamais stockées, clés stables).
   let siteMod = null;
@@ -151,38 +203,56 @@ export async function afficher(conteneur, ctx) {
       site: siteMod ? siteMod.alertesDuSite({ now: ctx.now(), today, estAdmin: !!ctx.estAdmin }) : [] });
   }
 
+  // L'écran s'affiche dès que les alertes sont lues. Le contrôle interne (admin) tourne ENSUITE, sans bloquer :
+  // avant, l'écran attendait qu'il relise 30 jours et écrive ses alertes une par une (souvent plus de 10 s au téléphone).
+  let generation = 0;
   async function charger() {
     if (!actif) return;
+    const ma = ++generation;
     C.vider(conteneur).append(entete(), C.chargement());
     try {
       api = await import('../data/alertes.js');
       const today = ctx.today();
-      donnees = await api.chargerAlertes(today);
-      if (!actif) return;
-      await controler(today);
-      if (!actif) return;
-      siteMod = await pontDuSite();
+      const [lues, site] = await Promise.all([api.chargerAlertes(today), pontDuSite()]);
+      if (!actif || ma !== generation) return;
+      donnees = lues;
+      siteMod = site;
       const autos = calculerAutos(today);
       toutes = [...donnees.stockees, ...autos];
-      C.vider(conteneur).append(entete(), resume, sectionAjout(), sectionFiltres(), C.carte({ id: 'carte-alertes', enfants: [liste.el] }));
+      C.vider(conteneur).append(entete(), resume, sectionAjout(), sectionLot(), sectionFiltres(), C.carte({ id: 'carte-alertes', enfants: [liste.el] }));
       appliquer({ garder: true });
+      controlerEnFond(today, ma);
     } catch (e) {
-      if (!actif) return;
+      if (!actif || ma !== generation) return;
       C.vider(conteneur).append(entete(), C.erreurLisible(e, { reessayer: charger }));
     }
   }
 
-  // Contrôle interne (lot 17) : admin seulement, jamais bloquant ; relit les alertes stockées si le contrôle a écrit.
-  async function controler(today) {
+  // Contrôle interne (lot 17) : admin seulement, jamais bloquant ; s'il a écrit, la liste se met à jour sur place.
+  function controlerEnFond(today, ma) {
     if (!ctx.estAdmin) return;
-    try {
+    controler(today).then((stockees) => {
+      if (!stockees || !actif || ma !== generation || !donnees) return;
+      donnees.stockees = stockees;
+      toutes = [...donnees.stockees, ...calculerAutos(today)];
+      appliquer({ garder: true });
+    });
+  }
+  /** → nouvelles alertes stockées si le contrôle a écrit, sinon null. Un seul contrôle à la fois (partagé entre ouvertures). */
+  async function controler(today) {
+    if (controleEnVol) { await controleEnVol.catch(() => null); return api.listerAlertesStockees().catch(() => null); }
+    controleEnVol = (async () => {
       const ctl = await import('../data/controle-interne.js');
-      const r = await ctl.executerControle({ today, now: ctx.now(), clients: donnees.clients });
-      if (r.creations + r.majs > 0) donnees.stockees = await api.listerAlertesStockees();
+      return ctl.executerControle({ today, now: ctx.now(), clients: donnees.clients });
+    })();
+    try {
+      const r = await controleEnVol;
+      return r.creations + r.majs > 0 ? await api.listerAlertesStockees() : null;
     } catch {
       // le contrôle ne doit jamais empêcher d'ouvrir les alertes ; l'échec est tracé pour la supervision (1 erreur, constats inconnus)
       try { await (await import('../data/supervision.js')).noterControle({ now: ctx.now(), nbConstats: null, nbErreurs: 1 }); } catch { /* rien */ }
-    }
+      return null;
+    } finally { controleEnVol = null; }
   }
 
   // ----- filtres -----

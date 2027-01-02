@@ -159,4 +159,18 @@ export default {
   'controle.offre_inconnue.regle': 'Le prix, le budget TOTAL en USD et la durée ne correspondent à aucune offre active du catalogue. Peut être voulu.',
   'controle.budget_par_jour': 'Budget probablement saisi par jour',
   'controle.budget_par_jour.regle': 'Le budget × la durée (ou ÷ la durée) correspond à une offre : le budget est un TOTAL, pas un montant par jour.',
+  // Traiter en une fois (02/01/2027)
+  'alertes.lot.titre': 'Traiter en une fois ({n})',
+  'alertes.lot.aide': '{n} alerte(s) à traiter, regroupées par type. Touchez un type pour ne voir que lui.',
+  'alertes.lot.nb': '{n} alerte(s)',
+  'alertes.lot.tout_resoudre': 'Tout résoudre',
+  'alertes.lot.autres': 'Et {n} autre(s) type(s) dans la liste.',
+  'alertes.lot.tous_types': 'Revoir tous les types',
+  'alertes.lot.resoudre_affichees': 'Résoudre les {n} alertes de ces types',
+  'alertes.lot.affichees': 'toutes les alertes affichées',
+  'alertes.lot.confirmer_titre': 'Résoudre {n} alerte(s) ?',
+  'alertes.lot.confirmer_texte': '« {type} » : {n} alerte(s) passent à « Résolue ». Rien n’est supprimé : elles restent dans « Closes » et chacune peut être rouverte.',
+  'alertes.lot.confirmer_ok': 'Résoudre les {n}',
+  'alertes.lot.ok': '{n} alerte(s) résolue(s).',
+  'alertes.lot.partiel': '{n} sur {total} résolue(s), le reste n’a pas pu l’être. Réessayez.',
 };

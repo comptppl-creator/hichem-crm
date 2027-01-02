@@ -13,7 +13,7 @@ import { jourDe, ajouterJours } from '../core/dates.js';
 import { ErreurMetier } from '../core/erreurs.js';
 import {
   nouvelleNote, alerteAssistant, changementStatut, validerAlerte, alertesAutomatiques, dedoublonner,
-  nbUrgentesOuvertes, LIMITES_ALERTE, STATUTS_ACTIFS, STATUTS_CLOS, ANCIENS_STATUTS,
+  nbUrgentesOuvertes, LIMITES_ALERTE, STATUTS_ACTIFS, STATUTS_CLOS, ANCIENS_STATUTS, estResolvableEnLot,
 } from '../core/alertes.js';
 import { traduireErreur, versDoc, versFirestore } from './outils.js';
 
@@ -70,17 +70,29 @@ export async function chargerAlertes(today) {
 }
 
 /**
+ * Accueil : les lectures des alertes, LANCÉES TÔT (en même temps que chargerAccueil) au lieu de l'une après l'autre.
+ * `rappels` : comme chargerRappelsActifs (jamais bloquant) ; `lectures` : à passer à nbAlertesUrgentes({ lues }).
+ * Une seule lecture des alertes actives sert aux deux.
+ */
+export function lireAlertesUrgentes({ today, now }) {
+  const ouvertes = actives();
+  const lectures = Promise.all([
+    ouvertes,
+    repos.services.list({ where: [['jour', '>=', ajouterJours(today, -JOURS_SERVICES)]] }),
+    observationsRecentes(now),
+    chargerVerificationsRecentes(),
+  ]);
+  lectures.catch(() => {});   // l'échec est traité par nbAlertesUrgentes (0), jamais signalé en avance
+  return { rappels: ouvertes.then((l) => l.filter((a) => a.categorie === 'rappel')).catch(() => []), lectures };
+}
+
+/**
  * Nombre d'alertes URGENTES ouvertes pour l'accueil, à partir des données déjà lues par l'accueil (`d`) :
  * alertes stockées ouvertes + alertes automatiques. Ne casse jamais l'accueil : en cas d'erreur, 0.
  */
-export async function nbAlertesUrgentes({ today, now, d, reglages }) {
+export async function nbAlertesUrgentes({ today, now, d, reglages, lues = null }) {
   try {
-    const [ouvertes, services, observations, verifications] = await Promise.all([
-      actives(),
-      repos.services.list({ where: [['jour', '>=', ajouterJours(today, -JOURS_SERVICES)]] }),
-      observationsRecentes(now),
-      chargerVerificationsRecentes(),
-    ]);
+    const [ouvertes, services, observations, verifications] = await (lues ?? lireAlertesUrgentes({ today, now }).lectures);
     const s = sessionCourante();
     const autos = alertesAutomatiques({ today, now, clients: d?.clients, operations: d?.operations, comptesPub: d?.comptesPub,
       reclamations: d?.reclamations, services, reglages, observations, verifications, moi: { uid: s?.uid ?? null, estAdmin: !!s?.estAdmin } });
@@ -125,6 +137,32 @@ export async function changerStatutAlerte(alerte, vers, resolution = '') {
   try { await S.updateDoc(ref(alerte.id), versFirestore({ ...patch, updatedAt: now, updatedBy: uid })); } catch (e) { throw traduireErreur(e); }
 }
 export const reglerAlerte = (alerte, resolution = '') => changerStatutAlerte(alerte, 'resolue', resolution);
+
+export const TAILLE_LOT = 200;   // écritures par envoi groupé (Firestore : 500 au plus)
+/**
+ * Résout EN UNE FOIS des alertes stockées et actives (admin seulement) : même changement d'état que « Résoudre » sur chaque
+ * ligne (qui, quand, note), envoyé par paquets de TAILLE_LOT. Rien n'est supprimé : chaque alerte reste dans « Closes » et
+ * peut être rouverte. Les alertes automatiques ou déjà closes sont laissées. → nombre d'alertes résolues.
+ * En cas d'échec d'un paquet, les paquets déjà envoyés restent résolus et l'erreur est levée avec `faites`.
+ */
+export async function resoudreParLot(alertes, resolution = '', { surProgres } = {}) {
+  const { s, uid, now, nom } = contexte();
+  if (!s.estAdmin) throw new ErreurMetier('refuse');
+  const note = String(resolution ?? '').slice(0, LIMITES_ALERTE.resolution);
+  const cibles = (Array.isArray(alertes) ? alertes : []).filter(estResolvableEnLot);
+  let faites = 0;
+  for (let i = 0; i < cibles.length; i += TAILLE_LOT) {
+    const paquet = cibles.slice(i, i + TAILLE_LOT);
+    const lot = S.writeBatch(db);
+    for (const a of paquet) {
+      lot.update(ref(a.id), versFirestore({ ...changementStatut(a, 'resolue', { uid, now, nom, resolution: note }), updatedAt: now, updatedBy: uid }));
+    }
+    try { await lot.commit(); } catch (e) { const err = traduireErreur(e); err.faites = faites; throw err; }
+    faites += paquet.length;
+    if (typeof surProgres === 'function') surProgres(faites, cibles.length);
+  }
+  return faites;
+}
 export const rouvrirAlerte = (alerte) => changerStatutAlerte(alerte, 'nouvelle');
 
 /** Suppression (admin seulement, contrôlé aussi par les règles). */
